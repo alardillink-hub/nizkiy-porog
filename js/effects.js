@@ -123,6 +123,157 @@ document.getElementById('fx-toggle')?.addEventListener('click', () => {
 
 startEffects();
 
+
+// Full-screen glitch ported from elven_saga Glitchify (shift/wave/slice/sort/corrupt)
+function fxIdx(x, y, w) { return (y * w + x) << 2; }
+function fxShift(src, dst, w, h, px, blend) {
+  const dx = Math.max(1, Math.round(px));
+  const keep = 1 - blend;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = fxIdx(x, y, w);
+      const xr = Math.min(w - 1, x + dx);
+      const xb = Math.max(0, x - dx);
+      const ir = fxIdx(xr, y, w);
+      const ib = fxIdx(xb, y, w);
+      dst[i] = (blend * src[ir] + keep * src[i] + 0.5) | 0;
+      dst[i+1] = src[i+1];
+      dst[i+2] = (blend * src[ib+2] + keep * src[i+2] + 0.5) | 0;
+      dst[i+3] = src[i+3];
+    }
+  }
+}
+function fxWave(src, dst, w, h, amp, phase) {
+  const a = Math.round(amp);
+  for (let y = 0; y < h; y++) {
+    const off = Math.round(Math.sin(y * 0.11 + phase) * a);
+    for (let x = 0; x < w; x++) {
+      const sx = Math.max(0, Math.min(w - 1, x + off));
+      const s = fxIdx(sx, y, w), d = fxIdx(x, y, w);
+      dst[d] = src[s]; dst[d+1] = src[s+1]; dst[d+2] = src[s+2]; dst[d+3] = src[s+3];
+    }
+  }
+}
+function fxSlice(src, dst, w, h, amount) {
+  dst.set(src);
+  const band = 4 + ((Math.random() * 10) | 0);
+  const max = Math.max(2, Math.round(w * 0.12 * amount));
+  for (let y = 0; y < h; y += band) {
+    if (Math.random() > 0.25 + amount * 0.55) continue;
+    const shift = ((Math.random() * max) | 0) * (Math.random() > 0.5 ? 1 : -1);
+    const end = Math.min(h, y + band);
+    for (let yy = y; yy < end; yy++) {
+      for (let x = 0; x < w; x++) {
+        const sx = (x + shift + w) % w;
+        const s = fxIdx(sx, yy, w), d = fxIdx(x, yy, w);
+        dst[d] = src[s]; dst[d+1] = src[s+1]; dst[d+2] = src[s+2]; dst[d+3] = src[s+3];
+      }
+    }
+  }
+}
+function fxSort(src, dst, w, h, amount) {
+  dst.set(src);
+  const block = 12;
+  const bag = new Uint32Array(block);
+  for (let y = 0; y < h; y++) {
+    if (Math.random() > amount * 0.45) continue;
+    for (let x = 0; x < w; x += block) {
+      const n = Math.min(block, w - x);
+      for (let j = 0; j < n; j++) {
+        const i = fxIdx(x + j, y, w);
+        const lum = (src[i] * 3 + src[i+1] * 6 + src[i+2]) | 0;
+        bag[j] = (lum << 24) | (src[i] << 16) | (src[i+1] << 8) | src[i+2];
+      }
+      for (let a = 1; a < n; a++) {
+        const v = bag[a]; let b = a;
+        while (b > 0 && bag[b-1] > v) { bag[b] = bag[b-1]; b--; }
+        bag[b] = v;
+      }
+      for (let j = 0; j < n; j++) {
+        const i = fxIdx(x + j, y, w);
+        const px = bag[j];
+        dst[i] = (px >> 16) & 255; dst[i+1] = (px >> 8) & 255; dst[i+2] = px & 255; dst[i+3] = 255;
+      }
+    }
+  }
+}
+function fxCorrupt(src, dst, w, h, amount) {
+  dst.set(src);
+  const block = 8;
+  for (let y = 0; y < h; y += block) {
+    for (let x = 0; x < w; x += block) {
+      if (Math.random() > amount * 0.12) continue;
+      const mode = (Math.random() * 3) | 0;
+      const x1 = Math.min(w, x + block), y1 = Math.min(h, y + block);
+      for (let yy = y; yy < y1; yy++) {
+        for (let xx = x; xx < x1; xx++) {
+          const i = fxIdx(xx, yy, w);
+          if (mode === 0) dst[i] = dst[i+1] = dst[i+2] = 0;
+          else if (mode === 1) { dst[i] = 255 - dst[i]; dst[i+1] = 255 - dst[i+1]; dst[i+2] = 255 - dst[i+2]; }
+          else {
+            const j = fxIdx(Math.min(w - 1, xx + 6), yy, w);
+            dst[i] = src[j]; dst[i+1] = src[j+1]; dst[i+2] = src[j+2];
+          }
+        }
+      }
+    }
+  }
+}
+
+let fxCap = null, fxA = null, fxB = null;
+function captureScene(w, h) {
+  if (!fxCap) fxCap = document.createElement('canvas');
+  if (fxCap.width !== w || fxCap.height !== h) { fxCap.width = w; fxCap.height = h; }
+  const ctx = fxCap.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#0a0a0c';
+  ctx.fillRect(0, 0, w, h);
+  const page = document.querySelector('.scene-page.current');
+  if (!page) return ctx.getImageData(0, 0, w, h);
+  const pr = page.getBoundingClientRect();
+  const scale = w / Math.max(1, pr.width);
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.translate(-pr.left, -pr.top);
+  ctx.fillStyle = '#e8e4dc';
+  ctx.font = '16px "IBM Plex Mono", ui-monospace, monospace';
+  page.querySelectorAll('.action-line, .dialogue-line, .name, .scene-title, .fx-glitch, [data-glitch]').forEach(el => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return;
+    const text = el.innerText || el.textContent || '';
+    if (!text.trim()) return;
+    ctx.fillStyle = el.classList.contains('dialogue-line') || el.classList.contains('name') ? '#d4af37' : '#e8e4dc';
+    ctx.font = (el.classList.contains('scene-title') ? 'bold 18px' : '15px') + ' "IBM Plex Mono", monospace';
+    ctx.fillText(text.slice(0, 120), r.left, r.top + 16);
+  });
+  ctx.restore();
+  return ctx.getImageData(0, 0, w, h);
+}
+
+function drawRealGlitch(intensity) {
+  const c = ensureGlitchCanvas();
+  const w = c.width, h = c.height;
+  if (!fxA || fxA.length !== w * h * 4) {
+    fxA = new Uint8ClampedArray(w * h * 4);
+    fxB = new Uint8ClampedArray(w * h * 4);
+  }
+  const shot = captureScene(w, h);
+  const amt = Math.max(0.15, intensity / 100);
+  const seed = (Date.now() / 140) | 0;
+  let from = shot.data, to = fxA, tmp = fxB;
+  const pass = (fn) => { fn(from, to); const n = to; to = from === shot.data ? tmp : from; from = n; };
+  if (amt > 0.05) pass((s, d) => fxShift(s, d, w, h, amt * 14, 0.4 + amt * 0.4));
+  if (amt > 0.1) pass((s, d) => fxWave(s, d, w, h, amt * 18, seed * 0.2));
+  if (amt > 0.15) pass((s, d) => fxSlice(s, d, w, h, amt));
+  if (amt > 0.25) pass((s, d) => fxSort(s, d, w, h, amt * 0.7));
+  if (amt > 0.35) pass((s, d) => fxCorrupt(s, d, w, h, amt * 0.5));
+  const ctx = c.getContext('2d');
+  const out = ctx.createImageData(w, h);
+  out.data.set(from);
+  ctx.putImageData(out, 0, 0);
+  c.style.opacity = String(Math.min(0.85, amt * 0.9));
+  c.style.mixBlendMode = 'normal';
+}
+
 function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);
   window._fxInterval = setInterval(() => {
@@ -143,7 +294,7 @@ function startEffects() {
           maxInt = Math.max(maxInt, parseInt(el.dataset.glitchInt) || 40);
         }
       });
-      if (maxInt > 0) drawGlitch(maxInt);
+      if (maxInt > 0) drawRealGlitch(maxInt);
       else if (glitchCanvas) glitchCanvas.style.opacity = '0';
     } else if (glitchCanvas) {
       glitchCanvas.style.opacity = '0';
