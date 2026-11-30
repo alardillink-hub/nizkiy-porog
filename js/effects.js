@@ -287,7 +287,6 @@ function attachLocalGlitch(el, source) {
   canvas.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:2; user-select:none;';
   const host = el.classList?.contains('insert-wrap') ? el : el;
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-  if (host.tagName === 'SPAN') { host.style.display = 'inline-block'; }
   host.appendChild(canvas);
   const state = { canvas, source: source || el, el, f: 0, vis: false, t: 0 };
   localGlitches.set(el, state);
@@ -316,7 +315,7 @@ function tickLocalGlitches() {
     try {
       if (st.source instanceof HTMLImageElement && st.source.complete && st.source.naturalWidth) {
         ctx.drawImage(st.source, 0, 0, w, h);
-      } else {
+      } else if (false) {
         ctx.clearRect(0, 0, w, h);
         const cs = getComputedStyle(el);
         ctx.fillStyle = cs.color || '#e8e4dc';
@@ -337,8 +336,6 @@ function tickLocalGlitches() {
           } else line = test;
         }
         if (line && y <= h) ctx.fillText(line, pad, y);
-        el.style.color = 'transparent';
-        el.style.webkitTextFillColor = 'transparent';
       }
       const shot = ctx.getImageData(0, 0, w, h);
       const f = st.f;
