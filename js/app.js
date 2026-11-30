@@ -291,6 +291,7 @@ function enterEditor() {
   updateUndoUI();
 }
 
+exitEditor();
 if (editorToggle) editorToggle.addEventListener('click', () => {
   if (editorMode) return;
   document.getElementById('pass-input').value = '';
