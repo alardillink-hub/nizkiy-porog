@@ -1290,22 +1290,34 @@ function showBookmarkRibbon(page, y) {
       ptsL.push([12 - halfW + wave, y]);
       ptsR.push([12 + halfW + wave, y]);
     }
-    // soft pointed tip
-    const tip = [12, h + 14];
+    // Swallowtail (forked) end
+    const endY = h;
+    const notch = 16;
+    const leftTip = [ptsL[ptsL.length-1][0] - 1, endY + notch];
+    const rightTip = [ptsR[ptsR.length-1][0] + 1, endY + notch];
+    const center = [12, endY + 2];
     const d = 'M' + ptsL.map(p => p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L')
-            + ' L' + tip[0]+','+tip[1]
+            + ' L' + leftTip[0].toFixed(1)+','+leftTip[1].toFixed(1)
+            + ' L' + center[0]+','+center[1]
+            + ' L' + rightTip[0].toFixed(1)+','+rightTip[1].toFixed(1)
             + ' L' + ptsR.reverse().map(p => p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L')
             + ' Z';
-    ribbon.innerHTML = `<svg viewBox="0 0 24 ${h + 18}" preserveAspectRatio="none" style="width:100%;height:100%">
+    ribbon.innerHTML = `<svg viewBox="0 0 24 ${h + notch + 4}" preserveAspectRatio="none" style="width:100%;height:100%;display:block">
       <path d="${d}" fill="#c0392b"/>
     </svg>`;
-    ribbon.style.height = h + 'px';
+    ribbon.style.height = (h + notch) + 'px';
     ribbon.style.top = '0';
+    ribbon.style.left = '-56px';
     ribbon.addEventListener('dblclick', () => {
       document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove());
       clearBookmark();
     });
     inner.appendChild(ribbon);
+    // Pull up so ribbon starts at the page top edge, not below padding
+    const innerRect = inner.getBoundingClientRect();
+    const pageRect2 = p.getBoundingClientRect();
+    const offset = innerRect.top - pageRect2.top + p.scrollTop;
+    if (offset > 0) ribbon.style.top = (-offset) + 'px';
   });
   // ribbons placed on this and all previous scenes
 }
