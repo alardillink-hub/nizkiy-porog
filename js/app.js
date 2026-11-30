@@ -1257,73 +1257,39 @@ function clearBookmark() {
 
 function showBookmarkRibbon(page, y) {
   document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove());
-  const inner = page.querySelector('.scene-inner') || page;
-  const ribbon = document.createElement('div');
-  ribbon.className = 'bookmark-ribbon';
-  ribbon.title = 'двойной клик — снять';
+  const pages = [...document.querySelectorAll('.scene-page')];
+  const bmIdx = pages.indexOf(page);
+  if (bmIdx < 0) return;
+
   const pageRect = page.getBoundingClientRect();
-  const btnY = y;
-  const relativeY = btnY - pageRect.top + page.scrollTop;
-  const h = Math.max(100, relativeY);
-  const segments = 24;
-  const segH = h / segments;
-  ribbon.innerHTML = `<svg viewBox="0 0 24 ${h + 30}" preserveAspectRatio="none" style="width:100%;height:100%">
-    <path id="ribbonPath" fill="#c0392b"/>
-  </svg>`;
-  ribbon.style.height = h + 'px';
-  ribbon.addEventListener('dblclick', () => { ribbon.remove(); clearBookmark(); });
-  inner.appendChild(ribbon);
-  ribbon.style.height = h + 'px';
+  const relativeY = Math.max(40, y - pageRect.top + page.scrollTop);
 
-  // Verlet cloth strip
-  const points = [];
-  for (let i = 0; i <= segments; i++) {
-    points.push({ x: 12, y: i * segH, px: 12, py: i * segH, pin: i === 0 });
-  }
-  const path = ribbon.querySelector('#ribbonPath');
-  let mx = 0, my = 0, mdown = false;
-  ribbon.addEventListener('mousemove', e => {
-    const rect = ribbon.getBoundingClientRect();
-    mx = ((e.clientX - rect.left) / rect.width) * 24;
-    my = ((e.clientY - rect.top) / rect.height) * h;
-    mdown = true;
+  pages.forEach((p, idx) => {
+    if (idx > bmIdx) return;
+    const inner = p.querySelector('.scene-inner') || p;
+    const ribbon = document.createElement('div');
+    ribbon.className = 'bookmark-ribbon';
+    ribbon.title = 'двойной клик — снять';
+    ribbon.dataset.bm = '1';
+
+    // On scenes before the bookmark: full height from top.
+    // On the bookmark scene: from top down to the mark.
+    const h = (idx < bmIdx)
+      ? Math.max(p.scrollHeight, p.clientHeight, window.innerHeight)
+      : relativeY;
+
+    ribbon.innerHTML = `<svg viewBox="0 0 24 ${h + 20}" preserveAspectRatio="none" style="width:100%;height:100%">
+      <path d="M4,0 L20,0 L18,${h} L12,${h+16} L6,${h} Z" fill="#c0392b"/>
+    </svg>`;
+    ribbon.style.height = h + 'px';
+    ribbon.style.top = '0';
+    ribbon.addEventListener('dblclick', () => {
+      document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove());
+      clearBookmark();
+    });
+    inner.appendChild(ribbon);
   });
-  ribbon.addEventListener('mouseleave', () => mdown = false);
-
-  function sim() {
-    if (!ribbon.isConnected) return;
-    for (let p of points) {
-      if (p.pin) continue;
-      const vx = (p.x - p.px) * 0.98;
-      const vy = (p.y - p.py) * 0.98;
-      p.px = p.x; p.py = p.y;
-      p.x += vx;
-      p.y += vy + 0.15;
-      if (mdown) {
-        const dx = p.x - mx, dy = p.y - my;
-        const d = Math.hypot(dx, dy);
-        if (d < 30) { p.x -= dx * 0.15; p.y -= dy * 0.08; }
-      }
-    }
-    for (let iter = 0; iter < 3; iter++) {
-      for (let i = 0; i < points.length - 1; i++) {
-        const a = points[i], b = points[i+1];
-        const dx = b.x - a.x, dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy) || 1;
-        const diff = (segH - dist) / dist * 0.5;
-        if (!a.pin) { a.x -= dx * diff; a.y -= dy * diff; }
-        if (!b.pin) { b.x += dx * diff; b.y += dy * diff; }
-      }
-    }
-    const last = points[points.length-1];
-    const notch = 22;
-    const d = `M${points[0].x-9},${points[0].y} ` + points.map(p => `L${p.x-9},${p.y}`).join(' ') +
-              ` L${last.x-9},${last.y} L${last.x},${last.y-notch} L${last.x+9},${last.y} ` +
-              points.slice().reverse().map(p => `L${p.x+9},${p.y}`).join(' ') + ' Z';
-    if (path) path.setAttribute('d', d);
-    requestAnimationFrame(sim);
-  }
-  sim();
+  // ribbons placed on this and all previous scenes
 }
 
 function getLineAtButton() {
