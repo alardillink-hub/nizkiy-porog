@@ -245,6 +245,8 @@ body::after {
   flex-direction: column;
 }
 #scenes-panel.open { transform: translateX(0); }
+#menu.open { z-index: 50; }
+#scenes-panel.open { z-index: 46; }
 #scenes-panel h2 {
   position: sticky;
   top: 0;
