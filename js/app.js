@@ -1798,7 +1798,14 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     span.dataset.chance = document.getElementById('fx-chance-val').value;
   } else if (currentFx === 'glitch') {
     span.dataset.glitch = '1';
-    span.dataset.glitchInt = document.getElementById('fx-glitch-val').value;
+    span.dataset.gAmt = document.getElementById('fx-g-amt').value;
+    span.dataset.gShift = document.getElementById('fx-g-shift').value;
+    span.dataset.gWave = document.getElementById('fx-g-wave').value;
+    span.dataset.gSlice = document.getElementById('fx-g-slice').value;
+    span.dataset.gSort = document.getElementById('fx-g-sort').value;
+    span.dataset.gRot = document.getElementById('fx-g-rot').value;
+    span.dataset.gRamp = document.getElementById('fx-g-ramp').value;
+    span.dataset.glitchInt = span.dataset.gAmt;
   } else if (currentFx === 'censor') {
     const size = parseInt(document.getElementById('fx-censor-val').value) || 6;
     span.dataset.censor = size;
