@@ -90,6 +90,7 @@ function saveState() {
       html: p.innerHTML
     }));
     safeLS.setItem(STORAGE_KEY, JSON.stringify(data));
+    syncToDoc();
   } catch (e) {
     // sandboxed or storage unavailable — skip
   }
@@ -970,15 +971,55 @@ function setReaderName(name) {
 const VERSIONS_KEY = 'nizkiy-porog-versions';
 const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxL475ZOZKczULbyWttp4vcZ921mLcJnVFTei8jPdmIGopCl06eivtlIa_MU4LVuT6s/exec';
 
+const SITE_VERSION = 'v20261130-0626'; // обновляется при синхронизации
+
+function serializeEpisode(ep) {
+  // Prefer live DOM for the currently loaded episode
+  if (ep === currentEpisode) {
+    const pages = [...document.querySelectorAll('.scene-page')];
+    return pages.map(page => {
+      const clone = page.cloneNode(true);
+      clone.querySelectorAll('.rate-wrap, .bookmark-ribbon').forEach(el => el.remove());
+      const title = clone.querySelector('.scene-title')?.textContent?.trim() || '';
+      return {
+        title,
+        html: clone.innerHTML,
+        text: clone.innerText.trim()
+      };
+    });
+  }
+  // Fallback to data model
+  const data = episodes[ep] || [];
+  return data.map(s => ({
+    title: s.title || '',
+    html: '<h2 class="scene-title">' + (s.title || '') + '</h2>' +
+          (s.blocks || []).map(b => '<div class="block ' + (b.type || 'action') + '">' + (b.text || '').replace(/\n/g, '<br>') + '</div>').join(''),
+    text: (s.title || '') + '\n\n' + (s.blocks || []).map(b => b.text || '').join('\n\n')
+  }));
+}
+
 function syncToDoc() {
   if (!DOC_WEBAPP_URL) return;
-  const version = new Date().toISOString().slice(0, 16);
-  const text = scenes.map(s => '## ' + s.title + '\n\n' + s.blocks.map(b => b.text).join('\n\n')).join('\n\n---\n\n');
+  const version = SITE_VERSION;
+  const episodesPayload = {};
+  [1, 2, 3].forEach(ep => {
+    const scenesData = serializeEpisode(ep);
+    episodesPayload[ep] = {
+      title: 'Эпизод ' + ep,
+      version,
+      scenes: scenesData
+    };
+  });
   fetch(DOC_WEBAPP_URL, {
     method: 'POST',
     mode: 'no-cors',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token: SHEET_TOKEN, version, text })
+    body: JSON.stringify({
+      token: typeof SHEET_TOKEN !== 'undefined' ? SHEET_TOKEN : '',
+      action: 'sync_episodes',
+      version,
+      episodes: episodesPayload
+    })
   }).catch(() => {});
 }
 const SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzNP3kUaIbNVtEm8YL9PIekMDe2ATeXtuff66geds6tCDm7hn4Tv_VLO-Yo49qlSitl/exec';
