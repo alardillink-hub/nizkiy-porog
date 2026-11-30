@@ -298,16 +298,26 @@ exitEditor();
   const saved = safeLS.getItem(key);
   if (saved === 'light') document.documentElement.dataset.theme = 'light';
   const btn = document.getElementById('theme-toggle');
+  if (!btn) return;
+  btn.style.textTransform = 'none';
   function sync() {
-    const light = document.documentElement.dataset.theme === 'light';
-    if (btn) btn.textContent = light ? 'тёмная' : 'светлая';
+    const isLight = document.documentElement.dataset.theme === 'light';
+    btn.textContent = isLight ? 'тёмная' : 'светлая';
+    btn.title = isLight ? 'включить тёмную' : 'включить светлую';
+    btn.style.color = isLight ? '#333' : '#ccc';
   }
   sync();
-  btn?.addEventListener('click', () => {
-    const light = document.documentElement.dataset.theme === 'light';
-    if (light) delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = 'light';
-    safeLS.setItem(key, light ? 'dark' : 'light');
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const isLight = document.documentElement.dataset.theme === 'light';
+    if (isLight) {
+      delete document.documentElement.dataset.theme;
+      safeLS.setItem(key, 'dark');
+    } else {
+      document.documentElement.dataset.theme = 'light';
+      safeLS.setItem(key, 'light');
+    }
     sync();
   });
 })();
