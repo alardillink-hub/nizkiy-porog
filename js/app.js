@@ -46,6 +46,11 @@ if (enterBtn) enterBtn.addEventListener('click', () => {
   loadEpisode(2);
 });
 
+// If title already hidden (refresh / hash), still load
+if (titleScreen.classList.contains('hidden')) {
+  loadEpisode(2);
+}
+
 if (menuToggle) menuToggle.addEventListener('click', () => {
   menu.classList.toggle('open');
   if (scenesPanel.classList.contains('open')) scenesPanel.classList.remove('open');
@@ -53,7 +58,10 @@ if (menuToggle) menuToggle.addEventListener('click', () => {
 
 if (scenesToggle) scenesToggle.addEventListener('click', () => {
   scenesPanel.classList.toggle('open');
-  if (scenesPanel.classList.contains('open')) populateScenesList();
+  if (scenesPanel.classList.contains('open')) {
+    if (!scenes || !scenes.length) loadEpisode(currentEpisode || 2);
+    populateScenesList();
+  }
 });
 
 let editorMode = false;
@@ -572,12 +580,16 @@ function populateScenesList() {
 document.getElementById('episodes-list')?.addEventListener('click', e => {
   const el = e.target.closest('.episode-item');
   if (!el) return;
+  e.preventDefault();
+  e.stopPropagation();
   const ep = parseInt(el.dataset.ep);
   if (!ep) return;
   document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
   el.classList.add('active');
   menu.classList.remove('open');
-  loadEpisode(ep);
+  loadEpisode(ep).then(() => {
+    if (scenesPanel.classList.contains('open')) populateScenesList();
+  });
 });
 
 async function loadEpisode(ep) {
