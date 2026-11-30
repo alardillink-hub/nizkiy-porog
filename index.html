@@ -80,7 +80,17 @@
     <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Коррапт <input id="fx-g-rot" type="range" min="0" max="100" value="0" style="width:100%;"></label>
     <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Время входа/выхода, мс <input id="fx-g-ramp" type="range" min="100" max="3000" value="600" style="width:100%;"></label>
   </div>
-  <div id="fx-censor-opts" style="display:none;">
+  
+  <div id="fx-bloom-opts" style="display:none;">
+    <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Радиус блума <input id="fx-bloom-radius" type="range" min="1" max="30" value="8" style="width:100%;"></label>
+    <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Интенсивность блума <input id="fx-bloom-int" type="range" min="0" max="100" value="60" style="width:100%;"></label>
+    <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Яркость бирюзы <input id="fx-bloom-bright" type="range" min="0" max="100" value="70" style="width:100%;"></label>
+  </div>
+  <div id="fx-shake-opts" style="display:none;">
+    <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Амплитуда <input id="fx-shake-amp" type="range" min="1" max="12" value="2" style="width:100%;"></label>
+    <label style="display:block; margin-bottom:0.45rem; color:#aaa; font-size:0.78rem;">Скорость <input id="fx-shake-speed" type="range" min="1" max="20" value="8" style="width:100%;"></label>
+  </div>
+<div id="fx-censor-opts" style="display:none;">
     <label style="display:block; margin-bottom:0.5rem; color:#aaa; font-size:0.8rem;">Размер пикселя <input id="fx-censor-val" type="range" min="2" max="20" value="6" style="width:100%;"></label>
   </div>
   <div style="margin-top:1rem;">
@@ -100,6 +110,8 @@
   <span style="width:1px; height:1.2rem; background:#333; margin:0 0.2rem;"></span>
   <button data-fx="scramble" title="рандомизация" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4h4l2 4-2 4H3M9 4h4M9 12h4"/></svg></button>
   <button data-fx="glitch" title="глитч" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3" width="12" height="2"/><rect x="1" y="7" width="8" height="2"/><rect x="6" y="11" width="9" height="2"/></svg></button>
+  <button data-fx="bloom" title="бирюза" style="background:transparent; border:none; color:#4ff; padding:0.3rem 0.4rem; cursor:pointer; font-size:0.85rem;">◈</button>
+  <button data-fx="shake" title="дрожание" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer; font-size:0.85rem;">〜</button>
   <button data-fx="censor" title="цензура" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="2" width="4" height="4"/><rect x="10" y="2" width="4" height="4"/><rect x="2" y="10" width="4" height="4"/><rect x="10" y="10" width="4" height="4"/></svg></button>
 </div>
 <div id="undo-bar" style="position:fixed; bottom:1.5rem; left:50%; transform:translateX(-50%); z-index:30; display:none;">
@@ -227,8 +239,8 @@
   <button id="rate-send" style="margin-top:0.6rem; background:var(--accent); color:#000; border:none; padding:0.4rem 1rem; cursor:pointer; font-family:inherit; border-radius:3px;">отправить</button>
 </div>
 
-<script src="js/effects.js?v=18"></script>
-<script src="js/app.js?v=30"></script>
+<script src="js/effects.js?v=19"></script>
+<script src="js/app.js?v=31"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
