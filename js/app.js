@@ -292,6 +292,26 @@ function enterEditor() {
 }
 
 exitEditor();
+
+(function initTheme() {
+  const key = 'nizkiy-theme';
+  const saved = safeLS.getItem(key);
+  if (saved === 'light') document.documentElement.dataset.theme = 'light';
+  const btn = document.getElementById('theme-toggle');
+  function sync() {
+    const light = document.documentElement.dataset.theme === 'light';
+    if (btn) btn.textContent = light ? 'тёмная' : 'светлая';
+  }
+  sync();
+  btn?.addEventListener('click', () => {
+    const light = document.documentElement.dataset.theme === 'light';
+    if (light) delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = 'light';
+    safeLS.setItem(key, light ? 'dark' : 'light');
+    sync();
+  });
+})();
+
 const EDITOR_REMEMBER_KEY = 'nizkiy-editor-ok';
 if (editorToggle) editorToggle.addEventListener('click', () => {
   if (editorMode) return;
