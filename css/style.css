@@ -709,10 +709,12 @@ html[data-theme="light"] .enter-block button {
   pointer-events: none;
   z-index: 500;
   background-repeat: repeat;
-  opacity: 0.28;
+  background-size: 166px 166px;
+  opacity: 0.31;
+  filter: blur(0.6px);
   mix-blend-mode: normal;
 }
-html[data-theme="light"] #film-grain { opacity: 0.14; }
+html[data-theme="light"] #film-grain { opacity: 0.15; }
 
 /* Light theme hierarchy */
 html[data-theme="light"] {
