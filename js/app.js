@@ -1767,4 +1767,4 @@ function startEffects() {
 }
 startEffects();
 
-// Initial
+loadEpisode(2);
