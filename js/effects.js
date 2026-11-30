@@ -375,7 +375,7 @@ function startEffects() {
         st.f = start + (target - start) * Math.min(1, dt / ramp);
         if (st.f > bestF) { bestF = st.f; best = el; }
       });
-      if (localGlitches.size === 0 && best && bestF > 0.01) {
+      if (false && best && bestF > 0.01) { // full-screen disabled, local only
         const g = {
           amt: (parseInt(best.dataset.gAmt) || 14) / 100 * bestF,
           shift: (parseInt(best.dataset.gShift) || 83) / 100 * bestF,
@@ -385,7 +385,7 @@ function startEffects() {
           rot: (parseInt(best.dataset.gRot) || 0) / 100 * bestF
         };
         drawRealGlitch(g);
-      } else if (glitchCanvas) glitchCanvas.style.opacity = '0';
+      } else if (glitchCanvas) { glitchCanvas.style.opacity = '0'; glitchCanvas.style.display = 'none'; }
     } else if (glitchCanvas) {
       glitchCanvas.style.opacity = '0';
     }
