@@ -280,7 +280,7 @@ function attachLocalGlitch(el, source) {
   if (localGlitches.has(el)) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'local-glitch';
-  canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2;';
+  canvas.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:2; user-select:none;';
   const host = el.classList?.contains('insert-wrap') ? el : el;
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.appendChild(canvas);
@@ -314,10 +314,27 @@ function tickLocalGlitches() {
       } else {
         ctx.fillStyle = '#0a0a0c';
         ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#e8e4dc';
-        ctx.font = '14px monospace';
-        const text = (el.innerText || '').slice(0, 200);
-        ctx.fillText(text, 4, 18);
+        const cs = getComputedStyle(el);
+        ctx.fillStyle = cs.color || '#e8e4dc';
+        ctx.font = cs.font || '15px monospace';
+        const text = el.innerText || '';
+        const pad = 2;
+        const maxW = w - pad * 2;
+        const lineH = parseInt(cs.lineHeight) || 22;
+        const words = text.split(/(\s+)/);
+        let line = '', y = lineH;
+        for (const word of words) {
+          const test = line + word;
+          if (ctx.measureText(test).width > maxW && line) {
+            ctx.fillText(line, pad, y);
+            line = word.trimStart();
+            y += lineH;
+            if (y > h) break;
+          } else line = test;
+        }
+        if (line && y <= h) ctx.fillText(line, pad, y);
+        el.style.color = 'transparent';
+        el.style.caretColor = cs.color || '#e8e4dc';
       }
       const shot = ctx.getImageData(0, 0, w, h);
       const f = st.f;
