@@ -21,6 +21,7 @@
 <button id="menu-toggle">эпизоды</button>
 <button id="scenes-toggle">сцены</button>
 <div id="editor-group">
+  <button id="fx-toggle" title="эффекты" style="background:transparent; border:none; color:#888; font-size:1.1rem; cursor:pointer; padding:0.3rem 0.4rem;">⚡</button>
   <button id="comments-toggle" style="background:transparent; border:none; color:#888; font-size:0.85rem; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; padding:0.4rem 0.5rem; font-family:inherit;">без комментариев</button>
   <button id="editor-toggle">редактор</button>
   <button id="editor-close">×</button>
@@ -33,7 +34,16 @@
     <button id="confirm-yes" style="background:#a33; color:#fff; border:none; padding:0.4rem 0.8rem; cursor:pointer; font-family:inherit; border-radius:3px;">удалить</button>
   </div>
 </div>
-  <input id="url-input" type="text" placeholder="URL" style="width:100%; background:#111; border:1px solid #333; color:#ddd; padding:0.5rem; font-family:inherit; border-radius:3px; margin-bottom:0.6rem;" />
+
+<div id="url-plaque" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:200; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1rem; min-width:280px;">
+  <div style="display:flex; gap:0.4rem; margin-bottom:0.6rem;">
+    <button id="url-tab" style="flex:1; padding:0.3rem; background:#2a2a1e; border:1px solid #5a5420; color:#ddd; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">URL</button>
+    <button id="file-tab" style="flex:1; padding:0.3rem; background:#1a1a1e; border:1px solid #333; color:#888; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">Файл</button>
+  </div>
+  <input id="url-input" type="text" placeholder="URL" style="width:100%; background:#111; border:1px solid #333; color:#ddd; padding:0.5rem; font-family:inherit; border-radius:3px; margin-bottom:0.4rem;" />
+  <input id="file-input" type="file" style="display:none;" />
+  <div id="file-info" style="display:none; color:#888; font-size:0.75rem; margin-bottom:0.4rem;"></div>
+  <div id="file-warn" style="display:none; color:#a66; font-size:0.75rem; margin-bottom:0.4rem;"></div>
   <div style="display:flex; gap:0.4rem; justify-content:flex-end;">
     <button id="url-cancel" style="background:transparent; border:1px solid #444; color:#ccc; padding:0.3rem 0.6rem; cursor:pointer; font-family:inherit; border-radius:3px;">отмена</button>
     <button id="url-ok" style="background:var(--accent); color:#000; border:none; padding:0.3rem 0.6rem; cursor:pointer; font-family:inherit; border-radius:3px;">вставить</button>
