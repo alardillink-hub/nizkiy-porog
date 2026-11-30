@@ -568,14 +568,16 @@ function populateScenesList() {
   });
 }
 
-document.querySelectorAll('.episode-item').forEach(el => {
-  el.addEventListener('click', () => {
-    const ep = parseInt(el.dataset.ep);
-    document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
-    el.classList.add('active');
-    menu.classList.remove('open');
-    loadEpisode(ep);
-  });
+// Event delegation — works even if items are added later
+document.getElementById('episodes-list')?.addEventListener('click', e => {
+  const el = e.target.closest('.episode-item');
+  if (!el) return;
+  const ep = parseInt(el.dataset.ep);
+  if (!ep) return;
+  document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
+  el.classList.add('active');
+  menu.classList.remove('open');
+  loadEpisode(ep);
 });
 
 async function loadEpisode(ep) {
