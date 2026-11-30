@@ -1882,13 +1882,40 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     if (!sel.rangeCount || sel.isCollapsed) return;
     currentFx = btn.dataset.fx;
     fxRange = sel.getRangeAt(0).cloneRange();
-    document.getElementById('fx-title').textContent = currentFx === 'scramble' ? 'Рандомизация' : currentFx === 'glitch' ? 'Глитч' : 'Цензура';
+    document.getElementById('fx-title').textContent = {scramble:'Рандомизация',glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
     document.getElementById('fx-scramble-opts').style.display = currentFx === 'scramble' ? 'block' : 'none';
     document.getElementById('fx-glitch-opts').style.display = currentFx === 'glitch' ? 'block' : 'none';
     document.getElementById('fx-censor-opts').style.display = currentFx === 'censor' ? 'block' : 'none';
+    document.getElementById('fx-bloom-opts').style.display = currentFx === 'bloom' ? 'block' : 'none';
+    document.getElementById('fx-shake-opts').style.display = currentFx === 'shake' ? 'block' : 'none';
     document.getElementById('fx-panel').style.display = 'block'; setTopButtonsVisible(false);
   });
 });
+
+function applyBloom(el) {
+  const radius = document.getElementById('fx-bloom-radius').value;
+  const intensity = document.getElementById('fx-bloom-int').value;
+  const bright = document.getElementById('fx-bloom-bright').value;
+  el.dataset.bloom = '1';
+  el.dataset.bloomRadius = radius;
+  el.dataset.bloomInt = intensity;
+  el.dataset.bloomBright = bright;
+  el.classList.add('fx-bloom');
+  const b = bright / 100;
+  const glow = intensity / 100;
+  const r = radius;
+  el.style.color = 'rgb(' + Math.round(40+80*b) + ',' + Math.round(180+60*b) + ',' + Math.round(170+70*b) + ')';
+  el.style.textShadow = '0 0 ' + r + 'px rgba(60,220,210,' + glow + '), 0 0 ' + (r*2) + 'px rgba(40,180,190,' + (glow*0.6) + ')';
+}
+function applyShake(el) {
+  const amp = document.getElementById('fx-shake-amp').value;
+  const speed = document.getElementById('fx-shake-speed').value;
+  el.dataset.shake = '1';
+  el.dataset.shakeAmp = amp;
+  el.dataset.shakeSpeed = speed;
+  el.classList.add('fx-shake');
+  el.style.display = 'inline-block';
+}
 function fxHostFromRange(range) {
   let node = range.startContainer;
   if (node.nodeType === 3) node = node.parentElement;
@@ -1901,6 +1928,8 @@ function renderFxStack(el) {
   if (el?.dataset.scramble) items.push('рандомизация ' + el.dataset.scramble + '%');
   if (el?.dataset.glitch) items.push('глитч');
   if (el?.dataset.censor) items.push('цензура ' + el.dataset.censor + 'px');
+  if (el?.dataset.bloom) items.push('бирюза');
+  if (el?.dataset.shake) items.push('дрожание');
   box.innerHTML = items.length ? items.map(t => '<div style="padding:0.25rem 0; border-bottom:1px solid #333; color:#ccc; font-size:0.8rem;">' + t + '</div>').join('') : '<div style="color:#666; font-size:0.8rem;">нет эффектов</div>';
 }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
@@ -1909,7 +1938,9 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
   if (existing) {
     const has = (currentFx === 'scramble' && existing.dataset.scramble) ||
                 (currentFx === 'glitch' && existing.dataset.glitch) ||
-                (currentFx === 'censor' && existing.dataset.censor);
+                (currentFx === 'censor' && existing.dataset.censor) ||
+                (currentFx === 'bloom' && existing.dataset.bloom) ||
+                (currentFx === 'shake' && existing.dataset.shake);
     if (has) {
       // edit existing, don't nest
       if (currentFx === 'scramble') {
@@ -1925,6 +1956,10 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
         existing.dataset.gRamp = document.getElementById('fx-g-ramp').value;
       } else if (currentFx === 'censor') {
         existing.dataset.censor = document.getElementById('fx-censor-val').value;
+      } else if (currentFx === 'bloom') {
+        applyBloom(existing);
+      } else if (currentFx === 'shake') {
+        applyShake(existing);
       }
       renderFxStack(existing);
       document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
@@ -1942,6 +1977,10 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     } else if (currentFx === 'censor') {
       existing.dataset.censor = document.getElementById('fx-censor-val').value;
       existing.classList.add('fx-censor');
+    } else if (currentFx === 'bloom') {
+      applyBloom(existing);
+    } else if (currentFx === 'shake') {
+      applyShake(existing);
     }
     renderFxStack(existing);
     document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
@@ -1964,6 +2003,10 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     span.dataset.gRamp = document.getElementById('fx-g-ramp').value;
     span.dataset.glitchInt = span.dataset.gAmt;
     setTimeout(() => { if (window.attachLocalGlitch) window.attachLocalGlitch(span, span); }, 0);
+  } else if (currentFx === 'bloom') {
+    applyBloom(span);
+  } else if (currentFx === 'shake') {
+    applyShake(span);
   } else if (currentFx === 'censor') {
     const size = parseInt(document.getElementById('fx-censor-val').value) || 6;
     span.dataset.censor = size;
