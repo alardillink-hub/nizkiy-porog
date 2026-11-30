@@ -304,7 +304,7 @@ exitEditor();
     const isLight = document.documentElement.dataset.theme === 'light';
     btn.textContent = isLight ? 'тёмная' : 'светлая';
     btn.title = isLight ? 'включить тёмную' : 'включить светлую';
-    btn.style.color = isLight ? '#333' : '#ccc';
+    btn.style.color = isLight ? '#3a3834' : '#ccc';
   }
   sync();
   btn.addEventListener('click', (e) => {
