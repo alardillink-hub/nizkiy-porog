@@ -152,7 +152,7 @@ function startEffects() {
 }
 
 // Editor-mode marking for effect spans
-function markEffectSpans() {
+window.markEffectSpans = function markEffectSpans() {
   document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, [data-scramble], [data-glitch], [data-censor]').forEach(el => {
     const parts = [];
     if (el.dataset.scramble) parts.push('рандомизация ' + el.dataset.scramble + '%');
@@ -174,7 +174,7 @@ document.addEventListener('mouseover', e => {
     tip.style.cssText = 'position:fixed; z-index:90; background:#1a1a1e; color:#d4af37; font-size:0.72rem; padding:0.25rem 0.45rem; border-radius:3px; border:1px solid #333; pointer-events:none; white-space:nowrap;';
     document.body.appendChild(tip);
   }
-  tip.textContent = el.dataset.fxTip || 'эффект';
+  tip.textContent = (el.dataset.fxTip || 'эффект') + ' · Alt+клик — снять';
   const r = el.getBoundingClientRect();
   tip.style.left = Math.max(8, r.left) + 'px';
   tip.style.top = (r.top - 22) + 'px';
@@ -189,3 +189,17 @@ document.addEventListener('mouseout', e => {
 const _origStart = startEffects;
 window.startEffects = function() { _origStart(); markEffectSpans(); };
 markEffectSpans();
+
+document.addEventListener('click', e => {
+  if (!document.body.classList.contains('editor-mode')) return;
+  const el = e.target.closest('.has-fx');
+  if (!el) return;
+  if (e.altKey || e.detail === 2) {
+    // Alt+click or double-click unwraps the effect
+    const parent = el.parentNode;
+    while (el.firstChild) parent.insertBefore(el.firstChild, el);
+    parent.removeChild(el);
+    e.preventDefault();
+    e.stopPropagation();
+  }
+});
