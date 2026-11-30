@@ -715,3 +715,6 @@ html[data-theme="light"] .enter-block button {
   color: #333;
   border-color: #999;
 }
+
+#film-grain { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
+html[data-theme="light"] #film-grain { opacity: 0.12; }
