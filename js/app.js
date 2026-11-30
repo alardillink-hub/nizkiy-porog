@@ -237,7 +237,7 @@ function applyFormat(cmd) {
     // open editor
     pendingFootnoteRange = range.cloneRange();
     document.getElementById('fn-editor').innerHTML = '';
-    document.getElementById('footnote-editor').style.display = 'block';
+    document.getElementById('footnote-editor').style.display = 'block'; setTopButtonsVisible(false);
     document.getElementById('fn-editor').focus();
     toolbar.style.display = 'none';
     return;
@@ -878,7 +878,7 @@ if (fnSaveBtn) fnSaveBtn.addEventListener('click', () => {
 });
 
 function closeFootnoteEditor() {
-  document.getElementById('footnote-editor').style.display = 'none';
+  document.getElementById('footnote-editor').style.display = 'none'; setTopButtonsVisible(true);
   document.getElementById('fn-editor').innerHTML = '';
   pendingFootnoteRange = null;
 }
@@ -1468,6 +1468,17 @@ function restoreFromHash() {
 
 const COMMENTS_KEY = 'nizkiy-porog-comments';
 let commentsEnabled = false;
+function resetCommentField() {
+  const ta = document.getElementById('comment-input');
+  if (!ta) return;
+  ta.value = '';
+  ta.style.height = '120px';
+}
+function setTopButtonsVisible(visible) {
+  const g = document.getElementById('editor-group');
+  if (g) g.style.visibility = visible ? 'visible' : 'hidden';
+}
+
 
 function getComments() {
   try { return JSON.parse(safeLS.getItem(COMMENTS_KEY) || '[]'); } catch(e) { return []; }
@@ -1528,7 +1539,9 @@ document.getElementById('sel-menu')?.addEventListener('click', e => {
     } else {
       nameWrap.style.display = 'none';
     }
+    resetCommentField();
     document.getElementById('comment-input-plaque').style.display = 'block';
+    setTopButtonsVisible(false);
     document.getElementById('comment-input').focus();
   }
   document.getElementById('sel-menu').style.display = 'none';
@@ -1540,6 +1553,27 @@ document.addEventListener('mousedown', e => {
   }
 });
 
+
+// Insert into comment at cursor
+document.querySelectorAll('#comment-insert-bar button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const ta = document.getElementById('comment-input');
+    if (!ta) return;
+    const type = btn.dataset.insert;
+    const start = ta.selectionStart;
+    const end = ta.selectionEnd;
+    const placeholder = {
+      image: '[изображение]',
+      song: '[аудио]',
+      yt: '[видео]',
+      link: '[ссылка]'
+    }[type] || '[' + type + ']';
+    ta.value = ta.value.slice(0, start) + placeholder + ta.value.slice(end);
+    ta.selectionStart = ta.selectionEnd = start + placeholder.length;
+    ta.focus();
+    ta.dispatchEvent(new Event('input'));
+  });
+});
 document.getElementById('comment-ok')?.addEventListener('click', () => {
   const comment = document.getElementById('comment-input').value.trim();
   if (!comment || !pendingCommentRange) {
@@ -1583,11 +1617,15 @@ document.getElementById('comment-ok')?.addEventListener('click', () => {
   }
   document.getElementById('comment-input-plaque').style.display = 'none';
   pendingCommentRange = null;
+  resetCommentField();
+  setTopButtonsVisible(true);
 });
 
 document.getElementById('comment-cancel')?.addEventListener('click', () => {
   document.getElementById('comment-input-plaque').style.display = 'none';
   pendingCommentRange = null;
+  resetCommentField();
+  setTopButtonsVisible(true);
 });
 
 document.addEventListener('click', e => {
