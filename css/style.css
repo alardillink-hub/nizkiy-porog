@@ -10,20 +10,7 @@
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'Courier New', Courier, monospace; overflow: hidden; }
-body::before {
-  content: '';
-  position: fixed;
-  inset: -20%;
-  width: 140%;
-  height: 140%;
-  background: var(--noise);
-  background-size: 180px 180px;
-  pointer-events: none;
-  z-index: 3;
-  opacity: 0.45;
-  mix-blend-mode: overlay;
-  animation: filmGrain 0.4s steps(3) infinite;
-}
+body::before { content: none; }
 @keyframes filmGrain {
   0% { transform: translate(0, 0); }
   25% { transform: translate(-2%, 1%); }
@@ -722,7 +709,7 @@ html[data-theme="light"] .enter-block button {
   pointer-events: none;
   z-index: 500;
   background-repeat: repeat;
-  opacity: 0.22;
+  opacity: 0.28;
   mix-blend-mode: normal;
 }
 html[data-theme="light"] #film-grain { opacity: 0.14; }
