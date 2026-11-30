@@ -395,6 +395,15 @@ function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);
   window._fxInterval = setInterval(() => {
     tickLocalGlitches();
+    document.querySelectorAll('[data-shake]').forEach(el => {
+      const amp = parseFloat(el.dataset.shakeAmp) || 2;
+      const speed = parseFloat(el.dataset.shakeSpeed) || 8;
+      if (Math.random() > speed / 20) return;
+      const j = amp * (0.4 + Math.random() * 0.6);
+      const x = (Math.random() - 0.5) * 2 * j;
+      const y = (Math.random() - 0.5) * 2 * j;
+      el.style.transform = 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px)';
+    });
     if (!effectsEnabled) return;
     document.querySelectorAll('[data-scramble]').forEach(el => {
       const intensity = parseInt(el.dataset.scramble) || 0;
