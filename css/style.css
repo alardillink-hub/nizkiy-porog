@@ -165,7 +165,13 @@ body::before {
 #menu-toggle:hover, #scenes-toggle:hover, #editor-toggle:hover,
 #menu-toggle.active, #scenes-toggle.active, #editor-toggle.active { color: var(--accent); }
 
-#toolbar {
+#url-plaque, #confirm-plaque {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 200;
+}
   position: fixed;
   z-index: 70;
   background: #1a1a1e;
