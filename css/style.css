@@ -511,3 +511,5 @@ em { font-style: italic; }
 .tb-plaque { background: #1e1c12; color: #eee; border: 1px solid #3a3820; }
 #undo-btn:not(:disabled) { color: #ccc; border-color: #555; cursor: pointer; }
 #undo-btn:not(:disabled):hover { border-color: var(--accent); color: var(--accent); }
+
+/* toolbar fix applied */
