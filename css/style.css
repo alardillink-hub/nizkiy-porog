@@ -639,7 +639,7 @@ html[data-theme="light"] #sel-menu {
 /* Light theme: contrast fixes */
 html[data-theme="light"] #scenes-panel h2,
 html[data-theme="light"] #episodes-panel h2 {
-  background: linear-gradient(to bottom, #f0eee8 70%, rgba(240,238,232,0));
+  background: transparent;
   color: #8a7020;
 }
 html[data-theme="light"] .scene-item,
@@ -757,7 +757,7 @@ html[data-theme="light"] #scenes-panel {
 html[data-theme="light"] #scenes-panel h2,
 html[data-theme="light"] #episodes-panel h2,
 html[data-theme="light"] #menu h2 {
-  background: linear-gradient(to bottom, #f0eee8 75%, rgba(240,238,232,0)) !important;
+  background: transparent !important;
   color: #8a7020 !important;
 }
 html[data-theme="light"] .action-line { color: #1c1c1a; }
