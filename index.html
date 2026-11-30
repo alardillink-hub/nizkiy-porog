@@ -26,7 +26,13 @@
   <button id="editor-close">×</button>
 </div>
 
-<div id="url-plaque" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:200; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1rem; min-width:280px;">
+<div id="confirm-plaque" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:150; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1.2rem 1.4rem; min-width:240px;">
+  <div id="confirm-text" style="color:#ddd; margin-bottom:1rem;">Удалить?</div>
+  <div style="display:flex; gap:0.5rem; justify-content:flex-end;">
+    <button id="confirm-no" style="background:transparent; border:1px solid #444; color:#ccc; padding:0.4rem 0.8rem; cursor:pointer; font-family:inherit; border-radius:3px;">нет</button>
+    <button id="confirm-yes" style="background:#a33; color:#fff; border:none; padding:0.4rem 0.8rem; cursor:pointer; font-family:inherit; border-radius:3px;">удалить</button>
+  </div>
+</div>
   <input id="url-input" type="text" placeholder="URL" style="width:100%; background:#111; border:1px solid #333; color:#ddd; padding:0.5rem; font-family:inherit; border-radius:3px; margin-bottom:0.6rem;" />
   <div style="display:flex; gap:0.4rem; justify-content:flex-end;">
     <button id="url-cancel" style="background:transparent; border:1px solid #444; color:#ccc; padding:0.3rem 0.6rem; cursor:pointer; font-family:inherit; border-radius:3px;">отмена</button>
@@ -90,12 +96,14 @@
     <div class="episode-item" data-ep="3"><strong>Эпизод 3</strong><small>Скоро</small></div>
   </div>
   <button id="add-episode" style="display:none; margin-top:1rem; background:transparent; border:1px solid #333; color:#888; padding:0.4rem 0.8rem; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">+ эпизод</button>
+  <button id="del-episode" style="display:none; margin-top:0.5rem; background:transparent; border:1px solid #533; color:#a66; padding:0.4rem 0.8rem; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">− эпизод</button>
 </nav>
 
 <aside id="scenes-panel">
   <h2>СЦЕНЫ</h2>
   <div id="scenes-list"></div>
   <button id="add-scene" style="display:none; margin:1rem 1.4rem; background:transparent; border:1px solid #333; color:#888; padding:0.4rem 0.8rem; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">+ сцена</button>
+  <button id="del-scene" style="display:none; margin:0.5rem 1.4rem; background:transparent; border:1px solid #533; color:#a66; padding:0.4rem 0.8rem; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">− сцена</button>
 </aside>
 
 <main id="main">
