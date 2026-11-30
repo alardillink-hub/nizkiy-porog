@@ -513,3 +513,29 @@ em { font-style: italic; }
 #undo-btn:not(:disabled):hover { border-color: var(--accent); color: var(--accent); }
 
 /* toolbar fix applied */
+
+#fx-toggle {
+  position: relative;
+}
+#fx-toggle::after {
+  content: attr(title);
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 6px;
+  background: #1a1a1e;
+  color: #ccc;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  padding: 0.3rem 0.5rem;
+  border-radius: 3px;
+  border: 1px solid #333;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+  z-index: 80;
+}
+#fx-toggle:hover::after {
+  opacity: 1;
+}
