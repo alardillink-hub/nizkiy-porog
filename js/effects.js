@@ -249,7 +249,7 @@ function captureScene(w, h) {
   return ctx.getImageData(0, 0, w, h);
 }
 
-function drawRealGlitch(intensity) {
+function drawRealGlitch(g) {
   const c = ensureGlitchCanvas();
   const w = c.width, h = c.height;
   if (!fxA || fxA.length !== w * h * 4) {
@@ -257,20 +257,19 @@ function drawRealGlitch(intensity) {
     fxB = new Uint8ClampedArray(w * h * 4);
   }
   const shot = captureScene(w, h);
-  const amt = Math.max(0.15, intensity / 100);
   const seed = (Date.now() / 140) | 0;
   let from = shot.data, to = fxA, tmp = fxB;
   const pass = (fn) => { fn(from, to); const n = to; to = from === shot.data ? tmp : from; from = n; };
-  if (amt > 0.05) pass((s, d) => fxShift(s, d, w, h, amt * 14, 0.4 + amt * 0.4));
-  if (amt > 0.1) pass((s, d) => fxWave(s, d, w, h, amt * 18, seed * 0.2));
-  if (amt > 0.15) pass((s, d) => fxSlice(s, d, w, h, amt));
-  if (amt > 0.25) pass((s, d) => fxSort(s, d, w, h, amt * 0.7));
-  if (amt > 0.35) pass((s, d) => fxCorrupt(s, d, w, h, amt * 0.5));
+  if (g.shift > 0.01) pass((s, d) => fxShift(s, d, w, h, g.shift * 16, 0.35 + g.shift * 0.5));
+  if (g.wave > 0.01) pass((s, d) => fxWave(s, d, w, h, g.wave * 26, seed * 0.17));
+  if (g.slice > 0.01) pass((s, d) => fxSlice(s, d, w, h, g.slice));
+  if (g.sort > 0.01) pass((s, d) => fxSort(s, d, w, h, g.sort));
+  if (g.rot > 0.01) pass((s, d) => fxCorrupt(s, d, w, h, g.rot));
   const ctx = c.getContext('2d');
   const out = ctx.createImageData(w, h);
   out.data.set(from);
   ctx.putImageData(out, 0, 0);
-  c.style.opacity = String(Math.min(0.85, amt * 0.9));
+  c.style.opacity = String(Math.min(0.9, 0.3 + g.amt * 0.7));
   c.style.mixBlendMode = 'normal';
 }
 
@@ -287,15 +286,32 @@ function startEffects() {
     });
     const glitchEls = document.querySelectorAll('[data-glitch]');
     if (glitchEls.length) {
-      let maxInt = 0;
+      const now = performance.now();
+      let best = null, bestF = 0;
       glitchEls.forEach(el => {
         const r = el.getBoundingClientRect();
-        if (r.top < window.innerHeight && r.bottom > 0) {
-          maxInt = Math.max(maxInt, parseInt(el.dataset.glitchInt) || 40);
-        }
+        const inView = r.top < window.innerHeight && r.bottom > 0 && r.width > 0;
+        const ramp = parseInt(el.dataset.gRamp) || 600;
+        if (!el._fx) el._fx = { vis: false, t: now, f: 0 };
+        const st = el._fx;
+        if (inView !== st.vis) { st.vis = inView; st.t = now; }
+        const dt = now - st.t;
+        const target = inView ? 1 : 0;
+        const start = inView ? 0 : 1;
+        st.f = start + (target - start) * Math.min(1, dt / ramp);
+        if (st.f > bestF) { bestF = st.f; best = el; }
       });
-      if (maxInt > 0) drawRealGlitch(maxInt);
-      else if (glitchCanvas) glitchCanvas.style.opacity = '0';
+      if (best && bestF > 0.01) {
+        const g = {
+          amt: (parseInt(best.dataset.gAmt) || 14) / 100 * bestF,
+          shift: (parseInt(best.dataset.gShift) || 83) / 100 * bestF,
+          wave: (parseInt(best.dataset.gWave) || 32) / 100 * bestF,
+          slice: (parseInt(best.dataset.gSlice) || 4) / 100 * bestF,
+          sort: (parseInt(best.dataset.gSort) || 11) / 100 * bestF,
+          rot: (parseInt(best.dataset.gRot) || 0) / 100 * bestF
+        };
+        drawRealGlitch(g);
+      } else if (glitchCanvas) glitchCanvas.style.opacity = '0';
     } else if (glitchCanvas) {
       glitchCanvas.style.opacity = '0';
     }
