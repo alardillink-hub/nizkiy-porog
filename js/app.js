@@ -1157,6 +1157,17 @@ function makeMediaInsert(type, url) {
     media.src = url;
     media.style.cssText = 'max-width:100%; height:auto; display:block; border-radius:3px;';
     media.draggable = false;
+    media.onload = () => {
+      wrap.dataset.glitch = '1';
+      wrap.dataset.gAmt = wrap.dataset.gAmt || '20';
+      wrap.dataset.gShift = wrap.dataset.gShift || '70';
+      wrap.dataset.gWave = wrap.dataset.gWave || '30';
+      wrap.dataset.gSlice = wrap.dataset.gSlice || '15';
+      wrap.dataset.gSort = wrap.dataset.gSort || '10';
+      wrap.dataset.gRot = wrap.dataset.gRot || '5';
+      wrap.dataset.gRamp = wrap.dataset.gRamp || '500';
+      if (window.attachLocalGlitch) window.attachLocalGlitch(wrap, media);
+    };
   } else if (type === 'yt' || type === 'video' || (url && (url.includes('youtu') || url.includes('vimeo')))) {
     const id = (url.match(/(?:v=|youtu\.be\/)([^&]+)/) || [])[1];
     media = document.createElement('iframe');
@@ -1806,6 +1817,7 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     span.dataset.gRot = document.getElementById('fx-g-rot').value;
     span.dataset.gRamp = document.getElementById('fx-g-ramp').value;
     span.dataset.glitchInt = span.dataset.gAmt;
+    setTimeout(() => { if (window.attachLocalGlitch) window.attachLocalGlitch(span, span); }, 0);
   } else if (currentFx === 'censor') {
     const size = parseInt(document.getElementById('fx-censor-val').value) || 6;
     span.dataset.censor = size;
