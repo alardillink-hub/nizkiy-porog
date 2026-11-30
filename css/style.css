@@ -771,3 +771,17 @@ html[data-theme="light"] .scene-item,
 html[data-theme="light"] .episode-item {
   border-color: #e6e3da;
 }
+
+/* Text glitch: no reflow */
+.fx-glitch, [data-glitch] {
+  animation: fxGlitch 0.4s infinite;
+  display: inline;
+}
+@keyframes fxGlitch {
+  0%, 100% { text-shadow: none; }
+  20% { text-shadow: 1px 0 #f44, -1px 0 #4ff; }
+  40% { text-shadow: -1px 0 #f44, 1px 0 #4ff; }
+  60% { text-shadow: 1px 0 #f44; }
+  80% { text-shadow: -1px 0 #4ff; }
+}
+.editor-mode .fx-glitch, .editor-mode [data-glitch] { animation: none; }
