@@ -718,3 +718,57 @@ html[data-theme="light"] .enter-block button {
 
 #film-grain { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
 html[data-theme="light"] #film-grain { opacity: 0.12; }
+
+/* Light theme hierarchy */
+html[data-theme="light"] {
+  --text: #1c1c1a;
+  --text-dim: #5c5a54;
+  --chrome: #3a3834;
+  --line: #e4e1d8;
+  --line-strong: #d0cdc4;
+}
+html[data-theme="light"] #menu-toggle,
+html[data-theme="light"] #scenes-toggle,
+html[data-theme="light"] #editor-toggle,
+html[data-theme="light"] #comments-toggle,
+html[data-theme="light"] #theme-toggle {
+  color: #3a3834 !important;
+}
+html[data-theme="light"] #menu-toggle:hover,
+html[data-theme="light"] #scenes-toggle:hover,
+html[data-theme="light"] #editor-toggle:hover,
+html[data-theme="light"] #comments-toggle:hover,
+html[data-theme="light"] #theme-toggle:hover,
+html[data-theme="light"] #menu-toggle.active,
+html[data-theme="light"] #scenes-toggle.active {
+  color: #8a7020 !important;
+}
+html[data-theme="light"] .scene-item,
+html[data-theme="light"] .episode-item {
+  color: #1c1c1a !important;
+  border-bottom-color: #e4e1d8 !important;
+}
+html[data-theme="light"] .scene-item:hover,
+html[data-theme="light"] .episode-item:hover { color: #000 !important; }
+html[data-theme="light"] .episode-item small { color: #6a6760 !important; }
+html[data-theme="light"] #menu,
+html[data-theme="light"] #scenes-panel {
+  border-color: #e4e1d8 !important;
+}
+html[data-theme="light"] #scenes-panel h2,
+html[data-theme="light"] #episodes-panel h2,
+html[data-theme="light"] #menu h2 {
+  background: linear-gradient(to bottom, #f0eee8 75%, rgba(240,238,232,0)) !important;
+  color: #8a7020 !important;
+}
+html[data-theme="light"] .action-line { color: #1c1c1a; }
+html[data-theme="light"] .dialogue-line,
+html[data-theme="light"] .name { color: #6b5a1e; }
+html[data-theme="light"] .scene-title { color: #141412; }
+html[data-theme="light"] strong,
+html[data-theme="light"] b { color: #141412; }
+html[data-theme="light"] hr,
+html[data-theme="light"] .scene-item,
+html[data-theme="light"] .episode-item {
+  border-color: #e6e3da;
+}
