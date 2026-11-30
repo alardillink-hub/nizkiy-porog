@@ -1255,6 +1255,63 @@ function clearBookmark() {
   safeLS.setItem(BOOKMARK_KEY, JSON.stringify(marks));
 }
 
+
+function attachClothPhysics(ribbon, h) {
+  const segments = Math.max(16, Math.min(48, Math.round(h / 28)));
+  const segH = h / segments;
+  const points = [];
+  for (let i = 0; i <= segments; i++) {
+    points.push({ x: 12, y: i * segH, px: 12, py: i * segH, pin: i === 0 });
+  }
+  const path = ribbon.querySelector('path');
+  if (!path) return;
+  let mx = 12, my = 0, hover = false;
+  ribbon.addEventListener('mousemove', e => {
+    const rect = ribbon.getBoundingClientRect();
+    mx = ((e.clientX - rect.left) / rect.width) * 24;
+    my = ((e.clientY - rect.top) / rect.height) * h;
+    hover = true;
+  });
+  ribbon.addEventListener('mouseleave', () => hover = false);
+
+  function sim() {
+    if (!ribbon.isConnected) return;
+    for (const p of points) {
+      if (p.pin) continue;
+      const vx = (p.x - p.px) * 0.98;
+      const vy = (p.y - p.py) * 0.98;
+      p.px = p.x; p.py = p.y;
+      p.x += vx;
+      p.y += vy + 0.12;
+      if (hover) {
+        const dx = p.x - mx, dy = p.y - my;
+        const d = Math.hypot(dx, dy);
+        if (d < 36) { p.x -= dx * 0.18; p.y -= dy * 0.1; }
+      }
+    }
+    for (let iter = 0; iter < 3; iter++) {
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = points[i], b = points[i + 1];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const diff = (segH - dist) / dist * 0.5;
+        if (!a.pin) { a.x -= dx * diff; a.y -= dy * diff; }
+        if (!b.pin) { b.x += dx * diff; b.y += dy * diff; }
+      }
+    }
+    const last = points[points.length - 1];
+    const notch = 18;
+    const d = 'M' + points.map(p => (p.x - 8).toFixed(1) + ',' + p.y.toFixed(1)).join(' L')
+            + ' L' + (last.x - 10).toFixed(1) + ',' + (last.y + notch).toFixed(1)
+            + ' L' + last.x.toFixed(1) + ',' + (last.y + 4).toFixed(1)
+            + ' L' + (last.x + 10).toFixed(1) + ',' + (last.y + notch).toFixed(1)
+            + ' L' + points.slice().reverse().map(p => (p.x + 8).toFixed(1) + ',' + p.y.toFixed(1)).join(' L')
+            + ' Z';
+    path.setAttribute('d', d);
+    requestAnimationFrame(sim);
+  }
+  sim();
+}
 function showBookmarkRibbon(page, y) {
   document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove());
   const pages = [...document.querySelectorAll('.scene-page')];
@@ -1319,8 +1376,9 @@ function showBookmarkRibbon(page, y) {
     const pageRect2 = p.getBoundingClientRect();
     const offset = innerRect.top - pageRect2.top + p.scrollTop;
     if (offset > 0) ribbon.style.top = (-offset) + 'px';
+    // Physics only on the ribbon that has the end (bookmark scene)
+    if (idx === bmIdx) attachClothPhysics(ribbon, h);
   });
-  // ribbons placed on this and all previous scenes
 }
 
 function getLineAtButton() {
