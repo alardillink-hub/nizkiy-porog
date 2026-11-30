@@ -1636,7 +1636,6 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
   startEffects();
 });
 
-const CYR = 'абвгдежзийклмнопрстуфхцчшщъыьэюяё';
 function scrambleText(el, intensity, chance) {
   if (window.getSelection().toString()) return;
   if (!el._orig) el._orig = el.textContent;
