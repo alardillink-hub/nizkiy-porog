@@ -73,6 +73,8 @@ function saveState() {
     syncToDoc();
   } catch(e) {}
 }
+
+function saveState() {
   try {
     const pages = document.querySelectorAll('.scene-page');
     const data = Array.from(pages).map(p => ({
