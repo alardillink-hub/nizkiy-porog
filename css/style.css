@@ -774,7 +774,6 @@ html[data-theme="light"] .episode-item {
 
 /* Text glitch: no reflow */
 .fx-glitch, [data-glitch] {
-  animation: fxGlitch 0.4s infinite;
   display: inline;
 }
 @keyframes fxGlitch {
