@@ -1,11 +1,11 @@
 :root {
-  --bg: #1c1c1f;
+  --bg: #0c0c0e;
   --text: #c8c4bc;
   --text-dim: #8a8680;
   --dialogue: #f0ece4;
   --accent: #d4af37;
-  --note-bg: #222226;
-  --menu-bg: #161618;
+  --note-bg: #16161a;
+  --menu-bg: #101012;
   --noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -17,10 +17,12 @@ body::before {
   width: 140%;
   height: 140%;
   background: var(--noise);
+  background-size: 180px 180px;
   pointer-events: none;
-  z-index: 1;
-  opacity: 0.55;
-  animation: filmGrain 0.5s steps(2) infinite;
+  z-index: 3;
+  opacity: 0.45;
+  mix-blend-mode: overlay;
+  animation: filmGrain 0.4s steps(3) infinite;
 }
 @keyframes filmGrain {
   0% { transform: translate(0, 0); }
