@@ -415,11 +415,13 @@ em { font-style: italic; }
 .bookmark-ribbon {
   position: absolute;
   left: -56px;
-  top: -40px;
+  top: 0;
   width: 18px;
   pointer-events: auto;
   z-index: 20;
   cursor: pointer;
+  margin: 0;
+  padding: 0;
 }
 .bookmark-ribbon svg {
   width: 100%;
