@@ -521,7 +521,12 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
     console.log('File ready:', safeName, 'would save to media/' + type + '/' + safeName);
   }
   if (!url) { document.getElementById('url-plaque').style.display = 'none'; return; }
-  const { type, range, text } = pendingInsert;
+  const { type, range, text, target } = pendingInsert;
+  const dest = target === 'comment' ? document.getElementById('comment-input') : null;
+  function put(node) {
+    if (dest) dest.appendChild(node);
+    else if (range) range.insertNode(node);
+  }
   if (type === 'song') {
     const player = document.createElement('div');
     player.className = 'player';
@@ -531,19 +536,19 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
         <input type="range" min="0" max="100" value="0" class="timeline" oninput="seek(this)">
         <input type="range" min="0" max="1" step="0.01" value="1" class="volume" oninput="setVolume(this)" style="width:50px;">
       </div>`;
-    range.insertNode(player);
+    put(player);
   } else if (type === 'image') {
-    range.insertNode(makeMediaInsert('image', url));
+    put(makeMediaInsert('image', url));
   } else if (type === 'link') {
     const a = document.createElement('a');
     a.href = url;
     a.textContent = text || url;
     a.target = '_blank';
     a.style.color = '#d4af37';
-    range.deleteContents();
-    range.insertNode(a);
+    if (!dest && range) range.deleteContents();
+    put(a);
   } else if (type === 'yt' || url.includes('youtu') || url.includes('vimeo')) {
-    range.insertNode(makeMediaInsert('yt', url));
+    put(makeMediaInsert('yt', url));
   }
   document.getElementById('url-plaque').style.display = 'none';
   pendingInsert = null;
@@ -1227,7 +1232,7 @@ function makeMediaInsert(type, url) {
   const wrap = document.createElement('div');
   wrap.className = 'insert-wrap';
   wrap.contentEditable = 'false';
-  wrap.style.cssText = 'position:relative; display:inline-block; max-width:100%; margin:0.4rem 0; vertical-align:top;';
+  wrap.style.cssText = 'position:relative; display:block; width:100%; max-width:100%; margin:0.4rem 0;';
 
   const del = document.createElement('button');
   del.textContent = '×';
@@ -1766,25 +1771,15 @@ document.addEventListener('mousedown', e => {
 // Insert into comment at cursor
 document.querySelectorAll('#comment-insert-bar button').forEach(btn => {
   btn.addEventListener('click', () => {
-    const ta = document.getElementById('comment-input');
-    if (!ta) return;
-    const type = btn.dataset.insert;
-    const start = ta.selectionStart;
-    const end = ta.selectionEnd;
-    const placeholder = {
-      image: '[изображение]',
-      song: '[аудио]',
-      yt: '[видео]',
-      link: '[ссылка]'
-    }[type] || '[' + type + ']';
-    ta.value = ta.value.slice(0, start) + placeholder + ta.value.slice(end);
-    ta.selectionStart = ta.selectionEnd = start + placeholder.length;
-    ta.focus();
-    ta.dispatchEvent(new Event('input'));
+    pendingInsert = { type: btn.dataset.insert, range: null, text: '', target: 'comment' };
+    document.getElementById('url-input').value = '';
+    document.getElementById('url-plaque').style.display = 'block';
+    document.getElementById('url-input').focus();
   });
 });
 document.getElementById('comment-ok')?.addEventListener('click', () => {
-  const comment = document.getElementById('comment-input').value.trim();
+  const commentEl = document.getElementById('comment-input');
+  const comment = (commentEl.innerText || commentEl.value || '').trim();
   if (!comment || !pendingCommentRange) {
     document.getElementById('comment-input-plaque').style.display = 'none';
     return;
