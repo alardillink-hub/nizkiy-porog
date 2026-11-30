@@ -448,11 +448,13 @@ function startEffects() {
 
 // Editor-mode marking for effect spans
 window.markEffectSpans = function markEffectSpans() {
-  document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, [data-scramble], [data-glitch], [data-censor]').forEach(el => {
+  document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]').forEach(el => {
     const parts = [];
     if (el.dataset.scramble) parts.push('рандомизация ' + el.dataset.scramble + '%');
     if (el.dataset.glitch) parts.push('глитч ' + (el.dataset.glitchInt || '') + '%');
     if (el.dataset.censor) parts.push('цензура ' + el.dataset.censor + 'px');
+    if (el.dataset.bloom) parts.push('бирюза');
+    if (el.dataset.shake) parts.push('дрожание');
     el.dataset.fxTip = parts.join(', ') || 'эффект';
     el.classList.add('has-fx');
   });
@@ -485,16 +487,15 @@ const _origStart = startEffects;
 window.startEffects = function() { _origStart(); markEffectSpans(); };
 markEffectSpans();
 
-document.addEventListener('click', e => {
+document.addEventListener('mousedown', e => {
   if (!document.body.classList.contains('editor-mode')) return;
-  const el = e.target.closest('.has-fx');
+  if (!e.altKey) return;
+  const el = e.target.closest('.has-fx, .fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-glitch], [data-bloom], [data-shake], [data-scramble], [data-censor]');
   if (!el) return;
-  if (e.altKey || e.detail === 2) {
-    // Alt+click or double-click unwraps the effect
-    const parent = el.parentNode;
-    while (el.firstChild) parent.insertBefore(el.firstChild, el);
-    parent.removeChild(el);
-    e.preventDefault();
-    e.stopPropagation();
-  }
-});
+  e.preventDefault();
+  e.stopPropagation();
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) parent.insertBefore(el.firstChild, el);
+  parent.removeChild(el);
+}, true);
