@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
-<link rel="stylesheet" href="css/style.css?v=18">
+<link rel="stylesheet" href="css/style.css?v=19">
 </head>
 <body>
 <div id="title-screen">
@@ -245,7 +245,7 @@
     for (var i = 0; i < d.length; i += 4) {
       var v = (Math.random() * 255) | 0;
       d[i] = d[i + 1] = d[i + 2] = v;
-      d[i + 3] = 90;
+      d[i + 3] = 40;
     }
     ctx.putImageData(img, 0, 0);
     host.style.backgroundImage = 'url(' + tile.toDataURL() + ')';
