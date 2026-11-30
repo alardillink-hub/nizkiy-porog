@@ -1536,16 +1536,49 @@ function hideBookmarkArrows() {
 
 const bookmarkBtn = document.getElementById('bookmark-btn');
 if (bookmarkBtn) {
-  bookmarkBtn.addEventListener('mouseenter', () => { window._bmDrag = true; showBookmarkArrows(); });
+  let raf = 0, pendingY = 0;
+  function updateHighlight() {
+    document.querySelectorAll('.bookmark-highlight').forEach(el => el.classList.remove('bookmark-highlight'));
+    const line = getLineAtButton();
+    if (line) line.classList.add('bookmark-highlight');
+  }
+  function repositionArrows() {
+    if (bookmarkArrows.length < 2) return;
+    const rect = bookmarkBtn.getBoundingClientRect();
+    const gap = 28;
+    bookmarkArrows[0].style.top = (rect.top - gap) + 'px';
+    bookmarkArrows[1].style.top = (rect.bottom + gap - 7) + 'px';
+  }
+  bookmarkBtn.addEventListener('mouseenter', () => {
+    window._bmDrag = true;
+    showBookmarkArrows();
+    updateHighlight();
+  });
   document.addEventListener('mousemove', e => {
     if (!window._bmDrag) return;
     const rect = bookmarkBtn.getBoundingClientRect();
-    if (e.clientX > rect.right + 30) { window._bmDrag = false; hideBookmarkArrows(); return; }
-    bookmarkBtn.style.top = Math.max(50, Math.min(window.innerHeight - 40, e.clientY)) + 'px';
-    showBookmarkArrows();
+    if (e.clientX > rect.right + 40) {
+      window._bmDrag = false;
+      hideBookmarkArrows();
+      document.querySelectorAll('.bookmark-highlight').forEach(el => el.classList.remove('bookmark-highlight'));
+      return;
+    }
+    pendingY = Math.max(50, Math.min(window.innerHeight - 40, e.clientY));
+    if (!raf) {
+      raf = requestAnimationFrame(() => {
+        bookmarkBtn.style.top = pendingY + 'px';
+        repositionArrows();
+        updateHighlight();
+        raf = 0;
+      });
+    }
   });
   bookmarkBtn.addEventListener('mouseleave', e => {
-    if (e.clientX > bookmarkBtn.getBoundingClientRect().right) { window._bmDrag = false; hideBookmarkArrows(); }
+    if (e.clientX > bookmarkBtn.getBoundingClientRect().right) {
+      window._bmDrag = false;
+      hideBookmarkArrows();
+      document.querySelectorAll('.bookmark-highlight').forEach(el => el.classList.remove('bookmark-highlight'));
+    }
   });
 }
 
