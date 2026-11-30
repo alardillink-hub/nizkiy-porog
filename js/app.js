@@ -68,6 +68,13 @@ const toolbar = document.getElementById('toolbar');
 function saveState() {
   try {
     const pages = document.querySelectorAll('.scene-page');
+    const data = [...pages].map(p => p.innerHTML);
+    safeLS.setItem(STORAGE_KEY, JSON.stringify(data));
+    syncToDoc();
+  } catch(e) {}
+}
+  try {
+    const pages = document.querySelectorAll('.scene-page');
     const data = Array.from(pages).map(p => ({
       title: p.querySelector('.scene-title')?.textContent || '',
       html: p.innerHTML
