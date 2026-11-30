@@ -545,3 +545,12 @@ em { font-style: italic; }
 .insert-wrap { position: relative; display: inline-block; max-width: 100%; }
 .insert-wrap img, .insert-wrap iframe, .insert-wrap audio { max-width: 100%; }
 .insert-wrap button { font-family: inherit; }
+
+/* Effect spans in editor mode */
+.editor-mode .has-fx {
+  background: rgba(212, 175, 55, 0.12);
+  border-radius: 2px;
+  box-shadow: inset 0 -1px 0 rgba(212, 175, 55, 0.35);
+}
+.editor-mode .fx-glitch.has-fx { background: rgba(180, 80, 80, 0.15); }
+.editor-mode .fx-censor.has-fx { background: rgba(100, 100, 120, 0.18); }
