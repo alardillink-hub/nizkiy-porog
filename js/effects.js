@@ -117,38 +117,7 @@ document.getElementById('fx-toggle')?.addEventListener('click', () => {
   const btn = document.getElementById('fx-toggle');
   btn.style.color = effectsEnabled ? '#d4af37' : '#555';
   btn.title = effectsEnabled ? 'эффекты включены' : 'эффекты выключены';
-  if (!effectsEnabled && glitchCanvas) glitchCanvas.style.opacity = '0';
-});
-
-function startEffects() {
-  if (window._fxInterval) clearInterval(window._fxInterval);
-  window._fxInterval = setInterval(() => {
-    if (!effectsEnabled) return;
-    document.querySelectorAll('[data-scramble]').forEach(el => {
-      const intensity = parseInt(el.dataset.scramble) || 0;
-      const chance = parseInt(el.dataset.chance) || 30;
-      if (intensity > 0 && el.getBoundingClientRect().top < window.innerHeight && el.getBoundingClientRect().bottom > 0) {
-        scrambleText(el, intensity, chance);
-      }
-    });
-    const glitchEl = [...document.querySelectorAll('[data-glitch="1"]')].find(el => {
-      const r = el.getBoundingClientRect();
-      return r.top < window.innerHeight * 0.7 && r.bottom > window.innerHeight * 0.3;
-    });
-    if (glitchEl) {
-      drawGlitch(parseInt(glitchEl.dataset.glitchInt) || 50);
-    } else if (glitchCanvas) {
-      glitchCanvas.style.opacity = '0';
-    }
-  }, 400);
-}
-
-
-document.getElementById('fx-toggle')?.addEventListener('click', () => {
-  effectsEnabled = !effectsEnabled;
-  const btn = document.getElementById('fx-toggle');
-  btn.style.color = effectsEnabled ? '#d4af37' : '#555';
-  btn.title = effectsEnabled ? 'эффекты включены' : 'эффекты выключены';
+  btn.setAttribute('aria-label', btn.title);
   if (!effectsEnabled && glitchCanvas) glitchCanvas.style.opacity = '0';
 });
 
