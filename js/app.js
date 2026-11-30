@@ -970,7 +970,7 @@ function setReaderName(name) {
 
 const VERSIONS_KEY = 'nizkiy-porog-versions';
 const SHEET_TOKEN = 'np-7k3m9x2q';
-const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbyft-7VHV8eVO-wQ94J4Yi51XVmWR-MqkU0vjlXLr2zTdfGMvg1H4XYyvIfZskpm-NL/exec';
+const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbwXhJajC-ytGSmuUd95YdlZ-BELRFadMiNigCnwKSdUOd5UAF8gbFwWgPO-vnnhoW0/exec';
 
 const SITE_VERSION = 'v20261130-0626'; // обновляется при синхронизации
 
