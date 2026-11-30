@@ -292,8 +292,10 @@ function enterEditor() {
 }
 
 exitEditor();
+const EDITOR_REMEMBER_KEY = 'nizkiy-editor-ok';
 if (editorToggle) editorToggle.addEventListener('click', () => {
   if (editorMode) return;
+  if (safeLS.getItem(EDITOR_REMEMBER_KEY) === '1') { enterEditor(); return; }
   document.getElementById('pass-input').value = '';
   document.getElementById('pass-plaque').style.display = 'block';
   document.getElementById('pass-input').focus();
@@ -303,6 +305,7 @@ const passOk = document.getElementById('pass-ok');
 if (passOk) passOk.addEventListener('click', () => {
   const pass = document.getElementById('pass-input').value;
   if (pass === EDITOR_PASSWORD) {
+    safeLS.setItem(EDITOR_REMEMBER_KEY, '1');
     document.getElementById('pass-plaque').style.display = 'none';
     enterEditor();
   } else {
