@@ -410,6 +410,16 @@ document.getElementById('file-input')?.addEventListener('change', e => {
   info.style.display = 'block';
 });
 
+
+document.addEventListener('mousedown', e => {
+  const menu = document.getElementById('insert-menu');
+  if (!menu || menu.style.display === 'none') return;
+  if (!e.target.closest('#insert-menu')) menu.style.display = 'none';
+});
+document.addEventListener('scroll', () => {
+  const menu = document.getElementById('insert-menu');
+  if (menu) menu.style.display = 'none';
+}, true);
 document.getElementById('insert-menu')?.addEventListener('click', e => {
   const btn = e.target.closest('button');
   if (!btn) return;
