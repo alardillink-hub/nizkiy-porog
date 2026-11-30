@@ -1278,8 +1278,9 @@ function showBookmarkRibbon(page, y) {
       ? Math.max(p.scrollHeight, p.clientHeight, window.innerHeight)
       : relativeY;
 
-    // Fixed sample count — smoothness independent of length, no runtime sim
-    const N = 36;
+    // Constant point density: longer ribbon = more points, segments stay short
+    const STEP = 12; // px between samples
+    const N = Math.max(24, Math.min(400, Math.round(h / STEP)));
     const ptsL = [], ptsR = [];
     for (let i = 0; i <= N; i++) {
       const t = i / N;
