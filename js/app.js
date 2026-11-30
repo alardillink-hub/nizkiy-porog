@@ -97,10 +97,14 @@ function saveState() {
 function saveState() {
   try {
     const pages = document.querySelectorAll('.scene-page');
-    const data = Array.from(pages).map(p => ({
-      title: p.querySelector('.scene-title')?.textContent || '',
-      html: p.innerHTML
-    }));
+    const data = Array.from(pages).map(p => {
+      const clone = p.cloneNode(true);
+      clone.querySelectorAll('.local-glitch, canvas').forEach(c => c.remove());
+      return {
+        title: clone.querySelector('.scene-title')?.textContent || '',
+        html: clone.innerHTML
+      };
+    });
     safeLS.setItem(STORAGE_KEY, JSON.stringify(data));
     syncToDoc();
   } catch (e) {
@@ -108,6 +112,30 @@ function saveState() {
   }
 }
 
+
+function rehydrateEffects() {
+  document.querySelectorAll('[data-bloom]').forEach(el => {
+    const radius = el.dataset.bloomRadius || 8;
+    const intensity = el.dataset.bloomInt || 60;
+    const bright = el.dataset.bloomBright || 70;
+    const b = bright / 100, glow = intensity / 100, r = radius;
+    el.classList.add('fx-bloom');
+    el.style.color = 'rgb(' + Math.round(40+80*b) + ',' + Math.round(180+60*b) + ',' + Math.round(170+70*b) + ')';
+    el.style.textShadow = '0 0 ' + r + 'px rgba(60,220,210,' + glow + '), 0 0 ' + (r*2) + 'px rgba(40,180,190,' + (glow*0.6) + ')';
+  });
+  document.querySelectorAll('[data-shake]').forEach(el => {
+    el.classList.add('fx-shake');
+    el.style.display = 'inline-block';
+  });
+  document.querySelectorAll('[data-glitch], .fx-glitch').forEach(el => {
+    if (window.attachLocalGlitch) window.attachLocalGlitch(el, el);
+  });
+  document.querySelectorAll('.insert-wrap img').forEach(img => {
+    const wrap = img.closest('.insert-wrap');
+    if (wrap && window.attachLocalGlitch) window.attachLocalGlitch(wrap, img);
+  });
+  if (window.startEffects) window.startEffects();
+}
 function loadSavedState() {
   try {
     const raw = safeLS.getItem(STORAGE_KEY);
@@ -649,7 +677,7 @@ async function loadEpisode(ep) {
   renderScenes();
   populateScenesList();
   // Restore editor state only for episode 2 (the one we save)
-  if (ep === 2 && loadSavedState()) {
+  if (ep === 2 && loadSavedState()) { rehydrateEffects();
     // restored
   }
   if (editorMode) {
@@ -1021,7 +1049,7 @@ function serializeEpisode(ep) {
     const pages = [...document.querySelectorAll('.scene-page')];
     return pages.map(page => {
       const clone = page.cloneNode(true);
-      clone.querySelectorAll('.rate-wrap, .bookmark-ribbon').forEach(el => el.remove());
+      clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
       const title = clone.querySelector('.scene-title')?.textContent?.trim() || '';
       return {
         title,
