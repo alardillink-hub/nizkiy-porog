@@ -969,6 +969,7 @@ function setReaderName(name) {
 }
 
 const VERSIONS_KEY = 'nizkiy-porog-versions';
+const SHEET_TOKEN = 'np-7k3m9x2q';
 const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxL475ZOZKczULbyWttp4vcZ921mLcJnVFTei8jPdmIGopCl06eivtlIa_MU4LVuT6s/exec';
 
 const SITE_VERSION = 'v20261130-0626'; // обновляется при синхронизации
@@ -1015,7 +1016,7 @@ function syncToDoc() {
     mode: 'no-cors',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      token: typeof SHEET_TOKEN !== 'undefined' ? SHEET_TOKEN : '',
+      token: SHEET_TOKEN,
       action: 'sync_episodes',
       version,
       episodes: episodesPayload
