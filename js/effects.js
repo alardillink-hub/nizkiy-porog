@@ -122,3 +122,70 @@ document.getElementById('fx-toggle')?.addEventListener('click', () => {
 });
 
 startEffects();
+
+function startEffects() {
+  if (window._fxInterval) clearInterval(window._fxInterval);
+  window._fxInterval = setInterval(() => {
+    if (!effectsEnabled) return;
+    document.querySelectorAll('[data-scramble]').forEach(el => {
+      const intensity = parseInt(el.dataset.scramble) || 0;
+      const chance = parseInt(el.dataset.chance) || 30;
+      if (intensity > 0 && el.getBoundingClientRect().top < window.innerHeight && el.getBoundingClientRect().bottom > 0) {
+        scrambleText(el, intensity, chance);
+      }
+    });
+    const glitchEls = document.querySelectorAll('[data-glitch]');
+    if (glitchEls.length) {
+      let maxInt = 0;
+      glitchEls.forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (r.top < window.innerHeight && r.bottom > 0) {
+          maxInt = Math.max(maxInt, parseInt(el.dataset.glitchInt) || 40);
+        }
+      });
+      if (maxInt > 0) drawGlitch(maxInt);
+      else if (glitchCanvas) glitchCanvas.style.opacity = '0';
+    } else if (glitchCanvas) {
+      glitchCanvas.style.opacity = '0';
+    }
+  }, 120);
+}
+
+// Editor-mode marking for effect spans
+function markEffectSpans() {
+  document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, [data-scramble], [data-glitch], [data-censor]').forEach(el => {
+    const parts = [];
+    if (el.dataset.scramble) parts.push('рандомизация ' + el.dataset.scramble + '%');
+    if (el.dataset.glitch) parts.push('глитч ' + (el.dataset.glitchInt || '') + '%');
+    if (el.dataset.censor) parts.push('цензура ' + el.dataset.censor + 'px');
+    el.dataset.fxTip = parts.join(', ') || 'эффект';
+    el.classList.add('has-fx');
+  });
+}
+
+document.addEventListener('mouseover', e => {
+  if (!document.body.classList.contains('editor-mode')) return;
+  const el = e.target.closest('.has-fx');
+  if (!el) return;
+  let tip = document.getElementById('fx-tip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'fx-tip';
+    tip.style.cssText = 'position:fixed; z-index:90; background:#1a1a1e; color:#d4af37; font-size:0.72rem; padding:0.25rem 0.45rem; border-radius:3px; border:1px solid #333; pointer-events:none; white-space:nowrap;';
+    document.body.appendChild(tip);
+  }
+  tip.textContent = el.dataset.fxTip || 'эффект';
+  const r = el.getBoundingClientRect();
+  tip.style.left = Math.max(8, r.left) + 'px';
+  tip.style.top = (r.top - 22) + 'px';
+  tip.style.display = 'block';
+});
+document.addEventListener('mouseout', e => {
+  const tip = document.getElementById('fx-tip');
+  if (tip && !e.relatedTarget?.closest?.('.has-fx')) tip.style.display = 'none';
+});
+
+// Re-mark when editor toggles or effects applied
+const _origStart = startEffects;
+window.startEffects = function() { _origStart(); markEffectSpans(); };
+markEffectSpans();
