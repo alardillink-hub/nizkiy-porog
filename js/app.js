@@ -940,7 +940,7 @@ function setReaderName(name) {
 }
 
 const VERSIONS_KEY = 'nizkiy-porog-versions';
-const DOC_WEBAPP_URL = ''; // вставь URL скрипта для документа
+const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbxL475ZOZKczULbyWttp4vcZ921mLcJnVFTei8jPdmIGopCl06eivtlIa_MU4LVuT6s/exec';
 
 function syncToDoc() {
   if (!DOC_WEBAPP_URL) return;
