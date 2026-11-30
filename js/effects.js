@@ -273,9 +273,83 @@ function drawRealGlitch(g) {
   c.style.mixBlendMode = 'normal';
 }
 
+
+// Local glitch: canvas over a specific element (image or text span)
+const localGlitches = new Map();
+function attachLocalGlitch(el, source) {
+  if (localGlitches.has(el)) return;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'local-glitch';
+  canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2;';
+  const host = el.classList?.contains('insert-wrap') ? el : el;
+  if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+  host.appendChild(canvas);
+  const state = { canvas, source: source || el, el, f: 0, vis: false, t: 0 };
+  localGlitches.set(el, state);
+}
+
+function tickLocalGlitches() {
+  const now = performance.now();
+  localGlitches.forEach((st, el) => {
+    if (!el.isConnected) { st.canvas.remove(); localGlitches.delete(el); return; }
+    const r = el.getBoundingClientRect();
+    const inView = r.top < window.innerHeight && r.bottom > 0 && r.width > 2;
+    const ramp = parseInt(el.dataset.gRamp) || 600;
+    if (inView !== st.vis) { st.vis = inView; st.t = now; }
+    const dt = now - st.t;
+    const target = inView ? 1 : 0;
+    const start = inView ? 0 : 1;
+    st.f = start + (target - start) * Math.min(1, dt / Math.max(100, ramp));
+    if (st.f < 0.02) { st.canvas.style.opacity = '0'; return; }
+    const w = Math.max(2, Math.round(r.width));
+    const h = Math.max(2, Math.round(r.height));
+    if (st.canvas.width !== w || st.canvas.height !== h) {
+      st.canvas.width = w; st.canvas.height = h;
+    }
+    const ctx = st.canvas.getContext('2d', { willReadFrequently: true });
+    ctx.clearRect(0, 0, w, h);
+    try {
+      if (st.source instanceof HTMLImageElement && st.source.complete && st.source.naturalWidth) {
+        ctx.drawImage(st.source, 0, 0, w, h);
+      } else {
+        ctx.fillStyle = '#0a0a0c';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e8e4dc';
+        ctx.font = '14px monospace';
+        const text = (el.innerText || '').slice(0, 200);
+        ctx.fillText(text, 4, 18);
+      }
+      const shot = ctx.getImageData(0, 0, w, h);
+      const f = st.f;
+      const g = {
+        shift: (parseInt(el.dataset.gShift) || 83) / 100 * f,
+        wave: (parseInt(el.dataset.gWave) || 32) / 100 * f,
+        slice: (parseInt(el.dataset.gSlice) || 4) / 100 * f,
+        sort: (parseInt(el.dataset.gSort) || 11) / 100 * f,
+        rot: (parseInt(el.dataset.gRot) || 0) / 100 * f,
+        amt: (parseInt(el.dataset.gAmt) || 14) / 100 * f
+      };
+      const a = new Uint8ClampedArray(shot.data);
+      const b = new Uint8ClampedArray(shot.data.length);
+      let from = shot.data, to = a, tmp = b;
+      const pass = (fn) => { fn(from, to); const n = to; to = from === shot.data ? tmp : from; from = n; };
+      if (g.shift > 0.01) pass((s, d) => fxShift(s, d, w, h, g.shift * 12, 0.4));
+      if (g.wave > 0.01) pass((s, d) => fxWave(s, d, w, h, g.wave * 16, now * 0.002));
+      if (g.slice > 0.01) pass((s, d) => fxSlice(s, d, w, h, g.slice));
+      if (g.sort > 0.02) pass((s, d) => fxSort(s, d, w, h, g.sort));
+      if (g.rot > 0.02) pass((s, d) => fxCorrupt(s, d, w, h, g.rot));
+      shot.data.set(from);
+      ctx.putImageData(shot, 0, 0);
+      st.canvas.style.opacity = String(Math.min(0.95, 0.4 + g.amt));
+    } catch (e) {}
+  });
+}
+window.attachLocalGlitch = attachLocalGlitch;
+
 function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);
   window._fxInterval = setInterval(() => {
+    tickLocalGlitches();
     if (!effectsEnabled) return;
     document.querySelectorAll('[data-scramble]').forEach(el => {
       const intensity = parseInt(el.dataset.scramble) || 0;
@@ -301,7 +375,7 @@ function startEffects() {
         st.f = start + (target - start) * Math.min(1, dt / ramp);
         if (st.f > bestF) { bestF = st.f; best = el; }
       });
-      if (best && bestF > 0.01) {
+      if (localGlitches.size === 0 && best && bestF > 0.01) {
         const g = {
           amt: (parseInt(best.dataset.gAmt) || 14) / 100 * bestF,
           shift: (parseInt(best.dataset.gShift) || 83) / 100 * bestF,
