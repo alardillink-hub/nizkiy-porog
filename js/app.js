@@ -1904,20 +1904,41 @@ setInterval(() => {
 
 let currentFx = null;
 let fxRange = null;
+function showFxOpt(id, on) {
+  const el = document.getElementById(id);
+  if (el) el.style.display = on ? 'block' : 'none';
+}
+function closeFxPanel() {
+  const panel = document.getElementById('fx-panel');
+  if (panel) panel.style.display = 'none';
+  setTopButtonsVisible(true);
+  if (window.markEffectSpans) window.markEffectSpans();
+}
 document.querySelectorAll('[data-fx]').forEach(btn => {
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
     if (!sel.rangeCount || sel.isCollapsed) return;
     currentFx = btn.dataset.fx;
     fxRange = sel.getRangeAt(0).cloneRange();
-    document.getElementById('fx-title').textContent = {scramble:'Рандомизация',glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
-    document.getElementById('fx-scramble-opts').style.display = currentFx === 'scramble' ? 'block' : 'none';
-    document.getElementById('fx-glitch-opts').style.display = currentFx === 'glitch' ? 'block' : 'none';
-    document.getElementById('fx-censor-opts').style.display = currentFx === 'censor' ? 'block' : 'none';
-    document.getElementById('fx-bloom-opts').style.display = currentFx === 'bloom' ? 'block' : 'none';
-    document.getElementById('fx-shake-opts').style.display = currentFx === 'shake' ? 'block' : 'none';
-    document.getElementById('fx-panel').style.display = 'block'; setTopButtonsVisible(false);
+    const title = document.getElementById('fx-title');
+    if (title) title.textContent = {scramble:'Рандомизация',glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
+    showFxOpt('fx-scramble-opts', currentFx === 'scramble');
+    showFxOpt('fx-glitch-opts', currentFx === 'glitch');
+    showFxOpt('fx-censor-opts', currentFx === 'censor');
+    showFxOpt('fx-bloom-opts', currentFx === 'bloom');
+    showFxOpt('fx-shake-opts', currentFx === 'shake');
+    const panel = document.getElementById('fx-panel');
+    if (panel) panel.style.display = 'block';
+    setTopButtonsVisible(false);
   });
+});
+document.getElementById('fx-close')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  closeFxPanel();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeFxPanel();
 });
 
 function applyBloom(el) {
