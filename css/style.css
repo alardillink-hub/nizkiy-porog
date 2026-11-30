@@ -784,3 +784,9 @@ html[data-theme="light"] .episode-item {
   80% { text-shadow: -1px 0 #4ff; }
 }
 .editor-mode .fx-glitch, .editor-mode [data-glitch] { animation: none; }
+
+.insert-wrap { position: relative; display: block; width: 100%; max-width: 100%; }
+.insert-wrap img, .insert-wrap iframe, .insert-wrap audio { max-width: 100%; display: block; }
+.insert-wrap .local-glitch { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.player { margin: 0.4rem 0; }
+.player audio { width: 100%; }
