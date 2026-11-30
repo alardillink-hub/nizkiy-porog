@@ -1366,7 +1366,7 @@ document.getElementById('shortcut-yes')?.addEventListener('click', () => {
   const dataUrl = 'data:text/plain;charset=utf-8,' + encodeURIComponent(content);
   const a = document.createElement('a');
   a.href = dataUrl;
-  a.download = 'bookmark.url';
+  a.download = 'Низкий порог — дочитать!.url';
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
