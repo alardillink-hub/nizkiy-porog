@@ -1,11 +1,11 @@
 :root {
-  --bg: #0a0a0c;
+  --bg: #3a3a3e;
   --text: #c8c4bc;
   --text-dim: #8a8680;
   --dialogue: #f0ece4;
   --accent: #d4af37;
-  --note-bg: #1a1a1e;
-  --menu-bg: #111114;
+  --note-bg: #323236;
+  --menu-bg: #2e2e32;
   --noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.08'/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -13,11 +13,29 @@ html, body { height: 100%; background: var(--bg); color: var(--text); font-famil
 body::before {
   content: '';
   position: fixed;
-  inset: 0;
+  inset: -20%;
+  width: 140%;
+  height: 140%;
   background: var(--noise);
   pointer-events: none;
   z-index: 1;
-  opacity: 0.6;
+  opacity: 0.35;
+  animation: filmGrain 0.5s steps(2) infinite;
+}
+@keyframes filmGrain {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-2%, 1%); }
+  50% { transform: translate(1%, -2%); }
+  75% { transform: translate(-1%, 2%); }
+  100% { transform: translate(0, 0); }
+}
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.45) 100%);
 }
 #title-screen {
   position: fixed;
@@ -26,7 +44,7 @@ body::before {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: #050506;
+  background: var(--bg);
   z-index: 100;
   transition: opacity 0.8s ease, visibility 0.8s;
   gap: 3rem;
@@ -588,3 +606,41 @@ em { font-style: italic; }
   100% { transform: translate(0); text-shadow: none; }
 }
 .editor-mode [data-glitch] { animation: none; }
+
+/* Light theme */
+html[data-theme="light"] {
+  --bg: #e6e4df;
+  --text: #2a2a28;
+  --text-dim: #6a6760;
+  --dialogue: #1a1a18;
+  --accent: #8a7020;
+  --note-bg: #f0eee8;
+  --menu-bg: #dddcd6;
+}
+html[data-theme="light"] body::after {
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.18) 100%);
+}
+html[data-theme="light"] body::before { opacity: 0.2; }
+html[data-theme="light"] #title-screen,
+html[data-theme="light"] .scene-page,
+html[data-theme="light"] #app { background: var(--bg); color: var(--text); }
+html[data-theme="light"] #episodes-panel,
+html[data-theme="light"] #scenes-panel,
+html[data-theme="light"] #fx-panel,
+html[data-theme="light"] #comment-input-plaque,
+html[data-theme="light"] #footnote-editor,
+html[data-theme="light"] #note-panel,
+html[data-theme="light"] #comment-panel {
+  background: var(--note-bg);
+  color: var(--text);
+  border-color: #ccc;
+}
+html[data-theme="light"] .title-block h1,
+html[data-theme="light"] .scene-title { color: #1a1a18; }
+html[data-theme="light"] #toolbar,
+html[data-theme="light"] #insert-menu,
+html[data-theme="light"] #sel-menu {
+  background: #f4f2ec;
+  border-color: #ccc;
+  color: #333;
+}
