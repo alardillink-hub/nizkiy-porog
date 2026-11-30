@@ -533,6 +533,7 @@ document.getElementById('confirm-yes')?.addEventListener('click', () => {
     episodes[currentEpisode] = scenes;
     renderScenes();
     populateScenesList();
+    syncToDoc();
     showScene(Math.max(0, currentScene - 1), 'prev');
   }
   plaque.style.display = 'none';
@@ -939,7 +940,19 @@ function setReaderName(name) {
 }
 
 const VERSIONS_KEY = 'nizkiy-porog-versions';
-const SHEET_TOKEN = 'np-7k3m9x2q';
+const DOC_WEBAPP_URL = ''; // вставь URL скрипта для документа
+
+function syncToDoc() {
+  if (!DOC_WEBAPP_URL) return;
+  const version = new Date().toISOString().slice(0, 16);
+  const text = scenes.map(s => '## ' + s.title + '\n\n' + s.blocks.map(b => b.text).join('\n\n')).join('\n\n---\n\n');
+  fetch(DOC_WEBAPP_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: SHEET_TOKEN, version, text })
+  }).catch(() => {});
+}
 const SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzNP3kUaIbNVtEm8YL9PIekMDe2ATeXtuff66geds6tCDm7hn4Tv_VLO-Yo49qlSitl/exec';
 
 function simpleHash(str) {
