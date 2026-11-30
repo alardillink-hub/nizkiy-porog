@@ -423,6 +423,7 @@ document.getElementById('insert-menu')?.addEventListener('click', e => {
 });
 
 document.getElementById('url-ok')?.addEventListener('click', async () => {
+  if (!pendingInsert) return;
   let url = document.getElementById('url-input').value.trim();
   if (fileMode && selectedFile) {
     const ext = selectedFile.name.split('.').pop().toLowerCase();
@@ -448,12 +449,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
       </div>`;
     range.insertNode(player);
   } else if (type === 'image') {
-    const img = document.createElement('img');
-    img.src = url;
-    img.style.maxWidth = '100%';
-    img.style.borderRadius = '4px';
-    img.style.margin = '0.4rem 0';
-    range.insertNode(img);
+    range.insertNode(makeMediaInsert('image', url));
   } else if (type === 'link') {
     const a = document.createElement('a');
     a.href = url;
@@ -462,19 +458,8 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
     a.style.color = '#d4af37';
     range.deleteContents();
     range.insertNode(a);
-  } else if (type === 'yt' || url.includes('youtu')) {
-    const id = url.match(/(?:v=|youtu\.be\/)([^&]+)/)?.[1];
-    if (id) {
-      const iframe = document.createElement('iframe');
-      iframe.src = 'https://www.youtube.com/embed/' + id;
-      iframe.style.width = '100%';
-      iframe.style.maxWidth = '480px';
-      iframe.style.height = '270px';
-      iframe.style.border = 'none';
-      iframe.style.borderRadius = '4px';
-      iframe.style.margin = '0.5rem 0';
-      range.insertNode(iframe);
-    }
+  } else if (type === 'yt' || url.includes('youtu') || url.includes('vimeo')) {
+    range.insertNode(makeMediaInsert('yt', url));
   }
   document.getElementById('url-plaque').style.display = 'none';
   pendingInsert = null;
@@ -1153,6 +1138,72 @@ function insertAtCursor(el, node) {
     el.appendChild(node);
   }
 }
+
+function makeMediaInsert(type, url) {
+  const wrap = document.createElement('div');
+  wrap.className = 'insert-wrap';
+  wrap.contentEditable = 'false';
+  wrap.style.cssText = 'position:relative; display:inline-block; max-width:100%; margin:0.4rem 0; vertical-align:top;';
+
+  const del = document.createElement('button');
+  del.textContent = '×';
+  del.title = 'удалить';
+  del.style.cssText = 'position:absolute; top:2px; right:2px; z-index:5; background:#1a1a1e; color:#e66; border:1px solid #533; border-radius:3px; width:18px; height:18px; line-height:16px; font-size:12px; cursor:pointer; padding:0;';
+  del.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); wrap.remove(); });
+
+  let media;
+  if (type === 'img' || type === 'image') {
+    media = document.createElement('img');
+    media.src = url;
+    media.style.cssText = 'max-width:100%; height:auto; display:block; border-radius:3px;';
+    media.draggable = false;
+  } else if (type === 'yt' || type === 'video' || (url && (url.includes('youtu') || url.includes('vimeo')))) {
+    const id = (url.match(/(?:v=|youtu\.be\/)([^&]+)/) || [])[1];
+    media = document.createElement('iframe');
+    media.src = id ? 'https://www.youtube.com/embed/' + id : url;
+    media.style.cssText = 'width:100%; max-width:100%; height:160px; border:none; border-radius:3px; display:block;';
+    media.allowFullscreen = true;
+  } else if (type === 'song' || type === 'audio') {
+    media = document.createElement('audio');
+    media.src = url;
+    media.controls = true;
+    media.style.cssText = 'width:100%; max-width:100%; display:block;';
+  } else {
+    media = document.createElement('a');
+    media.href = url;
+    media.textContent = url;
+    media.target = '_blank';
+    media.style.color = '#d4af37';
+  }
+
+  // Resize handle (bottom-right) for images and video
+  if (media.tagName === 'IMG' || media.tagName === 'IFRAME') {
+    const handle = document.createElement('div');
+    handle.style.cssText = 'position:absolute; right:0; bottom:0; width:12px; height:12px; background:#d4af37; cursor:nwse-resize; border-radius:2px; z-index:5;';
+    handle.addEventListener('mousedown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const startX = e.clientX;
+      const startW = media.offsetWidth;
+      function move(ev) {
+        const w = Math.max(60, startW + (ev.clientX - startX));
+        media.style.width = w + 'px';
+        media.style.maxWidth = '100%';
+        if (media.tagName === 'IFRAME') media.style.height = Math.round(w * 0.56) + 'px';
+      }
+      function up() {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+      }
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+    wrap.appendChild(handle);
+  }
+
+  wrap.appendChild(media);
+  wrap.appendChild(del);
+  return wrap;
+}
 let rateInsertType = null;
 document.getElementById('rate-img')?.addEventListener('click', () => { rateInsertType = 'img'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
 document.getElementById('rate-link')?.addEventListener('click', () => { rateInsertType = 'link'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
@@ -1169,33 +1220,8 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
   }
   if (!url) { document.getElementById('url-plaque').style.display = 'none'; rateInsertType = null; return; }
   const box = document.getElementById('rate-comment');
-  if (rateInsertType === 'img') {
-    const img = document.createElement('img');
-    img.src = url;
-    img.style.maxWidth = '100%';
-    img.style.borderRadius = '3px';
-    img.style.margin = '0.3rem 0';
-    insertAtCursor(box, img);
-  } else if (rateInsertType === 'link') {
-    const a = document.createElement('a');
-    a.href = url;
-    a.textContent = url;
-    a.target = '_blank';
-    a.style.color = '#d4af37';
-    insertAtCursor(box, a);
-  } else if (rateInsertType === 'yt') {
-    const id = url.match(/(?:v=|youtu\.be\/)([^&]+)/)?.[1];
-    if (id) {
-      const iframe = document.createElement('iframe');
-      iframe.src = 'https://www.youtube.com/embed/' + id;
-      iframe.style.width = '100%';
-      iframe.style.height = '120px';
-      iframe.style.border = 'none';
-      iframe.style.borderRadius = '3px';
-      iframe.style.margin = '0.3rem 0';
-      insertAtCursor(box, iframe);
-    }
-  }
+  const node = makeMediaInsert(rateInsertType, url);
+  insertAtCursor(box, node);
   document.getElementById('url-plaque').style.display = 'none';
   rateInsertType = null;
   fileMode = false;
@@ -1286,7 +1312,7 @@ function attachClothPhysics(ribbon, h) {
       if (hover) {
         const dx = p.x - mx, dy = p.y - my;
         const d = Math.hypot(dx, dy);
-        if (d < 36) { p.x -= dx * 0.18; p.y -= dy * 0.1; }
+        if (d < 60) { p.x -= dx * 0.35; p.y -= dy * 0.2; }
       }
     }
     for (let iter = 0; iter < 3; iter++) {
@@ -1365,7 +1391,7 @@ function showBookmarkRibbon(page, y) {
     </svg>`;
     ribbon.style.height = (h + notch) + 'px';
     ribbon.style.top = '0';
-    ribbon.style.left = '-56px';
+    ribbon.style.left = '-56px'; ribbon.style.pointerEvents = 'auto'; ribbon.style.zIndex = '25';
     ribbon.addEventListener('dblclick', () => {
       document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove());
       clearBookmark();
