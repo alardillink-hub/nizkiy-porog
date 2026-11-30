@@ -51,9 +51,20 @@ if (titleScreen.classList.contains('hidden')) {
   loadEpisode(2);
 }
 
+function layoutSidePanels() {
+  const menuOpen = menu.classList.contains('open');
+  const scenesOpen = scenesPanel.classList.contains('open');
+  if (menuOpen && scenesOpen) {
+    scenesPanel.style.transform = 'translateX(280px)';
+  } else if (scenesOpen) {
+    scenesPanel.style.transform = 'translateX(0)';
+  } else {
+    scenesPanel.style.transform = '';
+  }
+}
 if (menuToggle) menuToggle.addEventListener('click', () => {
   menu.classList.toggle('open');
-  if (scenesPanel.classList.contains('open')) scenesPanel.classList.remove('open');
+  layoutSidePanels();
 });
 
 if (scenesToggle) scenesToggle.addEventListener('click', () => {
@@ -62,6 +73,7 @@ if (scenesToggle) scenesToggle.addEventListener('click', () => {
     if (!scenes || !scenes.length) loadEpisode(currentEpisode || 2);
     populateScenesList();
   }
+  layoutSidePanels();
 });
 
 let editorMode = false;
@@ -537,7 +549,7 @@ document.getElementById('add-episode')?.addEventListener('click', () => {
   item.addEventListener('click', () => {
     document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
     item.classList.add('active');
-    menu.classList.remove('open');
+    menu.classList.remove('open'); layoutSidePanels();
     loadEpisode(num);
   });
   list.appendChild(item);
@@ -600,7 +612,7 @@ function populateScenesList() {
     item.title = scene.title;
     item.addEventListener('click', () => {
       showScene(idx, idx > currentScene ? 'next' : 'prev');
-      scenesPanel.classList.remove('open');
+      scenesPanel.classList.remove('open'); layoutSidePanels();
     });
     scenesList.appendChild(item);
   });
@@ -616,7 +628,7 @@ document.getElementById('episodes-list')?.addEventListener('click', e => {
   if (!ep) return;
   document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
   el.classList.add('active');
-  menu.classList.remove('open');
+  menu.classList.remove('open'); layoutSidePanels();
   loadEpisode(ep).then(() => {
     if (scenesPanel.classList.contains('open')) populateScenesList();
   });
