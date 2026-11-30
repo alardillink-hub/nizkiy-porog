@@ -541,3 +541,7 @@ em { font-style: italic; }
 #fx-toggle:hover::after {
   opacity: 1;
 }
+
+.insert-wrap { position: relative; display: inline-block; max-width: 100%; }
+.insert-wrap img, .insert-wrap iframe, .insert-wrap audio { max-width: 100%; }
+.insert-wrap button { font-family: inherit; }
