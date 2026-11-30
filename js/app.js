@@ -606,7 +606,8 @@ async function loadEpisode(ep) {
   scenes = episodes[ep] || [];
   renderScenes();
   populateScenesList();
-  if (loadSavedState()) {
+  // Restore editor state only for episode 2 (the one we save)
+  if (ep === 2 && loadSavedState()) {
     // restored
   }
   if (editorMode) {
