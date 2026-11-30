@@ -280,15 +280,19 @@ function drawRealGlitch(g) {
 
 // Local glitch: canvas over a specific element (image or text span)
 const localGlitches = new Map();
+function lineBox(el) {
+  return el.closest('.action-line, .dialogue-line, .name, .scene-title, .scene-inner, p') || el.parentElement || el;
+}
 function attachLocalGlitch(el, source) {
   if (localGlitches.has(el)) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'local-glitch';
-  canvas.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:2; user-select:none;';
-  const host = el.classList?.contains('insert-wrap') ? el : el;
+  canvas.style.cssText = 'position:absolute; top:0; pointer-events:none; z-index:2; user-select:none;';
+  const isImg = source instanceof HTMLImageElement || el.classList?.contains('insert-wrap');
+  const host = isImg ? el : lineBox(el);
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.appendChild(canvas);
-  const state = { canvas, source: source || el, el, f: 0, vis: false, t: 0 };
+  const state = { canvas, source: source || el, el, host, isImg, f: 0, vis: false, t: 0 };
   localGlitches.set(el, state);
 }
 
@@ -296,7 +300,8 @@ function tickLocalGlitches() {
   const now = performance.now();
   localGlitches.forEach((st, el) => {
     if (!el.isConnected) { st.canvas.remove(); localGlitches.delete(el); return; }
-    const r = el.getBoundingClientRect();
+    const host = st.host || el;
+    const r = host.getBoundingClientRect();
     const inView = r.top < window.innerHeight && r.bottom > 0 && r.width > 2;
     const ramp = parseInt(el.dataset.gRamp) || 600;
     if (inView !== st.vis) { st.vis = inView; st.t = now; }
@@ -310,9 +315,31 @@ function tickLocalGlitches() {
     if (st.canvas.width !== w || st.canvas.height !== h) {
       st.canvas.width = w; st.canvas.height = h;
     }
+    st.canvas.style.left = '0';
+    st.canvas.style.width = w + 'px';
+    st.canvas.style.height = h + 'px';
     const ctx = st.canvas.getContext('2d', { willReadFrequently: true });
     ctx.clearRect(0, 0, w, h);
     try {
+      if (!st.isImg) {
+        const amt = st.f;
+        const bands = 2 + Math.floor(amt * 5);
+        for (let i = 0; i < bands; i++) {
+          const y = Math.random() * h;
+          const bh = 1 + Math.random() * 3;
+          const shift = (Math.random() - 0.3) * w * 0.15 * amt;
+          ctx.fillStyle = Math.random() > 0.5
+            ? 'rgba(255,40,40,' + (0.35 * amt) + ')'
+            : 'rgba(40,220,255,' + (0.28 * amt) + ')';
+          ctx.fillRect(0, y, w, bh);
+          if (Math.random() > 0.5) {
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.15 * amt) + ')';
+            ctx.fillRect(Math.max(0, shift), y, w, 1);
+          }
+        }
+        st.canvas.style.opacity = String(0.85);
+        return;
+      }
       if (st.source instanceof HTMLImageElement && st.source.complete && st.source.naturalWidth) {
         ctx.drawImage(st.source, 0, 0, w, h);
       } else if (false) {
