@@ -112,6 +112,10 @@ function drawGlitch(intensity) {
   }
 }
 
+(function initFxBtn() {
+  const btn = document.getElementById('fx-toggle');
+  if (btn) { btn.style.color = '#d4af37'; btn.title = 'эффекты включены'; }
+})();
 document.getElementById('fx-toggle')?.addEventListener('click', () => {
   effectsEnabled = !effectsEnabled;
   const btn = document.getElementById('fx-toggle');
@@ -333,6 +337,8 @@ function tickLocalGlitches() {
           } else line = test;
         }
         if (line && y <= h) ctx.fillText(line, pad, y);
+        el.style.color = 'transparent';
+        el.style.webkitTextFillColor = 'transparent';
       }
       const shot = ctx.getImageData(0, 0, w, h);
       const f = st.f;
