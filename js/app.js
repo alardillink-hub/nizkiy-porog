@@ -1889,8 +1889,65 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     document.getElementById('fx-panel').style.display = 'block'; setTopButtonsVisible(false);
   });
 });
+function fxHostFromRange(range) {
+  let node = range.startContainer;
+  if (node.nodeType === 3) node = node.parentElement;
+  return node?.closest?.('.fx-scramble, .fx-glitch, .fx-censor, [data-scramble], [data-glitch], [data-censor]') || null;
+}
+function renderFxStack(el) {
+  const box = document.getElementById('fx-stack');
+  if (!box) return;
+  const items = [];
+  if (el?.dataset.scramble) items.push('рандомизация ' + el.dataset.scramble + '%');
+  if (el?.dataset.glitch) items.push('глитч');
+  if (el?.dataset.censor) items.push('цензура ' + el.dataset.censor + 'px');
+  box.innerHTML = items.length ? items.map(t => '<div style="padding:0.25rem 0; border-bottom:1px solid #333; color:#ccc; font-size:0.8rem;">' + t + '</div>').join('') : '<div style="color:#666; font-size:0.8rem;">нет эффектов</div>';
+}
 document.getElementById('fx-apply')?.addEventListener('click', () => {
   if (!fxRange || !currentFx) return;
+  const existing = fxHostFromRange(fxRange);
+  if (existing) {
+    const has = (currentFx === 'scramble' && existing.dataset.scramble) ||
+                (currentFx === 'glitch' && existing.dataset.glitch) ||
+                (currentFx === 'censor' && existing.dataset.censor);
+    if (has) {
+      // edit existing, don't nest
+      if (currentFx === 'scramble') {
+        existing.dataset.scramble = document.getElementById('fx-scramble-val').value;
+        existing.dataset.chance = document.getElementById('fx-chance-val').value;
+      } else if (currentFx === 'glitch') {
+        existing.dataset.gAmt = document.getElementById('fx-g-amt').value;
+        existing.dataset.gShift = document.getElementById('fx-g-shift').value;
+        existing.dataset.gWave = document.getElementById('fx-g-wave').value;
+        existing.dataset.gSlice = document.getElementById('fx-g-slice').value;
+        existing.dataset.gSort = document.getElementById('fx-g-sort').value;
+        existing.dataset.gRot = document.getElementById('fx-g-rot').value;
+        existing.dataset.gRamp = document.getElementById('fx-g-ramp').value;
+      } else if (currentFx === 'censor') {
+        existing.dataset.censor = document.getElementById('fx-censor-val').value;
+      }
+      renderFxStack(existing);
+      document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
+      return;
+    }
+    // different effect: add onto same element
+    if (currentFx === 'scramble') {
+      existing.dataset.scramble = document.getElementById('fx-scramble-val').value;
+      existing.dataset.chance = document.getElementById('fx-chance-val').value;
+      existing.classList.add('fx-scramble');
+    } else if (currentFx === 'glitch') {
+      existing.dataset.glitch = '1';
+      existing.dataset.gAmt = document.getElementById('fx-g-amt').value;
+      existing.classList.add('fx-glitch');
+    } else if (currentFx === 'censor') {
+      existing.dataset.censor = document.getElementById('fx-censor-val').value;
+      existing.classList.add('fx-censor');
+    }
+    renderFxStack(existing);
+    document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
+    startEffects();
+    return;
+  }
   const span = document.createElement('span');
   span.className = 'fx-' + currentFx;
   if (currentFx === 'scramble') {
@@ -1916,6 +1973,7 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     span.appendChild(fxRange.extractContents());
     fxRange.insertNode(span);
   } catch(e) {}
+  renderFxStack(span);
   document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
   startEffects();
 });
