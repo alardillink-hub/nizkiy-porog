@@ -277,7 +277,7 @@ const EDITOR_PASSWORD = 'uzelki'; // смени на свой
 function enterEditor() {
   editorMode = true;
   editorToggle.classList.add('active');
-  document.body.classList.add('editor-mode');
+  document.body.classList.add('editor-mode'); if (window.markEffectSpans) window.markEffectSpans();
   editorClose.style.display = 'block';
   document.querySelectorAll('.scene-page').forEach(p => {
     p.contentEditable = 'true';
@@ -887,7 +887,7 @@ function openNote(html, title, sourceSpan) {
     img.style.borderRadius = '3px';
   });
   document.getElementById('note-title').textContent = title || 'Сноска';
-  document.getElementById('note-panel').classList.add('open');
+  document.getElementById('note-panel').classList.add('open'); setTopButtonsVisible(false);
   document.getElementById('main').classList.add('note-open');
   noteOpen = true;
   currentNoteSpan = sourceSpan || null;
@@ -1576,7 +1576,7 @@ document.getElementById('comments-toggle')?.addEventListener('click', () => {
   document.querySelectorAll('.comment-mark').forEach(el => {
     el.style.borderBottom = commentsEnabled ? '' : 'none';
   });
-  if (!commentsEnabled) document.getElementById('comment-panel').classList.remove('open');
+  if (!commentsEnabled) document.getElementById('comment-panel').classList.remove('open'); setTopButtonsVisible(true);
 });
 
 let pendingCommentRange = null;
@@ -1716,9 +1716,9 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     document.getElementById('comment-text').textContent = mark.dataset.comment || '';
     document.getElementById('comment-meta').textContent = (mark.dataset.reader || '') + ' · ' + (mark.dataset.ts || '').slice(0, 16).replace('T', ' ');
-    document.getElementById('comment-panel').classList.add('open');
+    document.getElementById('comment-panel').classList.add('open'); setTopButtonsVisible(false);
   } else if (!e.target.closest('#comment-panel')) {
-    document.getElementById('comment-panel').classList.remove('open');
+    document.getElementById('comment-panel').classList.remove('open'); setTopButtonsVisible(true);
   }
 });
 
@@ -1786,7 +1786,7 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     document.getElementById('fx-scramble-opts').style.display = currentFx === 'scramble' ? 'block' : 'none';
     document.getElementById('fx-glitch-opts').style.display = currentFx === 'glitch' ? 'block' : 'none';
     document.getElementById('fx-censor-opts').style.display = currentFx === 'censor' ? 'block' : 'none';
-    document.getElementById('fx-panel').style.display = 'block';
+    document.getElementById('fx-panel').style.display = 'block'; setTopButtonsVisible(false);
   });
 });
 document.getElementById('fx-apply')?.addEventListener('click', () => {
@@ -1808,7 +1808,7 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     span.appendChild(fxRange.extractContents());
     fxRange.insertNode(span);
   } catch(e) {}
-  document.getElementById('fx-panel').style.display = 'none';
+  document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
   startEffects();
 });
 
