@@ -554,3 +554,39 @@ em { font-style: italic; }
 }
 .editor-mode .fx-glitch.has-fx { background: rgba(180, 80, 80, 0.15); }
 .editor-mode .fx-censor.has-fx { background: rgba(100, 100, 120, 0.18); }
+
+/* Align top-right with top-left */
+#editor-group { top: 1.2rem; height: 2.2rem; align-items: center; }
+#editor-group button, #comments-toggle, #fx-toggle, #editor-toggle {
+  height: 2.2rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  line-height: 1;
+  font-size: 0.95rem;
+}
+#menu-toggle, #scenes-toggle { height: 2.2rem; display: inline-flex; align-items: center; }
+
+/* Stronger effect mark in editor */
+.editor-mode .has-fx {
+  background: rgba(212, 175, 55, 0.18) !important;
+  outline: 1px dashed rgba(212, 175, 55, 0.45);
+  border-radius: 2px;
+  cursor: help;
+}
+.editor-mode .fx-glitch.has-fx { background: rgba(200, 60, 60, 0.2) !important; outline-color: rgba(200,60,60,0.5); }
+.editor-mode .fx-censor.has-fx { background: rgba(120, 120, 140, 0.22) !important; }
+
+/* Visible glitch on the text itself */
+[data-glitch] {
+  animation: textGlitch 0.35s infinite;
+}
+@keyframes textGlitch {
+  0% { transform: translate(0); text-shadow: none; }
+  20% { transform: translate(-1px, 1px); text-shadow: 2px 0 #f44, -2px 0 #4ff; }
+  40% { transform: translate(1px, -1px); text-shadow: -2px 0 #f44, 2px 0 #4ff; }
+  60% { transform: translate(0); filter: hue-rotate(20deg); }
+  80% { transform: translate(-1px, 0); text-shadow: 1px 0 #f44; }
+  100% { transform: translate(0); text-shadow: none; }
+}
+.editor-mode [data-glitch] { animation: none; }
