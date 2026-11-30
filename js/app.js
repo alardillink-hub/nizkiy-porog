@@ -1278,8 +1278,26 @@ function showBookmarkRibbon(page, y) {
       ? Math.max(p.scrollHeight, p.clientHeight, window.innerHeight)
       : relativeY;
 
-    ribbon.innerHTML = `<svg viewBox="0 0 24 ${h + 20}" preserveAspectRatio="none" style="width:100%;height:100%">
-      <path d="M4,0 L20,0 L18,${h} L12,${h+16} L6,${h} Z" fill="#c0392b"/>
+    // Fixed sample count — smoothness independent of length, no runtime sim
+    const N = 36;
+    const ptsL = [], ptsR = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
+      const y = t * h;
+      // gentle soft wave, amplitude fades near ends
+      const wave = Math.sin(t * Math.PI * 1.6) * 1.8 * Math.sin(t * Math.PI);
+      const halfW = 7.5 - t * 1.2; // slight taper
+      ptsL.push([12 - halfW + wave, y]);
+      ptsR.push([12 + halfW + wave, y]);
+    }
+    // soft pointed tip
+    const tip = [12, h + 14];
+    const d = 'M' + ptsL.map(p => p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L')
+            + ' L' + tip[0]+','+tip[1]
+            + ' L' + ptsR.reverse().map(p => p[0].toFixed(1)+','+p[1].toFixed(1)).join(' L')
+            + ' Z';
+    ribbon.innerHTML = `<svg viewBox="0 0 24 ${h + 18}" preserveAspectRatio="none" style="width:100%;height:100%">
+      <path d="${d}" fill="#c0392b"/>
     </svg>`;
     ribbon.style.height = h + 'px';
     ribbon.style.top = '0';
