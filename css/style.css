@@ -716,8 +716,16 @@ html[data-theme="light"] .enter-block button {
   border-color: #999;
 }
 
-#film-grain { position: fixed; inset: 0; pointer-events: none; z-index: 4; }
-html[data-theme="light"] #film-grain { opacity: 0.12; }
+#film-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  background-repeat: repeat;
+  opacity: 0.55;
+  mix-blend-mode: normal;
+}
+html[data-theme="light"] #film-grain { opacity: 0.35; }
 
 /* Light theme hierarchy */
 html[data-theme="light"] {
