@@ -469,6 +469,8 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
   }
   document.getElementById('url-plaque').style.display = 'none';
   pendingInsert = null;
+  fileMode = false;
+  selectedFile = null;
 });
 
 document.getElementById('url-cancel')?.addEventListener('click', () => {
@@ -792,6 +794,8 @@ if (origUrlOk) origUrlOk.addEventListener('click', () => {
   }
   document.getElementById('url-plaque').style.display = 'none';
   fnInsertType = null;
+  fileMode = false;
+  selectedFile = null;
 });
 const fnEditor = document.getElementById('fn-editor');
 if (fnEditor) fnEditor.addEventListener('paste', async e => {
@@ -1096,9 +1100,16 @@ let rateInsertType = null;
 document.getElementById('rate-img')?.addEventListener('click', () => { rateInsertType = 'img'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
 document.getElementById('rate-link')?.addEventListener('click', () => { rateInsertType = 'link'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
 document.getElementById('rate-yt')?.addEventListener('click', () => { rateInsertType = 'yt'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('url-ok')?.addEventListener('click', () => {
+document.getElementById('url-ok')?.addEventListener('click', async () => {
   if (!rateInsertType) return;
-  const url = document.getElementById('url-input').value.trim();
+  let url = document.getElementById('url-input').value.trim();
+  if (fileMode && selectedFile) {
+    url = await new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(selectedFile);
+    });
+  }
   if (!url) { document.getElementById('url-plaque').style.display = 'none'; rateInsertType = null; return; }
   const box = document.getElementById('rate-comment');
   if (rateInsertType === 'img') {
@@ -1130,6 +1141,8 @@ document.getElementById('url-ok')?.addEventListener('click', () => {
   }
   document.getElementById('url-plaque').style.display = 'none';
   rateInsertType = null;
+  fileMode = false;
+  selectedFile = null;
 });
 const rateSend = document.getElementById('rate-send');
 if (rateSend) rateSend.addEventListener('click', () => {
