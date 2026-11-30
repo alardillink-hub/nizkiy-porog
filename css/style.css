@@ -646,3 +646,72 @@ html[data-theme="light"] #sel-menu {
   border-color: #ccc;
   color: #333;
 }
+
+/* Light theme: contrast fixes */
+html[data-theme="light"] #scenes-panel h2,
+html[data-theme="light"] #episodes-panel h2 {
+  background: linear-gradient(to bottom, #f0eee8 70%, rgba(240,238,232,0));
+  color: #8a7020;
+}
+html[data-theme="light"] .scene-item,
+html[data-theme="light"] .episode-item {
+  color: #2a2a28;
+  border-color: #ddd;
+}
+html[data-theme="light"] .scene-item:hover,
+html[data-theme="light"] .episode-item:hover,
+html[data-theme="light"] .scene-item.active,
+html[data-theme="light"] .episode-item.active {
+  color: #1a1a18;
+}
+html[data-theme="light"] .scene-item.active { color: #8a7020; }
+html[data-theme="light"] #menu-toggle,
+html[data-theme="light"] #scenes-toggle,
+html[data-theme="light"] #editor-toggle,
+html[data-theme="light"] #comments-toggle,
+html[data-theme="light"] #theme-toggle,
+html[data-theme="light"] #fx-toggle {
+  color: #333;
+}
+html[data-theme="light"] .action-line,
+html[data-theme="light"] .dialogue-line,
+html[data-theme="light"] .name,
+html[data-theme="light"] strong,
+html[data-theme="light"] .tb-bold,
+html[data-theme="light"] .tb-title,
+html[data-theme="light"] .tb-italic {
+  color: #1a1a18;
+}
+html[data-theme="light"] .dialogue-line,
+html[data-theme="light"] .name { color: #6a5a20; }
+html[data-theme="light"] #note-content,
+html[data-theme="light"] #comment-text,
+html[data-theme="light"] #comment-meta {
+  color: #333;
+}
+html[data-theme="light"] input,
+html[data-theme="light"] textarea,
+html[data-theme="light"] [contenteditable="true"] {
+  background: #fff;
+  color: #1a1a18;
+  border-color: #ccc;
+}
+html[data-theme="light"] #pass-plaque,
+html[data-theme="light"] #url-plaque,
+html[data-theme="light"] #confirm-plaque,
+html[data-theme="light"] #shortcut-plaque,
+html[data-theme="light"] #rate-plaque {
+  background: #f4f2ec;
+  color: #1a1a18;
+  border-color: #ccc;
+}
+html[data-theme="light"] #bookmark-btn {
+  background: #f0eee8;
+  color: #333;
+  border-color: #ccc;
+}
+html[data-theme="light"] #enter-btn,
+html[data-theme="light"] .enter-block button {
+  color: #333;
+  border-color: #999;
+}
