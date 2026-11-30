@@ -280,7 +280,7 @@ function attachLocalGlitch(el, source) {
   if (localGlitches.has(el)) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'local-glitch';
-  canvas.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:2; user-select:none; mix-blend-mode:screen;';
+  canvas.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:2; user-select:none;';
   const host = el.classList?.contains('insert-wrap') ? el : el;
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   if (host.tagName === 'SPAN') { host.style.display = 'inline-block'; }
@@ -313,8 +313,7 @@ function tickLocalGlitches() {
       if (st.source instanceof HTMLImageElement && st.source.complete && st.source.naturalWidth) {
         ctx.drawImage(st.source, 0, 0, w, h);
       } else {
-        ctx.fillStyle = '#0a0a0c';
-        ctx.fillRect(0, 0, w, h);
+        ctx.clearRect(0, 0, w, h);
         const cs = getComputedStyle(el);
         ctx.fillStyle = cs.color || '#e8e4dc';
         ctx.font = cs.font || '15px monospace';
