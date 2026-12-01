@@ -2409,11 +2409,31 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     const sel = window.getSelection();
     if (fxImage && editorMode) {
       currentFx = btn.dataset.fx;
-      const p = document.getElementById('img-fx-plaque');
-      const t = document.getElementById('img-fx-title');
-      if (t) t.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
-      if (p) p.style.display = 'block';
-      document.getElementById('fx-panel').style.display = 'none';
+      applyImageFx(fxImage, currentFx);
+      const panel = document.getElementById('fx-panel');
+      panel.style.display = 'block';
+      panel.style.left = '16px';
+      panel.style.right = 'auto';
+      panel.style.top = '72px';
+      panel.style.width = '280px';
+      panel.style.height = 'auto';
+      panel.style.maxHeight = '78vh';
+      panel.style.overflow = 'auto';
+      panel.style.borderRadius = '8px';
+      panel.style.padding = '1rem';
+      panel.style.zIndex = '230';
+      const title = document.getElementById('fx-title');
+      if (title) title.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
+      try { renderFxStack(fxImage); } catch (err) { console.error(err); }
+      showFxOpt('fx-glitch-opts', currentFx === 'glitch');
+      showFxOpt('fx-censor-opts', currentFx === 'censor');
+      showFxOpt('fx-bloom-opts', currentFx === 'bloom');
+      showFxOpt('fx-shake-opts', currentFx === 'shake');
+      showFxOpt('fx-scramble-opts', false);
+      const acc = document.querySelector('.fx-acc[data-fxid="' + currentFx + '"] .fx-acc-head');
+      if (acc) acc.click();
+      const mini = document.getElementById('img-fx-plaque');
+      if (mini) mini.style.display = 'none';
       return;
     }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
@@ -2582,7 +2602,7 @@ document.getElementById('img-fx-cancel')?.addEventListener('click', (e) => {
 });
 function imgSet(img, key, val) { if (img) img.dataset[key] = val; }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
-  if (fxImage && fxImage.tagName === 'IMG' && currentFx) { applyImageFx(fxImage, currentFx); saveState(); closeImageFxPlaque(); return; }
+  if (fxImage && fxImage.tagName === 'IMG' && currentFx) { applyImageFx(fxImage, currentFx); saveState(); try { renderFxStack(fxImage); } catch (e) {} return; }
   if (!fxRange || !currentFx) return;
   const existing = fxHostFromRange(fxRange);
   if (existing) {
