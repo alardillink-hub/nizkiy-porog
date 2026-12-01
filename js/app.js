@@ -378,11 +378,33 @@ function enterEditor() {
 
 
 let titleSelected = null;
+
+function updateAlignGuides() {
+  const host = document.getElementById('align-guides');
+  if (!host) return;
+  if (!editorMode || !titleSelected) { host.style.display = 'none'; host.innerHTML = ''; return; }
+  host.style.display = 'block';
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight / 2;
+  let html = '';
+  html += '<div style="position:absolute; left:' + cx + 'px; top:0; width:1px; height:100%; background:rgba(212,175,55,0.35);"></div>';
+  html += '<div style="position:absolute; left:0; top:' + cy + 'px; width:100%; height:1px; background:rgba(212,175,55,0.35);"></div>';
+  document.querySelectorAll('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn').forEach(el => {
+    if (el === titleSelected) return;
+    const r = el.getBoundingClientRect();
+    const mx = r.left + r.width / 2;
+    const my = r.top + r.height / 2;
+    html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:rgba(255,255,255,0.12);"></div>';
+    html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:rgba(255,255,255,0.12);"></div>';
+  });
+  host.innerHTML = html;
+}
 function selectTitleBlock(el) {
   document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
   titleSelected = el;
   if (el) {
     el.classList.add('t-selected');
+    updateAlignGuides();
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
   }
 }
@@ -407,6 +429,7 @@ document.addEventListener('keydown', e => {
   let y = m ? parseFloat(m[2]) : 0;
   x += dx; y += dy;
   titleSelected.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  updateAlignGuides();
   saveTitle();
 });
 
