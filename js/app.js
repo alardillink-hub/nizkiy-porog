@@ -537,6 +537,8 @@ try { loadTitle(); } catch (e) { console.error(e); }
 try { rehydrateEffects(); } catch (e) {}
 editorMode = false;
 if (editorToggle) editorToggle.classList.remove('active');
+const _ec = document.getElementById('editor-close');
+if (_ec) _ec.style.display = 'none';
 
 (function initTheme() {
   const key = 'nizkiy-theme';
@@ -625,7 +627,7 @@ function placeToolbar(anchorRect) {
   const tb = document.getElementById('toolbar');
   if (!tb) return;
   const textOnly = !!fxImage;
-  tb.querySelectorAll('[data-for="text"], .tb-sep').forEach(el => { el.style.display = textOnly ? 'none' : ''; });
+  tb.querySelectorAll('[data-for="text"], [data-cmd], .tb-sep').forEach(el => { el.style.display = textOnly ? 'none' : ''; });
   tb.style.display = 'flex';
   const w = tb.offsetWidth || 200;
   const h = tb.offsetHeight || 40;
