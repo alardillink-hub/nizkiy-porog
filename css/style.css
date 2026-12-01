@@ -832,3 +832,13 @@ html[data-theme="light"] #editor-group {
 }
 #editor-group button { background: transparent; }
 html[data-theme="light"] #editor-close { color: #333; }
+
+#note-content img, #fn-editor img, .insert-wrap img {
+  display: block;
+  margin-left: 0;
+  margin-right: auto;
+  max-width: 100%;
+  outline: none;
+  border: none;
+}
+#note-content, #fn-editor { outline: none !important; }
