@@ -1084,7 +1084,7 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     const title = fn.classList.contains('technique') ? 'Приём' : 'Сноска';
     openNote(fn.dataset.note || '', title, fn);
-  } else if (noteOpen && !fxImage && !e.target.closest('#note-panel') && !e.target.closest('#toolbar') && !e.target.closest('#note-fx') && !e.target.closest('#fx-panel')) {
+  } else if (noteOpen && !fxImage && !e.target.closest('#note-panel') && !e.target.closest('#note-content') && !e.target.closest('#toolbar') && !e.target.closest('#note-fx') && !e.target.closest('#fx-panel')) {
     closeNote();
   }
 });
@@ -2302,6 +2302,24 @@ function closeFxPanel() {
   if (panel) panel.style.display = 'none';
   setTopButtonsVisible(true);
   if (window.markEffectSpans) window.markEffectSpans();
+}
+
+
+const notePanelEl = document.getElementById('note-panel');
+if (notePanelEl) {
+  notePanelEl.addEventListener('mousedown', e => { e.stopPropagation(); }, true);
+  notePanelEl.addEventListener('click', e => {
+    e.stopPropagation();
+    const img = e.target.closest('img');
+    if (!img || !editorMode) return;
+    e.preventDefault();
+    document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
+    fxImage = img;
+    img.classList.add('fx-selected');
+    img.setAttribute('contenteditable', 'false');
+    notePanelEl.classList.add('open');
+    placeToolbar(img.getBoundingClientRect());
+  }, true);
 }
 
 let fxImage = null;
