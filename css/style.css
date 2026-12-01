@@ -844,3 +844,14 @@ html[data-theme="light"] #editor-close { color: #333; }
 #note-content, #fn-editor { outline: none !important; }
 
 img.fx-selected { outline: 1px solid rgba(212,175,55,0.8); outline-offset: 3px; }
+
+.plaque {
+  background: rgba(212, 175, 55, 0.07);
+  border: 1px solid rgba(212, 175, 55, 0.16);
+  color: inherit;
+}
+html[data-theme="light"] .plaque {
+  background: rgba(150, 120, 60, 0.13);
+  border: 1px solid rgba(140, 110, 50, 0.22);
+  color: #2a261c;
+}
