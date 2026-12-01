@@ -2323,6 +2323,50 @@ document.addEventListener('click', e => {
     document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
   }
 });
+
+function openImageFxPlaque(type) {
+  currentFx = type;
+  const panel = document.getElementById('fx-panel');
+  if (!panel) return;
+  panel.classList.add('fx-for-image');
+  panel.style.display = 'block';
+  panel.style.position = 'fixed';
+  panel.style.left = '16px';
+  panel.style.right = 'auto';
+  panel.style.top = '72px';
+  panel.style.width = '260px';
+  panel.style.height = 'auto';
+  panel.style.maxHeight = '75vh';
+  panel.style.overflow = 'auto';
+  panel.style.zIndex = '220';
+  panel.style.borderRadius = '8px';
+  panel.style.padding = '1rem';
+  const title = document.getElementById('fx-title');
+  if (title) title.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[type] || 'Эффект';
+  showFxOpt('fx-scramble-opts', false);
+  showFxOpt('fx-glitch-opts', type === 'glitch');
+  showFxOpt('fx-censor-opts', type === 'censor');
+  showFxOpt('fx-bloom-opts', type === 'bloom');
+  showFxOpt('fx-shake-opts', type === 'shake');
+  const stack = document.getElementById('fx-stack');
+  if (stack) stack.style.display = 'none';
+}
+function closeImageFxPlaque() {
+  const panel = document.getElementById('fx-panel');
+  if (!panel) return;
+  panel.classList.remove('fx-for-image');
+  panel.style.display = 'none';
+  panel.style.left = '';
+  panel.style.right = '0';
+  panel.style.top = '0';
+  panel.style.width = '280px';
+  panel.style.height = '100%';
+  panel.style.maxHeight = '';
+  panel.style.borderRadius = '';
+  panel.style.padding = '5rem 1.2rem 2rem';
+  const stack = document.getElementById('fx-stack');
+  if (stack) stack.style.display = '';
+}
 function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
@@ -2364,12 +2408,9 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
     if (fxImage && editorMode) {
+      e && e.stopPropagation && e.stopPropagation();
       currentFx = btn.dataset.fx;
-      stackEl = fxImage;
-      try { renderFxStack(fxImage); } catch (err) {}
-      const panel = document.getElementById('fx-panel');
-      if (panel) panel.style.display = 'block';
-      setTopButtonsVisible(false);
+      openImageFxPlaque(currentFx);
       return;
     }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
@@ -2392,6 +2433,7 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
 document.getElementById('fx-close')?.addEventListener('click', (e) => {
   e.preventDefault();
   e.stopPropagation();
+  closeImageFxPlaque();
   closeFxPanel();
 });
 document.addEventListener('keydown', (e) => {
@@ -2524,7 +2566,7 @@ function openFxEditor(id) {
   setTopButtonsVisible(false);
 }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
-  if (fxImage && fxImage.tagName === 'IMG') { applyImageFx(fxImage, currentFx); renderFxStack(fxImage); saveState(); return; }
+  if (fxImage && fxImage.tagName === 'IMG' && currentFx) { applyImageFx(fxImage, currentFx); saveState(); closeImageFxPlaque(); return; }
   if (!fxRange || !currentFx) return;
   const existing = fxHostFromRange(fxRange);
   if (existing) {
