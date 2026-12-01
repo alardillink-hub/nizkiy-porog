@@ -1045,3 +1045,7 @@ html[data-theme="light"] .fn-body { background: var(--np-field); }
 .fn-foot { flex-direction: column; align-items: stretch; gap: 12px; }
 .fn-foot-main { display: flex; gap: 8px; }
 .fn-foot .np-link { align-self: flex-start; }
+/* статус сохранения в редакторе */
+#save-status[data-kind="ok"] { color: #6a9; }
+#save-status[data-kind="wait"] { color: #aa8; }
+#save-status[data-kind="bad"] { color: #c66; }

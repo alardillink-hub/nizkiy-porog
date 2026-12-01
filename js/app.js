@@ -1,7 +1,8 @@
 
 const safeLS = {
   getItem(k) { try { return localStorage.getItem(k); } catch(e) { return null; } },
-  setItem(k,v) { try { localStorage.setItem(k,v); } catch(e) {} }
+  setItem(k,v) { try { localStorage.setItem(k,v); } catch(e) {} },
+  removeItem(k) { try { localStorage.removeItem(k); } catch(e) {} }
 };
 const SCENES_DATA = null; // loaded from data/scenes.json
 
@@ -81,44 +82,15 @@ let editorMode = false;
 let undoStack = [];
 let redoStack = [];
 const MAX_HISTORY = 50;
-const STORAGE_KEY = 'nizkiy-porog-ep2';
 
 const editorToggle = document.getElementById('editor-toggle');
 const toolbar = document.getElementById('toolbar');
 
-function saveState() {
-  try {
-    if (window.restoreScrambles) window.restoreScrambles();
-    const pages = document.querySelectorAll('.scene-page');
-    const data = [...pages].map(p => p.innerHTML);
-    safeLS.setItem(STORAGE_KEY, JSON.stringify(data));
-    syncToDoc();
-  } catch(e) {}
-}
-
-function saveState() {
-  try {
-    if (window.restoreScrambles) window.restoreScrambles();
-    const pages = document.querySelectorAll('.scene-page');
-    const data = Array.from(pages).map(p => {
-      const clone = p.cloneNode(true);
-      clone.querySelectorAll('.local-glitch, canvas').forEach(c => c.remove());
-      return {
-        title: clone.querySelector('.scene-title')?.textContent || '',
-        html: clone.innerHTML
-      };
-    });
-    safeLS.setItem(STORAGE_KEY, JSON.stringify(data));
-    syncToDoc();
-  } catch (e) {
-    // sandboxed or storage unavailable — skip
-  }
-}
+// saveState() живёт в js/store.js
 
 
 
 const TITLE_KEY = 'nizkiy-title-html';
-const TITLE_WEBAPP = 'https://script.google.com/macros/s/AKfycbylm6W4ftu3PGjYMB8VSMhAFw4Mqxza5VYa0QsOZNca2v3vVEWKpuOTf95eld8LnRt_/exec';
 function titleParts() {
   return {
     h1: document.querySelector('#title-screen h1'),
@@ -173,13 +145,13 @@ function applyTitleData(data) {
 function saveTitle() {
   if (window.restoreScrambles) window.restoreScrambles();
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
+  store.ls.set('np-title-dirty', '1');
+  if (editorMode) scheduleSave();
 }
 function loadTitle() {
-  const url = TITLE_WEBAPP ? TITLE_WEBAPP + '?action=title&t=' + Date.now() : '';
   const show = () => document.documentElement.classList.add('title-ready');
-  if (!url) { show(); return; }
-  fetch(url)
-    .then(r => r.ok ? r.json() : null)
+  remoteTitle()
+    .then(t => t || fetch('title.json?t=' + Date.now()).then(r => r.ok ? r.json() : null))
     .then(data => {
       if (data && data.h1) applyTitleData(data);
       show();
@@ -188,35 +160,11 @@ function loadTitle() {
     .catch(() => show());
 }
 function pushTitleToSite() {
-  const payload = collectTitle();
-  safeLS.setItem(TITLE_KEY, JSON.stringify(payload));
-  const scenes = (typeof serializeEpisode === 'function' && currentEpisode) ? serializeEpisode(currentEpisode) : [];
-  fetch(TITLE_WEBAPP, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({
-      token: 'np-7k3m9x2q',
-      action: 'save_content',
-      title: payload,
-      episode: currentEpisode || 2,
-      scenes: scenes
-    })
-  }).catch(() => {});
-}
-function applyRemoteScenes(ep, scenes) {
-  if (!scenes || !scenes.length) return;
-  const pages = document.querySelectorAll('.scene-page');
-  scenes.forEach((s, i) => { if (pages[i] && s.html) pages[i].innerHTML = s.html; });
-  if (window.rehydrateEffects) rehydrateEffects();
+  if (store.ls.get('np-title-dirty') === '1') flushSave();
 }
 function publishTitle() {
-  const payload = collectTitle();
-  safeLS.setItem(TITLE_KEY, JSON.stringify(payload));
-  const text = JSON.stringify(payload);
-  navigator.clipboard.writeText(text).then(() => {
-    alert('Координаты титула скопированы. Пришли их сюда — запишу на сайт для всех.');
-  }).catch(() => { prompt('Скопируй и пришли:', text); });
+  saveTitle();
+  flushSave();
 }
 window.publishTitle = publishTitle;
 function rehydrateEffects() {
@@ -247,18 +195,6 @@ function rehydrateEffects() {
   if (window.ImageFx) ImageFx.mountAll(document.getElementById('scene-container'));
   if (window.initCensors) window.initCensors();
   if (window.startEffects) window.startEffects();
-}
-function loadSavedState() {
-  try {
-    const raw = safeLS.getItem(STORAGE_KEY);
-    if (!raw) return false;
-    const data = JSON.parse(raw);
-    const pages = document.querySelectorAll('.scene-page');
-    data.forEach((d, i) => {
-      if (pages[i]) pages[i].innerHTML = d.html;
-    });
-    return true;
-  } catch (e) { return false; }
 }
 
 function pushHistory() {
@@ -423,8 +359,6 @@ function exitEditor() {
   pushTitleToSite();
 }
 
-const EDITOR_PASSWORD = 'uzelki'; // смени на свой
-
 function enterEditor() {
   editorMode = true;
   editorToggle.classList.add('active');
@@ -452,7 +386,7 @@ function enterEditor() {
   document.getElementById('del-episode').style.display = 'block';
   document.getElementById('add-scene').style.display = 'block';
   document.getElementById('del-scene').style.display = 'block';
-  if (undoStack.length === 0) pushHistory();
+  if (undoStack.length === 0) undoStack.push(Array.from(document.querySelectorAll('.scene-page')).map(p => p.innerHTML));
   updateUndoUI();
 }
 
@@ -558,26 +492,51 @@ if (_ec) _ec.style.display = 'none';
   });
 })();
 
-const EDITOR_REMEMBER_KEY = 'nizkiy-editor-ok';
+// Вход: пароль проверяет сервер, браузер запоминает ключ на год (js/store.js).
+safeLS.removeItem('nizkiy-editor-ok'); // флаг старой версии сайта
+
+function showLogin(message) {
+  const plaque = document.getElementById('pass-plaque');
+  const input = document.getElementById('pass-input');
+  document.getElementById('pass-msg').textContent = message || 'Пароль редактора';
+  input.value = '';
+  input.placeholder = '';
+  plaque.style.display = 'block';
+  input.focus();
+}
+
 if (editorToggle) editorToggle.addEventListener('click', () => {
   if (editorMode) return;
-  if (safeLS.getItem(EDITOR_REMEMBER_KEY) === '1') { enterEditor(); return; }
-  document.getElementById('pass-input').value = '';
-  document.getElementById('pass-plaque').style.display = 'block';
-  document.getElementById('pass-input').focus();
+  if (hasToken()) { enterEditor(); checkTokenInBackground(); return; }
+  showLogin();
 });
 
 const passOk = document.getElementById('pass-ok');
-if (passOk) passOk.addEventListener('click', () => {
-  const pass = document.getElementById('pass-input').value;
-  if (pass === EDITOR_PASSWORD) {
-    safeLS.setItem(EDITOR_REMEMBER_KEY, '1');
+if (passOk) passOk.addEventListener('click', async () => {
+  const input = document.getElementById('pass-input');
+  const msg = document.getElementById('pass-msg');
+  const pass = input.value;
+  if (!pass) return;
+  passOk.disabled = true;
+  msg.textContent = 'проверяю…';
+  let res;
+  try { res = await login(pass); } catch (e) { res = { ok: false, error: 'network' }; }
+  passOk.disabled = false;
+  if (res.ok) {
     document.getElementById('pass-plaque').style.display = 'none';
-    enterEditor();
-  } else {
-    document.getElementById('pass-input').value = '';
-    document.getElementById('pass-input').placeholder = 'неверный пароль';
+    // в браузере могли остаться неотправленные правки: показываем их, а не запасной текст
+    if (dirtyEpisodes().length) await loadEpisode(currentEpisode || 2);
+    if (!editorMode) enterEditor();
+    flushSave();
+    return;
   }
+  input.value = '';
+  msg.textContent = {
+    wrong: 'неверный пароль',
+    locked: 'слишком много попыток, подожди 15 минут',
+    no_password: 'пароль ещё не задан в скрипте',
+    network: 'нет связи с сервером'
+  }[res.error] || 'не получилось войти';
 });
 
 const passCancel = document.getElementById('pass-cancel');
@@ -589,6 +548,10 @@ const passInput = document.getElementById('pass-input');
 if (passInput) passInput.addEventListener('keydown', e => {
   if (e.key === 'Enter') document.getElementById('pass-ok').click();
   if (e.key === 'Escape') document.getElementById('pass-cancel').click();
+});
+
+document.getElementById('logout-btn')?.addEventListener('click', () => {
+  if (confirm('Выйти из редактора в этом браузере? Пароль потом спросят снова.')) logout();
 });
 
 if (editorClose) editorClose.addEventListener('click', exitEditor);
@@ -838,6 +801,18 @@ document.getElementById('del-episode')?.addEventListener('click', () => {
     document.getElementById('confirm-text').textContent = 'Удалить эпизод ' + ep + '?';
   }
 });
+document.getElementById('add-scene')?.addEventListener('click', () => {
+  if (!editorMode) return;
+  saveState();
+  const at = scenes.length ? currentScene + 1 : 0;
+  scenes.splice(at, 0, { title: 'НОВАЯ СЦЕНА', html: '<div class="scene-inner"><h2 class="scene-title">НОВАЯ СЦЕНА</h2><div class="block"><div class="action-line">Текст сцены.</div></div></div>' });
+  episodes[currentEpisode] = scenes;
+  renderScenes();
+  populateScenesList();
+  document.querySelectorAll('.scene-page').forEach(p => { p.contentEditable = 'true'; p.spellcheck = false; });
+  saveState();
+  showScene(at, 'next');
+});
 document.getElementById('del-scene')?.addEventListener('click', () => {
   if (!editorMode || !scenes.length) return;
   const plaque = document.getElementById('confirm-plaque');
@@ -853,15 +828,18 @@ document.getElementById('confirm-yes')?.addEventListener('click', () => {
   if (action === 'del-ep') {
     const ep = parseInt(plaque.dataset.ep);
     delete episodes[ep];
+    deleteEpisodeOnServer(ep);
     document.querySelector(`.episode-item[data-ep="${ep}"]`)?.remove();
     const next = document.querySelector('.episode-item');
     if (next) { next.classList.add('active'); loadEpisode(parseInt(next.dataset.ep)); }
   } else if (action === 'del-scene') {
+    saveState(); // снимок текущего текста, чтобы перерисовка не откатила правки
     scenes.splice(currentScene, 1);
     episodes[currentEpisode] = scenes;
     renderScenes();
     populateScenesList();
-    syncToDoc();
+    if (editorMode) document.querySelectorAll('.scene-page').forEach(p => { p.contentEditable = 'true'; p.spellcheck = false; });
+    saveState();
     showScene(Math.max(0, currentScene - 1), 'prev');
   }
   plaque.style.display = 'none';
@@ -904,7 +882,12 @@ document.getElementById('episodes-list')?.addEventListener('click', e => {
 async function loadEpisode(ep) {
   currentEpisode = ep;
   currentScene = 0;
-  if (ep === 2 && !episodes[2]) {
+  // текст с сервера (или черновик редактора); scenes.json — запасной вариант
+  const picked = await pickEpisodeData(ep);
+  if (ep !== currentEpisode) return; // пока ждали сервер, переключили эпизод
+  if (picked) {
+    episodes[ep] = picked.map(s => ({ title: s.title, html: s.html }));
+  } else if (ep === 2 && !episodes[2]) {
     try {
       const res = await fetch('data/scenes.json');
       episodes[2] = await res.json();
@@ -915,41 +898,34 @@ async function loadEpisode(ep) {
   scenes = episodes[ep] || [];
   renderScenes();
   populateScenesList();
-  // Restore editor state only for episode 2 (the one we save)
-  if (ep === 2 && loadSavedState()) { rehydrateEffects();
-    // restored
-  }
+  rehydrateEffects();
   if (editorMode) {
     document.querySelectorAll('.scene-page').forEach(p => {
-    p.contentEditable = 'true';
-    p.spellcheck = false;
-  });
-  document.querySelectorAll('#title-screen h1, #title-screen .sub').forEach(el => {
-    el.contentEditable = 'true';
-    el.spellcheck = false;
-    if (!el._titleEdit) {
-      el._titleEdit = true;
-      el.addEventListener('input', () => saveTitle());
-      el.addEventListener('paste', e => {
-        e.preventDefault();
-        const t = (e.clipboardData || window.clipboardData).getData('text');
-        document.execCommand('insertText', false, t);
-      });
-    }
-  });
+      p.contentEditable = 'true';
+      p.spellcheck = false;
+    });
   }
   setTimeout(restoreBookmark, 300);
   setTimeout(restoreFromHash, 400);
-  if (TITLE_WEBAPP) {
-    fetch(TITLE_WEBAPP + '?action=content')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data && data.episodes && data.episodes[ep]) applyRemoteScenes(ep, data.episodes[ep]);
-        if (data && data.title) applyTitleData(data.title);
-      })
-      .catch(() => {});
-  }
 }
+
+// Эпизоды, которые есть на сервере, но не в стандартном меню (добавлены кнопкой «+ эпизод»).
+remoteEpisodeList().then(list => {
+  const box = document.getElementById('episodes-list');
+  if (!box) return;
+  list.forEach(n => {
+    const r = store.remote && store.remote.episodes[n];
+    let item = box.querySelector('.episode-item[data-ep="' + n + '"]');
+    if (!item) {
+      item = document.createElement('div');
+      item.className = 'episode-item';
+      item.dataset.ep = n;
+      item.innerHTML = '<strong></strong><small>Новый</small>';
+      box.appendChild(item);
+    }
+    if (r && r.name) item.querySelector('strong').textContent = r.name;
+  });
+});
 
 function renderScenes() {
   sceneContainer.innerHTML = '';
@@ -957,14 +933,27 @@ function renderScenes() {
     const page = document.createElement('div');
     page.className = 'scene-page' + (idx === 0 ? ' current' : ' next');
     page.dataset.idx = idx;
-    page.innerHTML = `<div class="scene-inner"><h2 class="scene-title">${escapeHtml(scene.title)}</h2>` + renderBlocks(scene.blocks) +
-      `<div class="rate-wrap" style="margin-top:3rem; text-align:center;">
+    const rate = `<div class="rate-wrap" style="margin-top:3rem; text-align:center;">
         <button class="rate-btn" data-scene="${idx}" style="background:transparent; border:1px solid #444; color:#aaa; padding:0.6rem 1.4rem; font-family:inherit; cursor:pointer; border-radius:4px; letter-spacing:0.05em;">оценить</button>
-      </div></div>`;
+      </div>`;
+    if (scene.html != null) {
+      page.innerHTML = scene.html;
+      page.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      let inner = page.querySelector(':scope > .scene-inner');
+      if (!inner) {
+        inner = document.createElement('div');
+        inner.className = 'scene-inner';
+        while (page.firstChild) inner.appendChild(page.firstChild);
+        page.appendChild(inner);
+      }
+      inner.insertAdjacentHTML('beforeend', rate);
+    } else {
+      page.innerHTML = `<div class="scene-inner"><h2 class="scene-title">${escapeHtml(scene.title)}</h2>` + renderBlocks(scene.blocks || []) + rate + `</div>`;
+    }
     sceneContainer.appendChild(page);
   });
   // Add example footnotes to first scene for demo
-  if (currentEpisode === 2 && scenes.length > 0) {
+  if (currentEpisode === 2 && scenes.length > 0 && scenes[0].html == null) {
     addDemoFootnotes();
   }
   updateNav();
@@ -1031,11 +1020,11 @@ function addDemoFootnotes() {
 }
 
 function escapeHtml(str) {
-  return str.replace(/[&<>"']/g, m => ({
-    '&': '&',
-    '<': '<',
-    '>': '>',
-    '"': '"',
+  return String(str).replace(/[&<>"']/g, m => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
     "'": '&#39;'
   }[m]));
 }
@@ -1142,7 +1131,6 @@ function setReaderName(name) {
 
 const VERSIONS_KEY = 'nizkiy-porog-versions';
 const SHEET_TOKEN = 'np-7k3m9x2q';
-const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbylm6W4ftu3PGjYMB8VSMhAFw4Mqxza5VYa0QsOZNca2v3vVEWKpuOTf95eld8LnRt_/exec';
 
 const SITE_VERSION = 'v20261130-0626'; // обновляется при синхронизации
 
@@ -1163,7 +1151,7 @@ function serializeEpisode(ep) {
   }
   // Fallback to data model
   const data = episodes[ep] || [];
-  return data.map(s => ({
+  return data.map(s => s.html != null ? { title: s.title || '', html: s.html, text: '' } : ({
     title: s.title || '',
     html: '<h2 class="scene-title">' + (s.title || '') + '</h2>' +
           (s.blocks || []).map(b => '<div class="block ' + (b.type || 'action') + '">' + (b.text || '').replace(/\n/g, '<br>') + '</div>').join(''),
@@ -1171,30 +1159,7 @@ function serializeEpisode(ep) {
   }));
 }
 
-function syncToDoc() {
-  if (!DOC_WEBAPP_URL) return;
-  const version = SITE_VERSION;
-  const episodesPayload = {};
-  [1, 2, 3].forEach(ep => {
-    const scenesData = serializeEpisode(ep);
-    episodesPayload[ep] = {
-      title: 'Эпизод ' + ep,
-      version,
-      scenes: scenesData
-    };
-  });
-  fetch(DOC_WEBAPP_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      token: SHEET_TOKEN,
-      action: 'sync_episodes',
-      version,
-      episodes: episodesPayload
-    })
-  }).catch(() => {});
-}
+// syncToDoc() живёт в js/store.js
 const SHEET_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzNP3kUaIbNVtEm8YL9PIekMDe2ATeXtuff66geds6tCDm7hn4Tv_VLO-Yo49qlSitl/exec';
 
 function simpleHash(str) {

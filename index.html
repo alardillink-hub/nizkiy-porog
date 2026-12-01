@@ -116,6 +116,8 @@
 </div>
 <div id="undo-bar" style="position:fixed; bottom:1.5rem; left:50%; transform:translateX(-50%); z-index:30; display:none;">
   <button id="undo-btn" disabled style="background:#1a1a1e; border:1px solid #333; color:#666; padding:0.5rem 1.2rem; font-family:inherit; font-size:0.85rem; cursor:pointer; border-radius:4px;">Ctrl+Z (0)</button>
+  <span id="save-status" style="margin-left:0.8rem; font-size:0.8rem; color:#777;"></span>
+  <button id="logout-btn" title="выйти из редактора в этом браузере" style="margin-left:0.6rem; background:transparent; border:none; color:#666; font-family:inherit; font-size:0.8rem; cursor:pointer; text-decoration:underline;">выйти</button>
 </div>
 
 <nav id="menu">
@@ -229,7 +231,7 @@
 </div>
 
 <div id="pass-plaque" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:100; background:#1a1a1e; border:1px solid #333; border-radius:8px; padding:1.4rem 1.6rem; min-width:260px; box-shadow:0 10px 40px rgba(0,0,0,0.7);">
-  <div style="margin-bottom:0.8rem; color:#ddd;">Пароль редактора</div>
+  <div id="pass-msg" style="margin-bottom:0.8rem; color:#ddd; max-width:280px;">Пароль редактора</div>
   <input id="pass-input" type="password" style="width:100%; background:#111; border:1px solid #333; color:#ddd; padding:0.5rem; font-family:inherit; border-radius:3px; margin-bottom:0.8rem;" />
   <div style="display:flex; gap:0.5rem; justify-content:flex-end;">
     <button id="pass-cancel" style="background:transparent; border:1px solid #444; color:#ccc; padding:0.4rem 0.8rem; cursor:pointer; font-family:inherit; border-radius:3px;">отмена</button>
@@ -256,8 +258,9 @@
 
 <script src="js/effects.js?v=25"></script>
 <script src="js/imagefx.js?v=1"></script>
-<script src="js/app.js?v=90"></script>
-<script src="js/notes.js?v=1"></script>
+<script src="js/store.js?v=2"></script>
+<script src="js/app.js?v=91"></script>
+<script src="js/notes.js?v=2"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
