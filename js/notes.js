@@ -40,7 +40,7 @@
 
   function mediaKind(el) {
     if (el.tagName === 'IMG') return 'img';
-    if (el.tagName === 'AUDIO') return 'audio';
+    if (el.tagName === 'AUDIO' || el.classList.contains('player')) return 'audio';
     return 'video';
   }
 
@@ -50,8 +50,14 @@
     box.innerHTML = html || '';
     ImageFx.cleanHtml(box);
     box.querySelectorAll('.media-tools, .fn-runtime').forEach(n => n.remove());
-    box.querySelectorAll('img, audio, video, iframe').forEach(m => {
-      if (m.closest('figure.note-media')) return;
+    // старые сноски: голый <audio controls> → жёлтый плеер
+    box.querySelectorAll('audio').forEach(a => {
+      if (a.closest('.player')) return;
+      const src = a.dataset.drive ? '' : (a.getAttribute('src') || '');
+      a.replaceWith(buildPlayer(src, a.dataset.drive));
+    });
+    box.querySelectorAll('.player, img, video, iframe').forEach(m => {
+      if (m.closest('figure.note-media') || (m.tagName !== 'DIV' && m.closest('.player'))) return;
       const fig = document.createElement('figure');
       fig.className = 'note-media';
       fig.dataset.kind = mediaKind(m);
@@ -450,11 +456,7 @@
       return;
     }
     if (kind === 'audio') {
-      const a = document.createElement('audio');
-      a.controls = true;
-      a.preload = 'none';
-      a.src = url;
-      insertBlock(makeFigure('audio', a));
+      insertBlock(makeFigure('audio', buildPlayer(url)));
     } else if (kind === 'video') {
       const embed = videoEmbed(url);
       let el;
@@ -536,11 +538,7 @@
     if (!res.ok) { setHint(res.message, true); return; }
     let el;
     if (res.kind === 'audio') {
-      el = document.createElement('audio');
-      el.controls = true;
-      el.preload = 'none';
-      el.src = res.url;
-      el.dataset.drive = res.id;
+      el = buildPlayer('', res.id);
     } else {
       el = document.createElement('iframe');
       el.src = res.preview;

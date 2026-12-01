@@ -775,7 +775,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
       const res = await uploadMedia(selectedFile);
       okBtn.disabled = false;
       if (!res.ok) { warn.textContent = res.message; warn.style.display = 'block'; info.style.display = 'none'; return; }
-      url = res.kind === 'video' ? res.preview : res.url;
+      url = res.kind === 'video' ? res.preview : 'drive:' + res.id;
       if (res.kind === 'video') pendingInsert.type = 'video';
       if (res.kind === 'audio') pendingInsert.type = 'song';
       pendingInsert.drive = res.id;
@@ -789,15 +789,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
     else if (range) range.insertNode(node);
   }
   if (type === 'song') {
-    const player = document.createElement('div');
-    player.className = 'player';
-    player.innerHTML = `<audio src="${url}"${pendingInsert.drive ? ` data-drive="${pendingInsert.drive}"` : ''}></audio>
-      <div class="controls">
-        <button onclick="togglePlay(this)" contenteditable="false">▶</button>
-        <input type="range" min="0" max="100" value="0" class="timeline" oninput="seek(this)">
-        <input type="range" min="0" max="1" step="0.01" value="1" class="volume" oninput="setVolume(this)" style="width:50px;">
-      </div>`;
-    put(player);
+    put(buildPlayer(pendingInsert.drive ? '' : url, pendingInsert.drive));
   } else if (type === 'image') {
     put(makeMediaInsert('image', url));
   } else if (type === 'link') {
@@ -1987,37 +1979,78 @@ function createPlayer(src, title = "Трек") {
     </div>
   </div>`;
 }
-window.togglePlay = function(btn) {
+// Жёлтый плеер. driveId — файл на Google Диске, его грузим только при первом нажатии.
+function buildPlayer(src, driveId) {
+  const p = document.createElement('div');
+  p.className = 'player';
+  p.contentEditable = 'false';
+  const audio = document.createElement('audio');
+  audio.preload = 'metadata';
+  if (driveId) audio.dataset.drive = driveId; else if (src) audio.src = src;
+  p.innerHTML = '<div class="controls">' +
+    '<button type="button" onclick="togglePlay(this)" aria-label="играть">▶</button>' +
+    '<input type="range" min="0" max="100" value="0" class="timeline" oninput="seek(this)" aria-label="перемотка">' +
+    '<span class="time">0:00</span>' +
+    '<input type="range" min="0" max="1" step="0.01" value="1" class="volume" oninput="setVolume(this)" aria-label="громкость">' +
+    '</div>';
+  p.prepend(audio);
+  return p;
+}
+window.buildPlayer = buildPlayer;
+const fmtTime = s => (isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00');
+function playerTick(audio) {
+  const player = audio.closest('.player');
+  if (!player) return;
+  const tl = player.querySelector('.timeline');
+  const time = player.querySelector('.time');
+  if (tl && audio.duration) tl.value = (audio.currentTime / audio.duration) * 100;
+  if (time) time.textContent = audio.duration ? fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration) : fmtTime(audio.currentTime);
+}
+window.togglePlay = async function(btn) {
   const audio = btn.closest('.player').querySelector('audio');
   if (!audio) return;
-  if (!audio.src || audio.src === location.href) { btn.textContent = '!'; return; }
+  if (!audio.getAttribute('src') && audio.dataset.drive) {
+    if (btn.dataset.loading) return;
+    btn.dataset.loading = '1';
+    btn.textContent = '…';
+    btn.title = 'загружаю';
+    try {
+      audio.src = await driveAudioUrl(audio.dataset.drive);
+      audio.addEventListener('loadedmetadata', () => playerTick(audio), { once: true });
+    } catch (e) {
+      btn.textContent = '!';
+      btn.title = 'файл не загрузился';
+      delete btn.dataset.loading;
+      return;
+    }
+    delete btn.dataset.loading;
+    btn.title = '';
+  }
+  if (!audio.getAttribute('src')) { btn.textContent = '!'; return; }
+  if (!audio._wired) {
+    audio._wired = true;
+    audio.addEventListener('ended', () => { btn.textContent = '▶'; });
+    audio.addEventListener('pause', () => { btn.textContent = '▶'; });
+    audio.addEventListener('play', () => { btn.textContent = '⏸'; });
+  }
   if (audio.paused) {
-    audio.play().then(() => { btn.textContent = '⏸'; }).catch(() => { btn.textContent = '✕'; });
+    // одновременно играет одна песня
+    document.querySelectorAll('.player audio').forEach(a => { if (a !== audio && !a.paused) a.pause(); });
+    audio.play().catch(() => { btn.textContent = '!'; });
   } else {
     audio.pause();
-    btn.textContent = '▶';
   }
 };
 window.seek = function(input) {
   const audio = input.closest('.player').querySelector('audio');
-  audio.currentTime = (input.value / 100) * audio.duration;
+  if (audio && audio.duration) audio.currentTime = (input.value / 100) * audio.duration;
 };
 window.setVolume = function(input) {
   const audio = input.closest('.player').querySelector('audio');
-  audio.volume = input.value;
+  if (audio) audio.volume = input.value;
 };
-// Auto-update timeline
 setInterval(() => {
-  document.querySelectorAll('.player audio').forEach(audio => {
-    if (!audio.paused && audio.duration) {
-      const player = audio.closest('.player');
-      const tl = player.querySelector('.timeline');
-      const time = player.querySelector('.time');
-      tl.value = (audio.currentTime / audio.duration) * 100;
-      const fmt = s => Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0');
-      time.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
-    }
-  });
+  document.querySelectorAll('.player audio').forEach(audio => { if (!audio.paused) playerTick(audio); });
 }, 500);
 
 let currentFx = null;

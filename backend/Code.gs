@@ -40,6 +40,7 @@ function doGet(e) {
   const action = (e && e.parameter && e.parameter.action) || 'content';
   if (action === 'content') return json_(publicContent_());
   if (action === 'title') return json_(readStore_().title || {});
+  if (action === 'media') return json_(media_(e.parameter.id));
   return json_({ ok: false, error: 'unknown' });
 }
 
@@ -267,9 +268,25 @@ function upload_(b) {
   return {
     ok: true,
     id: id,
-    url: 'https://drive.google.com/uc?export=download&id=' + id,
+    url: '',
     preview: 'https://drive.google.com/file/d/' + id + '/preview'
   };
+}
+
+// Диск не даёт проигрывать свои файлы на чужих сайтах (отвечает 403),
+// поэтому аудио сайт берёт через скрипт. Отдаём только файлы из папки медиа.
+function media_(id) {
+  try {
+    const file = DriveApp.getFileById(String(id || ''));
+    let ours = false;
+    const parents = file.getParents();
+    while (parents.hasNext()) if (parents.next().getName() === MEDIA_FOLDER) ours = true;
+    if (!ours || file.isTrashed()) return { ok: false, error: 'not_found' };
+    const blob = file.getBlob();
+    return { ok: true, type: blob.getContentType(), name: file.getName(), data: Utilities.base64Encode(blob.getBytes()) };
+  } catch (err) {
+    return { ok: false, error: 'not_found' };
+  }
 }
 
 /* ───────────── Гуглдок ───────────── */

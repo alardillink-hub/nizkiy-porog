@@ -301,20 +301,47 @@ async function uploadMedia(file) {
   return Object.assign({ kind }, res);
 }
 
-// Если Диск не отдаёт аудио напрямую, показываем его плеер.
-function driveAudioFallback(root) {
+// Аудио с Диска: Диск запрещает проигрывать свои файлы на чужих сайтах,
+// поэтому файл берём через скрипт и кладём в кэш браузера.
+const driveUrls = new Map();
+async function driveAudioUrl(id) {
+  if (driveUrls.has(id)) return driveUrls.get(id);
+  const key = new Request(location.origin + '/__np-media/' + encodeURIComponent(id));
+  let blob = null;
+  try { const c = await caches.open('np-media'); const hit = await c.match(key); if (hit) blob = await hit.blob(); } catch (e) {}
+  if (!blob) {
+    const r = await fetch(API_URL + '?action=media&id=' + encodeURIComponent(id)).then(x => x.json());
+    if (!r || !r.ok) throw new Error((r && r.error) || 'media');
+    blob = await fetch('data:' + (r.type || 'audio/mpeg') + ';base64,' + r.data).then(x => x.blob());
+    try { const c = await caches.open('np-media'); await c.put(key, new Response(blob, { headers: { 'Content-Type': blob.type } })); } catch (e) {}
+  }
+  const url = URL.createObjectURL(blob);
+  driveUrls.set(id, url);
+  return url;
+}
+
+// Приводит аудио с Диска к одному жёлтому плееру. Чинит и то, что успела
+// сохранить прошлая версия: плеер Диска вместо <audio>, голый <audio controls>.
+function prepareDriveAudio(root) {
+  (root || document).querySelectorAll('iframe').forEach(f => {
+    const m = (f.getAttribute('src') || '').match(/drive\.google\.com\/file\/d\/([\w-]+)\/preview/);
+    const id = f.dataset.drive || (m && m[1]);
+    const isAudio = f.classList.contains('drive-audio') || f.closest('.player') || f.closest('figure[data-kind="audio"]');
+    if (!id || !isAudio) return;
+    const a = document.createElement('audio');
+    a.dataset.drive = id;
+    f.replaceWith(a);
+  });
   (root || document).querySelectorAll('audio[data-drive]').forEach(a => {
-    if (a._driveFallback) return;
-    a._driveFallback = true;
-    a.addEventListener('error', () => {
-      const f = document.createElement('iframe');
-      f.src = 'https://drive.google.com/file/d/' + a.dataset.drive + '/preview';
-      f.className = 'drive-audio';
-      f.allow = 'autoplay';
-      a.replaceWith(f);
-    }, { once: true });
+    if (a.getAttribute('src')) { a.removeAttribute('src'); try { a.load(); } catch (e) {} }
+    a.removeAttribute('controls');
+    if (!a.closest('.player') && typeof buildPlayer === 'function') {
+      const p = buildPlayer('', a.dataset.drive);
+      a.replaceWith(p);
+    }
   });
 }
+const driveAudioFallback = prepareDriveAudio; // старое имя
 
 // ── Вход ──────────────────────────────────────────────────
 

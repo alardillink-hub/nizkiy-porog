@@ -1053,3 +1053,28 @@ html[data-theme="light"] .fn-body { background: var(--np-field); }
 .fn-url.is-busy .fn-hint { color: var(--np-ink); }
 .note-media iframe.drive-audio, .player iframe.drive-audio { aspect-ratio: auto; height: 64px; }
 .note-media[data-kind="audio"] iframe { aspect-ratio: auto; height: 64px; }
+
+/* жёлтый плеер: сам <audio> не показываем */
+.player audio { display: none !important; }
+.note-media .player { margin: 0; max-width: 100%; }
+.player .controls { min-width: 0; }
+.player button[data-loading] { opacity: 0.7; cursor: progress; }
+
+/* поле имени на титуле: темнее фона во всех состояниях, включая автозаполнение */
+.enter-block input { background: #060607; border-color: #2a2a2e; color: #ccc; }
+.enter-block input:focus { outline: none; border-color: #4a4a50; }
+.enter-block input:-webkit-autofill,
+.enter-block input:-webkit-autofill:hover,
+.enter-block input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 100px #060607 inset;
+  -webkit-text-fill-color: #ccc;
+  caret-color: #ccc;
+  transition: background-color 9999s;
+}
+html[data-theme="light"] .enter-block input { background: #fff; color: #1a1a18; border-color: #ccc; }
+html[data-theme="light"] .enter-block input:-webkit-autofill,
+html[data-theme="light"] .enter-block input:-webkit-autofill:hover,
+html[data-theme="light"] .enter-block input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 100px #fff inset;
+  -webkit-text-fill-color: #1a1a18;
+}
