@@ -717,6 +717,7 @@ document.getElementById('insert-menu')?.addEventListener('click', e => {
 });
 
 document.getElementById('url-ok')?.addEventListener('click', async () => {
+  if (fnInsertType) return;
   if (!pendingInsert) return;
   let url = document.getElementById('url-input').value.trim();
   if (fileMode && selectedFile) {
@@ -1082,10 +1083,10 @@ function resizeImage(file, maxW = 280, maxH = 220) {
 }
 
 let fnInsertType = null;
-document.getElementById('fn-insert-img')?.addEventListener('click', () => { fnInsertType = 'img'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('fn-insert-song')?.addEventListener('click', () => { fnInsertType = 'song'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('fn-insert-yt')?.addEventListener('click', () => { fnInsertType = 'yt'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('fn-insert-link')?.addEventListener('click', () => { fnInsertType = 'link'; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); });
+document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'img'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
+document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'song'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
+document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'yt'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
+document.getElementById('fn-insert-link')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'link'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
 
 const origUrlOk = document.getElementById('url-ok');
 if (origUrlOk) origUrlOk.addEventListener('click', () => {
@@ -1128,6 +1129,7 @@ if (origUrlOk) origUrlOk.addEventListener('click', () => {
     insertAtCursor(editor, a);
   }
   document.getElementById('url-plaque').style.display = 'none';
+  document.getElementById('footnote-editor').style.display = 'block';
   fnInsertType = null;
   fileMode = false;
   selectedFile = null;
