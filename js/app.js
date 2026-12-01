@@ -2309,7 +2309,7 @@ const notePanelEl = document.getElementById('note-panel');
 if (notePanelEl) {
   notePanelEl.addEventListener('mousedown', e => { e.stopPropagation(); }, true);
   notePanelEl.addEventListener('click', e => {
-    e.stopPropagation();
+    if (e.target.closest('#note-fx')) return;
     const img = e.target.closest('img');
     if (!img || !editorMode) return;
     e.preventDefault();
