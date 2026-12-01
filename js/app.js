@@ -39,7 +39,8 @@ try {
   }
 } catch(e) {}
 
-if (enterBtn) enterBtn.addEventListener('click', () => {
+if (enterBtn) enterBtn.addEventListener('click', (e) => {
+  if (editorMode) { e.preventDefault(); e.stopPropagation(); selectTitleBlock(enterBtn); return; }
   const nameInput = document.getElementById('reader-name');
   if (nameInput && nameInput.value.trim()) setReaderName(nameInput.value);
   titleScreen.classList.add('hidden');
