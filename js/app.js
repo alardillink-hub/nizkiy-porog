@@ -2404,7 +2404,7 @@ function openImageFxCard(type) {
   const fn = document.getElementById('footnote-editor');
   if (fn && fxImage.closest('#footnote-editor')) fn.style.display = 'block';
   const fields = {
-    glitch: [['gAmt','Сила',0,100,40],['gShift','Сдвиг каналов',0,100,83],['gWave','Волна / смаз',0,100,32],['gSlice','Нарезка полос',0,100,4],['gSort','Сортировка',0,100,11],['gRot','Коррапт',0,100,0],['gRamp','Время, мс',100,3000,600]],
+    glitch: [['gAmt','Сила',0,100,50],['gSlice','Срезы',0,100,40],['gShift','RGB-сдвиг',0,100,60],['gSort','Шум',0,100,25],['gWave','Дрожание',0,100,30]],
     bloom: [['bloomRadius','Радиус',1,30,8],['bloomInt','Интенсивность',0,100,60],['bloomBright','Яркость',0,100,70]],
     shake: [['shakeAmp','Амплитуда',0,20,2],['shakeSpeed','Скорость',1,30,8]],
     censor: [['censor','Размер',2,24,8]]
@@ -2455,36 +2455,118 @@ function openImageFxCard(type) {
   });
 }
 
+
+const imageGlitchLoops = new WeakMap();
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function startImageGlitch(img) {
+  let wrap = img.parentElement;
+  if (!wrap || !wrap.classList.contains('img-fx-wrap')) {
+    wrap = document.createElement('span');
+    wrap.className = 'img-fx-wrap';
+    wrap.style.cssText = 'position:relative; display:block;';
+    img.parentNode.insertBefore(wrap, img);
+    wrap.appendChild(img);
+  }
+  let canvas = wrap.querySelector('canvas.img-glitch');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'img-glitch';
+    canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2;';
+    wrap.appendChild(canvas);
+  }
+  if (imageGlitchLoops.has(img)) return;
+  const bands = [];
+  const scratches = [];
+  let tracker = 0, scar = 20, burst = 0, alive = true;
+  const tick = () => {
+    if (!alive || !img.isConnected) { alive = false; return; }
+    const w = Math.max(2, wrap.clientWidth);
+    const h = Math.max(2, wrap.clientHeight);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    const amt = (parseInt(img.dataset.gAmt) || 40) / 100;
+    const slices = (parseInt(img.dataset.gSlice) || 30) / 100;
+    const rgb = (parseInt(img.dataset.gShift) || 60) / 100;
+    const noise = (parseInt(img.dataset.gSort) || 20) / 100;
+    const jitter = (parseInt(img.dataset.gWave) || 30) / 100;
+    if (amt < 0.02) { requestAnimationFrame(tick); return; }
+    tracker += rnd(0.6, 2.8);
+    if (tracker > h) tracker = 0;
+    ctx.fillStyle = 'rgba(244,236,220,' + (0.22 * amt) + ')';
+    ctx.fillRect(0, tracker | 0, w, 1);
+    scar += rnd(-0.35, 0.7);
+    if (scar < 4) scar = 4;
+    if (scar > h - 8) scar = h * 0.3;
+    ctx.fillStyle = 'rgba(0,0,0,' + (0.42 * amt) + ')';
+    ctx.fillRect(0, scar | 0, w, 4);
+    ctx.fillStyle = 'rgba(210,56,40,' + (0.55 * rgb) + ')';
+    ctx.fillRect(rnd(-8, 16), scar | 0, w, 1);
+    if (burst > 0) { burst -= 1; bands.push({ y: rnd(h * 0.1, h * 0.85), h: rnd(3, 12), shift: rnd(-24, 24) * jitter, life: 0, max: rnd(4, 9), kind: Math.random() < 0.5 ? 'tear' : 'chroma' }); }
+    else if (Math.random() < 0.04 + slices * 0.12) burst = (rnd(3, 7)) | 0;
+    if (Math.random() < 0.2 + slices * 0.3) bands.push({ y: rnd(0, h * 0.9), h: rnd(1, 6), shift: rnd(-20, 20) * (0.4 + jitter), life: 0, max: rnd(3, 7), kind: Math.random() < 0.5 ? 'hot' : 'drop' });
+    for (let i = bands.length - 1; i >= 0; i--) {
+      const b = bands[i];
+      b.life += 1;
+      if (b.life > b.max) { bands.splice(i, 1); continue; }
+      const fade = (1 - b.life / b.max) * amt;
+      const s = b.shift;
+      if (b.kind === 'chroma') {
+        ctx.fillStyle = 'rgba(210,56,40,' + (0.62 * fade * rgb) + ')';
+        ctx.fillRect(s, b.y, w, 1);
+        ctx.fillStyle = 'rgba(64,150,158,' + (0.48 * fade * rgb) + ')';
+        ctx.fillRect(-s, b.y + 1, w, 1);
+      } else if (b.kind === 'tear') {
+        ctx.fillStyle = 'rgba(0,0,0,' + (0.5 * fade) + ')';
+        ctx.fillRect(0, b.y, w, b.h);
+        ctx.fillStyle = 'rgba(244,236,220,' + (0.32 * fade) + ')';
+        ctx.fillRect(s, b.y, w, Math.max(1, b.h * 0.45));
+      } else if (b.kind === 'hot') {
+        ctx.fillStyle = 'rgba(244,236,220,' + (0.28 * fade) + ')';
+        ctx.fillRect(s, b.y, w, b.h);
+      } else {
+        ctx.fillStyle = 'rgba(0,0,0,' + (0.55 * fade) + ')';
+        ctx.fillRect(0, b.y, w, b.h);
+      }
+    }
+    if (Math.random() < noise * 0.4) scratches.push({ x: rnd(0, w), y: rnd(0, h), h: rnd(8, 40), a: rnd(0.3, 0.7) * noise, life: rnd(4, 10) });
+    for (let i = scratches.length - 1; i >= 0; i--) {
+      const sc = scratches[i];
+      sc.life -= 1;
+      if (sc.life <= 0) { scratches.splice(i, 1); continue; }
+      ctx.fillStyle = 'rgba(176,28,22,' + sc.a + ')';
+      ctx.fillRect(sc.x | 0, sc.y | 0, 1, sc.h | 0);
+    }
+    if (bands.length > 14) bands.splice(0, bands.length - 14);
+    requestAnimationFrame(tick);
+  };
+  imageGlitchLoops.set(img, true);
+  requestAnimationFrame(tick);
+}
 function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
-    const amt = (parseInt(img.dataset.gAmt) || 40) / 100;
-    const shift = (parseInt(img.dataset.gShift) || 60) / 100;
     img.dataset.glitch = '1';
-    img.style.filter = 'contrast(' + (1 + amt) + ') saturate(' + (1 + amt * 1.5) + ') hue-rotate(' + Math.round(shift * 25) + 'deg)';
-    img.style.boxShadow = (shift * 6) + 'px 0 0 rgba(255,40,40,' + (0.35 + amt * 0.4) + '), ' + (-shift * 6) + 'px 0 0 rgba(40,220,255,' + (0.3 + amt * 0.4) + ')';
-    img.style.outline = '1px solid rgba(212,175,55,0.0)';
+    startImageGlitch(img);
   } else if (type === 'bloom') {
-    const radius = document.getElementById('fx-bloom-radius')?.value || 8;
-    const intensity = document.getElementById('fx-bloom-int')?.value || 60;
-    const bright = document.getElementById('fx-bloom-bright')?.value || 70;
+    const r = parseInt(img.dataset.bloomRadius) || 8;
+    const glow = (parseInt(img.dataset.bloomInt) || 60) / 100;
+    const bright = parseInt(img.dataset.bloomBright) || 70;
     img.dataset.bloom = '1';
-    img.dataset.bloomRadius = radius;
-    img.dataset.bloomInt = intensity;
-    img.dataset.bloomBright = bright;
-    img.classList.add('fx-bloom');
-    const glow = intensity / 100, r = radius;
-    img.style.filter = 'drop-shadow(0 0 ' + r + 'px rgba(60,220,210,' + glow + ')) brightness(' + (1 + bright/200) + ') saturate(1.3)';
+    img.style.filter = 'drop-shadow(0 0 ' + r + 'px rgba(60,220,210,' + glow + ')) brightness(' + (1 + bright / 180) + ') saturate(1.4)';
   } else if (type === 'shake') {
     img.dataset.shake = '1';
-    img.dataset.shakeAmp = document.getElementById('fx-shake-amp')?.value || 2;
-    img.dataset.shakeSpeed = document.getElementById('fx-shake-speed')?.value || 8;
-    img.classList.add('fx-shake');
     img.style.display = 'block';
+    const amp = parseInt(img.dataset.shakeAmp) || 3;
+    const speed = parseInt(img.dataset.shakeSpeed) || 8;
+    img.style.animation = 'imgShake ' + (1.2 / Math.max(1, speed / 4)) + 's linear infinite';
+    img.style.setProperty('--shake', amp + 'px');
   } else if (type === 'censor') {
-    img.dataset.censor = document.getElementById('fx-censor-val')?.value || 8;
-    img.classList.add('fx-censor');
-    img.style.filter = 'blur(' + (parseInt(img.dataset.censor) / 2) + 'px)';
+    img.dataset.censor = img.dataset.censor || '8';
+    const px = Math.max(4, parseInt(img.dataset.censor) || 8);
+    img.style.filter = 'blur(' + (px / 3) + 'px) contrast(1.6)';
+    img.style.imageRendering = 'pixelated';
   }
   if (window.startEffects) window.startEffects();
 }
