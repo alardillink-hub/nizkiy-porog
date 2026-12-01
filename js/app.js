@@ -171,19 +171,33 @@ function saveTitle() {
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
 }
 function loadTitle() {
-  fetch('title.json?v=' + Date.now())
+  const url = (typeof DOC_WEBAPP_URL !== 'undefined' && DOC_WEBAPP_URL) ? DOC_WEBAPP_URL + '?action=title' : '';
+  const applyLocal = () => {
+    const raw = safeLS.getItem(TITLE_KEY);
+    if (raw && raw.trim().startsWith('{')) {
+      try { applyTitleData(JSON.parse(raw)); } catch (e) {}
+    }
+  };
+  if (!url) { applyLocal(); return; }
+  fetch(url)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
       if (data && data.h1) applyTitleData(data);
-      else {
-        const raw = safeLS.getItem(TITLE_KEY);
-        if (raw && raw.trim().startsWith('{')) {
-          try { applyTitleData(JSON.parse(raw)); } catch (e) {}
-        }
-      }
+      else applyLocal();
       if (window.rehydrateEffects) rehydrateEffects();
     })
-    .catch(() => {});
+    .catch(() => { applyLocal(); });
+}
+function pushTitleToSite() {
+  if (typeof DOC_WEBAPP_URL === 'undefined' || !DOC_WEBAPP_URL) return;
+  const payload = collectTitle();
+  safeLS.setItem(TITLE_KEY, JSON.stringify(payload));
+  fetch(DOC_WEBAPP_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify({ token: 'np-7k3m9x2q', action: 'save_title', title: payload })
+  }).catch(() => {});
 }
 function publishTitle() {
   const payload = collectTitle();
@@ -397,6 +411,7 @@ function exitEditor() {
   titleSelected = null;
   document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
   if (typeof updateAlignGuides === 'function') updateAlignGuides();
+  pushTitleToSite();
 }
 
 const EDITOR_PASSWORD = 'uzelki'; // смени на свой
