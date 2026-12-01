@@ -347,8 +347,7 @@ function exitEditor() {
   editorClose.style.display = 'none';
   const pub = document.getElementById('publish-title'); if (pub) pub.style.display = 'none';
   document.querySelectorAll('.scene-page').forEach(p => p.contentEditable = 'false');
-  const tb = document.querySelector('#title-screen .title-block');
-  if (tb) tb.contentEditable = 'false';
+  document.querySelectorAll('#title-screen h1, #title-screen .sub').forEach(el => el.contentEditable = 'false');
   document.getElementById('add-episode').style.display = 'none';
   document.getElementById('del-episode').style.display = 'none';
   document.getElementById('add-scene').style.display = 'none';
@@ -369,8 +368,19 @@ function enterEditor() {
     p.contentEditable = 'true';
     p.spellcheck = false;
   });
-  const tb = document.querySelector('#title-screen .title-block');
-  if (tb) { tb.contentEditable = 'true'; tb.spellcheck = false; }
+  document.querySelectorAll('#title-screen h1, #title-screen .sub').forEach(el => {
+    el.contentEditable = 'true';
+    el.spellcheck = false;
+    if (!el._titleEdit) {
+      el._titleEdit = true;
+      el.addEventListener('input', () => saveTitle());
+      el.addEventListener('paste', e => {
+        e.preventDefault();
+        const t = (e.clipboardData || window.clipboardData).getData('text');
+        document.execCommand('insertText', false, t);
+      });
+    }
+  });
   document.getElementById('add-episode').style.display = 'block';
   document.getElementById('del-episode').style.display = 'block';
   document.getElementById('add-scene').style.display = 'block';
@@ -798,8 +808,19 @@ async function loadEpisode(ep) {
     p.contentEditable = 'true';
     p.spellcheck = false;
   });
-  const tb = document.querySelector('#title-screen .title-block');
-  if (tb) { tb.contentEditable = 'true'; tb.spellcheck = false; }
+  document.querySelectorAll('#title-screen h1, #title-screen .sub').forEach(el => {
+    el.contentEditable = 'true';
+    el.spellcheck = false;
+    if (!el._titleEdit) {
+      el._titleEdit = true;
+      el.addEventListener('input', () => saveTitle());
+      el.addEventListener('paste', e => {
+        e.preventDefault();
+        const t = (e.clipboardData || window.clipboardData).getData('text');
+        document.execCommand('insertText', false, t);
+      });
+    }
+  });
   }
   setTimeout(restoreBookmark, 300);
   setTimeout(restoreFromHash, 400);
@@ -827,8 +848,19 @@ function renderScenes() {
     p.contentEditable = 'true';
     p.spellcheck = false;
   });
-  const tb = document.querySelector('#title-screen .title-block');
-  if (tb) { tb.contentEditable = 'true'; tb.spellcheck = false; }
+  document.querySelectorAll('#title-screen h1, #title-screen .sub').forEach(el => {
+    el.contentEditable = 'true';
+    el.spellcheck = false;
+    if (!el._titleEdit) {
+      el._titleEdit = true;
+      el.addEventListener('input', () => saveTitle());
+      el.addEventListener('paste', e => {
+        e.preventDefault();
+        const t = (e.clipboardData || window.clipboardData).getData('text');
+        document.execCommand('insertText', false, t);
+      });
+    }
+  });
   }
 }
 
