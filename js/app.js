@@ -1307,18 +1307,33 @@ function openNote(html, title, sourceSpan) {
   noteOpen = true;
   currentNoteSpan = sourceSpan || null;
 
+  content.style.outline = 'none';
+  content.querySelectorAll('img').forEach(img => { img.style.marginLeft = '0'; img.style.marginRight = 'auto'; });
   if (editorMode) {
     content.contentEditable = 'true';
-    content.style.outline = '1px dashed #333';
-    content.style.padding = '0.6rem';
+    content.style.padding = '0.2rem 0';
     content.style.minHeight = '120px';
     document.getElementById('note-actions').style.display = 'flex';
+    const row = document.getElementById('note-url-row');
+    if (row) row.style.display = 'flex';
   } else {
     content.contentEditable = 'false';
-    content.style.outline = 'none';
     document.getElementById('note-actions').style.display = 'none';
+    const row = document.getElementById('note-url-row');
+    if (row) row.style.display = 'none';
   }
 }
+document.getElementById('note-url-ok')?.addEventListener('click', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const url = document.getElementById('note-url-input').value.trim();
+  const box = document.getElementById('note-content');
+  if (!url || !box) return;
+  const img = document.createElement('img');
+  img.src = url;
+  img.style.cssText = 'max-width:100%; height:auto; display:block; margin:0.6rem 0 0.6rem 0; border-radius:3px;';
+  box.appendChild(img);
+  document.getElementById('note-url-input').value = '';
+});
 document.getElementById('note-save')?.addEventListener('click', () => {
   if (!currentNoteSpan) return;
   const html = document.getElementById('note-content').innerHTML.trim();
