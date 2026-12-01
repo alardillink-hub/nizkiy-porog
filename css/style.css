@@ -842,3 +842,5 @@ html[data-theme="light"] #editor-close { color: #333; }
   border: none;
 }
 #note-content, #fn-editor { outline: none !important; }
+
+img.fx-selected { outline: 1px solid rgba(212,175,55,0.8); outline-offset: 3px; }
