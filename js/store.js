@@ -2,7 +2,7 @@
 // Источник текста — Google-скрипт (backend/Code.gs): он отдаёт текст всем читателям
 // и пересобирает гуглдок. Браузер редактора держит черновик, пока правка не дошла до сервера.
 
-const API_URL = 'https://script.google.com/macros/s/AKfycbylm6W4ftu3PGjYMB8VSMhAFw4Mqxza5VYa0QsOZNca2v3vVEWKpuOTf95eld8LnRt_/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxwQ-W0itpOOeBmPsrflp4a5NITV19HF-KqYHNrLxot_dWN73yld1zqDF1ceWaDoVeG/exec';
 const TOKEN_KEY = 'np-editor-token';
 const SAVE_DELAY = 3000;      // мс тишины до отправки правки
 const DOC_DELAY = 60000;      // мс тишины до пересборки гуглдока
