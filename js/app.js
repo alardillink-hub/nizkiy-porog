@@ -1111,6 +1111,27 @@ function showFnUrl(type) {
   if (input) { input.value = ''; input.focus(); }
   document.getElementById('footnote-editor').style.display = 'block';
 }
+
+document.getElementById('url-plaque')?.addEventListener('click', e => e.stopPropagation());
+const urlPlaqueEl = document.getElementById('url-plaque');
+if (urlPlaqueEl) {
+  new MutationObserver(() => {
+    const fn = document.getElementById('footnote-editor');
+    if (urlPlaqueEl.style.display === 'block' && fn && fn.style.display === 'block') {
+      urlPlaqueEl.style.display = 'none';
+      showFnUrl(fnInsertType || 'img');
+      const v = document.getElementById('url-input')?.value || '';
+      const fi = document.getElementById('fn-url-input');
+      if (fi && v) fi.value = v;
+    }
+  }).observe(urlPlaqueEl, { attributes: true, attributeFilter: ['style'] });
+}
+document.getElementById('footnote-editor')?.addEventListener('click', (e) => {
+  const b = e.target.closest('#fn-insert-img, #fn-insert-song, #fn-insert-yt, #fn-insert-link');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  showFnUrl(b.id.replace('fn-insert-', '') === 'img' ? 'img' : b.id.replace('fn-insert-', ''));
+});
 document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('img'); });
 document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('song'); });
 document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('yt'); });
@@ -1993,15 +2014,9 @@ function resetCommentField() {
   ta.value = '';
   ta.style.height = '120px';
 }
-function setTopButtonsVisible(visible) {
+function setTopButtonsVisible() {
   const g = document.getElementById('editor-group');
-  if (!g) return;
-  const panelOpen = ['footnote-editor','comment-input-plaque','fx-panel','note-panel'].some(id => {
-    const el = document.getElementById(id);
-    return el && (el.style.display === 'block' || el.classList.contains('open'));
-  });
-  g.style.visibility = (visible && !panelOpen) || !panelOpen ? 'visible' : 'hidden';
-  if (!panelOpen) g.style.visibility = 'visible';
+  if (g) g.style.visibility = 'visible';
 }
 
 
