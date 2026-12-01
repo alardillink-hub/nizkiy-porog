@@ -2410,30 +2410,20 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     if (fxImage && editorMode) {
       currentFx = btn.dataset.fx;
       applyImageFx(fxImage, currentFx);
+      const fn = document.getElementById('footnote-editor');
+      if (fn) fn.style.display = 'block';
+      const note = document.getElementById('note-panel');
+      if (note && note.classList.contains('open')) note.style.display = '';
       const panel = document.getElementById('fx-panel');
-      panel.style.display = 'block';
-      panel.style.left = '16px';
-      panel.style.right = 'auto';
-      panel.style.top = '72px';
-      panel.style.width = '280px';
-      panel.style.height = 'auto';
-      panel.style.maxHeight = '78vh';
-      panel.style.overflow = 'auto';
-      panel.style.borderRadius = '8px';
-      panel.style.padding = '1rem';
-      panel.style.zIndex = '230';
+      panel.style.cssText = 'display:block; position:fixed; left:12px; top:64px; width:300px; height:auto; max-height:80vh; overflow:auto; z-index:230; background:#16161a; border:1px solid #333; border-radius:8px; padding:1rem; box-shadow:0 8px 28px rgba(0,0,0,0.5);';
       const title = document.getElementById('fx-title');
       if (title) title.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
       try { renderFxStack(fxImage); } catch (err) { console.error(err); }
+      showFxOpt('fx-scramble-opts', false);
       showFxOpt('fx-glitch-opts', currentFx === 'glitch');
       showFxOpt('fx-censor-opts', currentFx === 'censor');
       showFxOpt('fx-bloom-opts', currentFx === 'bloom');
       showFxOpt('fx-shake-opts', currentFx === 'shake');
-      showFxOpt('fx-scramble-opts', false);
-      const acc = document.querySelector('.fx-acc[data-fxid="' + currentFx + '"] .fx-acc-head');
-      if (acc) acc.click();
-      const mini = document.getElementById('img-fx-plaque');
-      if (mini) mini.style.display = 'none';
       return;
     }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
@@ -2594,11 +2584,11 @@ document.getElementById('img-fx-apply')?.addEventListener('click', (e) => {
   const amt = document.getElementById('img-fx-amt')?.value || 40;
   if (currentFx === 'glitch') { imgSet(fxImage, 'gAmt', amt); }
   applyImageFx(fxImage, currentFx);
-  document.getElementById('img-fx-plaque').style.display = 'none';
+  /* mini removed */
 });
 document.getElementById('img-fx-cancel')?.addEventListener('click', (e) => {
   e.preventDefault(); e.stopPropagation();
-  document.getElementById('img-fx-plaque').style.display = 'none';
+  /* mini removed */
 });
 function imgSet(img, key, val) { if (img) img.dataset[key] = val; }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
