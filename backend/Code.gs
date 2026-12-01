@@ -338,7 +338,11 @@ function esc_(s) {
 }
 
 function docHtml_(store) {
-  const stamp = Utilities.formatDate(new Date(store.updatedAt || Date.now()), 'Asia/Karachi', 'd MMMM yyyy, HH:mm');
+  const when = new Date(store.updatedAt || Date.now());
+  const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const stamp = Number(Utilities.formatDate(when, 'Asia/Karachi', 'd')) + ' ' +
+    months[Number(Utilities.formatDate(when, 'Asia/Karachi', 'M')) - 1] + ' ' +
+    Utilities.formatDate(when, 'Asia/Karachi', 'yyyy, HH:mm');
   const out = [];
   out.push('<html><head><meta charset="utf-8"></head><body style="font-family:\'Courier New\',monospace;font-size:11pt;">');
   out.push('<p class="title" style="font-size:24pt;font-weight:bold;">Низкий порог</p>');
