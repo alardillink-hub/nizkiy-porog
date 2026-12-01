@@ -6,21 +6,29 @@ let glitchBuf = null;
 
 function scrambleText(el, intensity, chance) {
   if (window.getSelection().toString()) return;
-  if (!el._orig) el._orig = el.textContent;
-  const chars = [...el._orig];
+  if (!el.dataset.orig) el.dataset.orig = el.textContent;
+  const orig = el.dataset.orig;
+  const chars = [...orig];
   const n = Math.round(chars.length * intensity / 100);
   for (let i = 0; i < n; i++) {
     if (Math.random() * 100 > chance) continue;
     const idx = Math.floor(Math.random() * chars.length);
-    if (/[а-яёА-ЯЁ]/.test(chars[idx])) {
+    if (/[а-яёА-ЯЁa-zA-Z]/.test(chars[idx])) {
       const upper = chars[idx] === chars[idx].toUpperCase();
-      let ch = CYR[Math.floor(Math.random() * CYR.length)];
+      const pool = /[а-яёА-ЯЁ]/.test(chars[idx]) ? CYR : 'abcdefghijklmnopqrstuvwxyz';
+      let ch = pool[Math.floor(Math.random() * pool.length)];
       chars[idx] = upper ? ch.toUpperCase() : ch;
     }
   }
   el.textContent = chars.join('');
-  setTimeout(() => { if (!window.getSelection().toString()) el.textContent = el._orig; }, 150);
+  clearTimeout(el._scrambleT);
+  el._scrambleT = setTimeout(() => {
+    if (!window.getSelection().toString()) el.textContent = el.dataset.orig;
+  }, 150);
 }
+window.restoreScrambles = function () {
+  document.querySelectorAll('[data-orig]').forEach(el => { el.textContent = el.dataset.orig; });
+};
 
 
 function ensureGlitchCanvas() {
