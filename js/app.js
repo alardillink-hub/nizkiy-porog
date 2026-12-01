@@ -410,13 +410,20 @@ function updateAlignGuides() {
     const mx = r.left + r.width / 2;
     const my = r.top + r.height / 2;
     if (el === titleSelected) {
-      html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:rgba(80,200,120,0.7);"></div>';
-      html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:rgba(80,200,120,0.7);"></div>';
+      html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:#3dff7a;"></div>';
+      html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:#3dff7a;"></div>';
     } else {
       html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:rgba(255,255,255,0.12);"></div>';
       html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:rgba(255,255,255,0.12);"></div>';
     }
   });
+  if (titleSelected) {
+    const sr = titleSelected.getBoundingClientRect();
+    const sx = sr.left + sr.width / 2;
+    const sy = sr.top + sr.height / 2;
+    html += '<div style="position:absolute; left:' + sx + 'px; top:0; width:1px; height:100%; background:#3dff7a; z-index:2;"></div>';
+    html += '<div style="position:absolute; left:0; top:' + sy + 'px; width:100%; height:1px; background:#3dff7a; z-index:2;"></div>';
+  }
   host.innerHTML = html;
 }
 function selectTitleBlock(el) {
