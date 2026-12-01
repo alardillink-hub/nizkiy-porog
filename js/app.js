@@ -1083,11 +1083,30 @@ function resizeImage(file, maxW = 280, maxH = 220) {
   });
 }
 
+
+function keepRightPanels() {
+  if (document.getElementById('url-plaque')?.style.display === 'block') {
+    if (window._fnWasOpen) document.getElementById('footnote-editor').style.display = 'block';
+    if (window._commentWasOpen) document.getElementById('comment-input-plaque').style.display = 'block';
+    if (window._rateWasOpen) { const r = document.getElementById('rate-plaque'); if (r) r.style.display = 'block'; }
+  }
+}
+function openUrlPlaque() {
+  window._fnWasOpen = document.getElementById('footnote-editor')?.style.display === 'block';
+  window._commentWasOpen = document.getElementById('comment-input-plaque')?.style.display === 'block';
+  window._rateWasOpen = document.getElementById('rate-plaque')?.style.display === 'block';
+  document.getElementById('url-input').value = '';
+  document.getElementById('url-plaque').style.display = 'block';
+  document.getElementById('url-input').focus();
+  keepRightPanels();
+}
+document.getElementById('url-plaque')?.addEventListener('mousedown', e => e.stopPropagation());
+document.getElementById('url-plaque')?.addEventListener('click', e => e.stopPropagation());
 let fnInsertType = null;
-document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'img'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'song'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'yt'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
-document.getElementById('fn-insert-link')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'link'; pendingInsert = null; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('footnote-editor').style.display = 'block'; document.getElementById('url-input').focus(); });
+document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'img'; pendingInsert = null; openUrlPlaque(); });
+document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'song'; pendingInsert = null; openUrlPlaque(); });
+document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'yt'; pendingInsert = null; openUrlPlaque(); });
+document.getElementById('fn-insert-link')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'link'; pendingInsert = null; openUrlPlaque(); });
 
 const origUrlOk = document.getElementById('url-ok');
 if (origUrlOk) origUrlOk.addEventListener('click', () => {
@@ -1200,6 +1219,7 @@ if (fnSaveBtn) fnSaveBtn.addEventListener('click', () => {
 });
 
 function closeFootnoteEditor() {
+  if (document.getElementById('url-plaque')?.style.display === 'block') return;
   document.getElementById('footnote-editor').style.display = 'none'; setTopButtonsVisible(true);
   document.getElementById('fn-editor').innerHTML = '';
   pendingFootnoteRange = null;
@@ -2020,9 +2040,7 @@ document.addEventListener('mousedown', e => {
 document.querySelectorAll('#comment-insert-bar button').forEach(btn => {
   btn.addEventListener('click', () => {
     pendingInsert = { type: btn.dataset.insert, range: null, text: '', target: 'comment' };
-    document.getElementById('url-input').value = '';
-    document.getElementById('url-plaque').style.display = 'block';
-    document.getElementById('url-input').focus();
+    openUrlPlaque();
   });
 });
 document.getElementById('comment-ok')?.addEventListener('click', () => {
@@ -2088,7 +2106,7 @@ document.addEventListener('click', e => {
     document.getElementById('comment-text').textContent = mark.dataset.comment || '';
     document.getElementById('comment-meta').textContent = (mark.dataset.reader || '') + ' · ' + (mark.dataset.ts || '').slice(0, 16).replace('T', ' ');
     document.getElementById('comment-panel').classList.add('open'); setTopButtonsVisible(false);
-  } else if (!e.target.closest('#comment-panel')) {
+  } else if (!e.target.closest('#comment-panel') && !e.target.closest('#url-plaque') && !e.target.closest('#comment-input-plaque') && !e.target.closest('#footnote-editor')) {
     document.getElementById('comment-panel').classList.remove('open'); setTopButtonsVisible(true);
   }
 });
