@@ -331,14 +331,17 @@ function applyFormat(cmd) {
 
   if (cmd === 'plain') {
     const text = range.toString();
-    if (dialogue) unwrap(dialogue);
-    if (title) unwrap(title);
-    if (plaque) unwrap(plaque);
-    if (footnote) unwrap(footnote);
-    if (strong) unwrap(strong);
-    if (em) unwrap(em);
-    range.deleteContents();
-    range.insertNode(document.createTextNode(text));
+    const wrappers = [dialogue, title, plaque, footnote, strong, em].filter(Boolean);
+    const covered = wrappers.filter(el => el.textContent === text);
+    if (covered.length) {
+      covered.forEach(el => { if (el.isConnected) unwrap(el); });
+    } else {
+      range.deleteContents();
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      const wrap = node.parentElement && node.parentElement.closest('.dialogue-line, .scene-title, .plaque, .footnote, strong, em');
+      if (wrap && wrap.contains(node)) wrap.parentNode.insertBefore(node, wrap.nextSibling);
+    }
   } else if (cmd === 'bold') {
     if (strong) unwrap(strong);
     else wrap('strong');
@@ -366,12 +369,10 @@ function applyFormat(cmd) {
       unwrap(plaque);
     } else {
       const text = range.toString();
-      if (dialogue) unwrap(dialogue);
-      if (title) unwrap(title);
+      range.deleteContents();
       const div = document.createElement('div');
       div.className = 'plaque';
       div.textContent = text || ' ';
-      range.deleteContents();
       range.insertNode(div);
     }
   } else if (cmd === 'footnote') {
