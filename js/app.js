@@ -2147,26 +2147,58 @@ function removeFx(el, id) {
   renderFxStack(el);
   saveTitle();
 }
+const FX_OPTS = { scramble: 'fx-scramble-opts', glitch: 'fx-glitch-opts', censor: 'fx-censor-opts', bloom: 'fx-bloom-opts', shake: 'fx-shake-opts' };
+let openAcc = null;
+function parkOpts() {
+  const park = document.getElementById('fx-panel');
+  Object.values(FX_OPTS).forEach(id => {
+    const n = document.getElementById(id);
+    if (n && park && n.parentElement !== park) park.appendChild(n);
+    if (n) n.style.display = 'none';
+  });
+}
 function renderFxStack(el) {
   stackEl = el || stackEl;
   const box = document.getElementById('fx-stack');
   if (!box) return;
+  parkOpts();
   const present = FX_ALL.filter(f => fxPresent(stackEl, f.id));
   const missing = FX_ALL.filter(f => !fxPresent(stackEl, f.id));
-  box.innerHTML = (present.length ? present.map(f =>
-    '<div class="fx-stack-row" data-fxid="' + f.id + '" style="display:flex; align-items:center; gap:0.4rem; padding:0.3rem 0; border-bottom:1px solid #333; color:#ccc; font-size:0.8rem; cursor:pointer;">' +
-    '<span style="flex:1;">' + f.name + '</span>' +
-    '<button data-edit="' + f.id + '" style="background:transparent; border:none; color:#d4af37; cursor:pointer;">править</button>' +
-    '<button data-del="' + f.id + '" style="background:transparent; border:none; color:#e66; cursor:pointer;">×</button></div>'
-  ).join('') : '<div style="color:#666; font-size:0.8rem; margin-bottom:0.4rem;">нет эффектов</div>') +
-  (missing.length ? '<button id="fx-add" style="margin-top:0.5rem; background:transparent; border:1px solid #444; color:#aaa; padding:0.25rem 0.5rem; cursor:pointer; border-radius:3px; font-size:0.8rem;">+ эффект</button>' +
+  box.innerHTML = present.map(f =>
+    '<div class="fx-acc" data-fxid="' + f.id + '" style="border-bottom:1px solid #2a2a2e;">' +
+      '<div class="fx-acc-head" style="display:flex; align-items:center; gap:0.4rem; padding:0.55rem 0; cursor:pointer; color:#ddd; font-size:0.85rem;">' +
+        '<span class="fx-acc-arrow" style="width:0.8rem; color:#888;">▸</span>' +
+        '<span style="flex:1;">' + f.name + '</span>' +
+        '<button data-del="' + f.id + '" style="background:transparent; border:none; color:#e66; cursor:pointer;">×</button>' +
+      '</div>' +
+      '<div class="fx-acc-body" style="display:none; padding:0 0 0.6rem 1.2rem;"></div>' +
+    '</div>'
+  ).join('') +
+  (missing.length ? '<button id="fx-add" style="margin-top:0.6rem; background:transparent; border:1px solid #444; color:#aaa; padding:0.3rem 0.6rem; cursor:pointer; border-radius:3px; font-size:0.8rem;">+ эффект</button>' +
     '<div id="fx-add-menu" style="display:none; margin-top:0.3rem;">' + missing.map(f =>
-      '<button data-add="' + f.id + '" style="display:block; width:100%; text-align:left; background:transparent; border:none; color:#ccc; padding:0.3rem 0; cursor:pointer; font-size:0.8rem;">' + f.name + '</button>'
+      '<button data-add="' + f.id + '" style="display:block; width:100%; text-align:left; background:transparent; border:none; color:#ccc; padding:0.35rem 0; cursor:pointer; font-size:0.8rem;">' + f.name + '</button>'
     ).join('') + '</div>' : '');
-  box.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', e => {
-    e.stopPropagation();
-    openFxEditor(b.dataset.edit);
-  }));
+  box.querySelectorAll('.fx-acc-head').forEach(head => {
+    head.addEventListener('click', e => {
+      if (e.target.closest('[data-del]')) return;
+      const acc = head.parentElement;
+      const id = acc.dataset.fxid;
+      const body = acc.querySelector('.fx-acc-body');
+      const arrow = acc.querySelector('.fx-acc-arrow');
+      const wasOpen = body.style.display === 'block';
+      box.querySelectorAll('.fx-acc-body').forEach(b => b.style.display = 'none');
+      box.querySelectorAll('.fx-acc-arrow').forEach(a => a.textContent = '▸');
+      parkOpts();
+      if (!wasOpen) {
+        const opts = document.getElementById(FX_OPTS[id]);
+        if (opts) { opts.style.display = 'block'; body.appendChild(opts); }
+        body.style.display = 'block';
+        arrow.textContent = '▾';
+        openAcc = id;
+        currentFx = id;
+      } else openAcc = null;
+    });
+  });
   box.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', e => {
     e.stopPropagation();
     removeFx(stackEl, b.dataset.del);
