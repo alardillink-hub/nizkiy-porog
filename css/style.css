@@ -808,8 +808,5 @@ html[data-theme="light"] .episode-item {
 }
 #title-screen h1 { font-size: 3.2rem !important; }
 #title-screen .sub { font-size: 0.8rem !important; }
-.editor-mode #title-screen h1[contenteditable="true"],
-.editor-mode #title-screen .sub[contenteditable="true"] {
-  outline: 1px dashed rgba(212,175,55,0.35);
-  outline-offset: 6px;
-}
+.editor-mode #title-screen h1,
+.editor-mode #title-screen .sub { outline: none; }
