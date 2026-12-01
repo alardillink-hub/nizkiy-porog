@@ -244,10 +244,7 @@ function rehydrateEffects() {
   document.querySelectorAll('[data-glitch], .fx-glitch').forEach(el => {
     if (window.attachLocalGlitch) window.attachLocalGlitch(el, el);
   });
-  document.querySelectorAll('.insert-wrap img').forEach(img => {
-    const wrap = img.closest('.insert-wrap');
-    if (wrap && window.attachLocalGlitch) window.attachLocalGlitch(wrap, img);
-  });
+  if (window.ImageFx) ImageFx.mountAll(document.getElementById('scene-container'));
   if (window.initCensors) window.initCensors();
   if (window.startEffects) window.startEffects();
 }
@@ -384,18 +381,8 @@ function applyFormat(cmd) {
       range.insertNode(div);
     }
   } else if (cmd === 'footnote') {
-    if (footnote) {
-      unwrap(footnote);
-      toolbar.style.display = 'none';
-      saveState();
-      return;
-    }
-    // open editor
-    pendingFootnoteRange = range.cloneRange();
-    document.getElementById('fn-editor').innerHTML = '';
-    document.getElementById('footnote-editor').style.display = 'block'; setTopButtonsVisible(false);
-    document.getElementById('fn-editor').focus();
     toolbar.style.display = 'none';
+    if (window.Notes) Notes.openCreate(range);
     return;
   }
 
@@ -415,6 +402,8 @@ function updateUndoUI() {
 }
 
 function exitEditor() {
+  if (window.Notes && !Notes.closeEditor(false)) return;
+  if (window.Notes) Notes.closeSceneImageFx();
   editorMode = false;
   editorToggle.classList.remove('active');
   document.body.classList.remove('editor-mode');
@@ -662,6 +651,11 @@ document.addEventListener('mouseup', () => {
     if (!sel.rangeCount) { toolbar.style.display = 'none'; if (insertMenu) insertMenu.style.display = 'none'; return; }
     const range = sel.getRangeAt(0);
     const rect = range.getBoundingClientRect();
+    const where = range.commonAncestorContainer;
+    const host = (where.nodeType === 3 ? where.parentElement : where);
+    if (!host || !host.closest('#scene-container, #title-screen')) {
+      toolbar.style.display = 'none'; if (insertMenu) insertMenu.style.display = 'none'; return;
+    }
     if (sel.isCollapsed) {
       toolbar.style.display = 'none';
       if (insertMenu) {
@@ -747,7 +741,6 @@ document.getElementById('insert-menu')?.addEventListener('click', e => {
 });
 
 document.getElementById('url-ok')?.addEventListener('click', async () => {
-  if (fnInsertType) return;
   if (!pendingInsert) return;
   let url = document.getElementById('url-input').value.trim();
   if (fileMode && selectedFile) {
@@ -1077,18 +1070,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-// Footnotes
-document.addEventListener('click', e => {
-  const fn = e.target.closest('.footnote, .technique');
-  if (fn) {
-    e.stopPropagation();
-    const title = fn.classList.contains('technique') ? 'Приём' : 'Сноска';
-    openNote(fn.dataset.note || '', title, fn);
-  } else if (noteOpen && !fxImage && !e.target.closest('#note-panel') && !e.target.closest('#note-content') && !e.target.closest('#toolbar') && !e.target.closest('#note-fx') && !e.target.closest('#fx-panel')) {
-    closeNote();
-  }
-});
-
+// Сноски: js/notes.js
 let pendingFootnoteRange = null;
 
 function resizeImage(file, maxW = 280, maxH = 220) {
@@ -1131,292 +1113,8 @@ function openUrlPlaque() {
 }
 document.getElementById('url-plaque')?.addEventListener('mousedown', e => e.stopPropagation());
 document.getElementById('url-plaque')?.addEventListener('click', e => e.stopPropagation());
-let fnInsertType = null;
-function showFnUrl(type) {
-  fnInsertType = type;
-  const row = document.getElementById('fn-url-row');
-  if (row) row.style.display = 'flex';
-  const input = document.getElementById('fn-url-input');
-  if (input) { input.value = ''; input.focus(); }
-  document.getElementById('footnote-editor').style.display = 'block';
-}
-
-document.getElementById('url-plaque')?.addEventListener('click', e => e.stopPropagation());
-const urlPlaqueEl = document.getElementById('url-plaque');
-if (urlPlaqueEl) {
-  new MutationObserver(() => {
-    const fn = document.getElementById('footnote-editor');
-    if (urlPlaqueEl.style.display === 'block' && fn && fn.style.display === 'block') {
-      urlPlaqueEl.style.display = 'none';
-      showFnUrl(fnInsertType || 'img');
-      const v = document.getElementById('url-input')?.value || '';
-      const fi = document.getElementById('fn-url-input');
-      if (fi && v) fi.value = v;
-    }
-  }).observe(urlPlaqueEl, { attributes: true, attributeFilter: ['style'] });
-}
-document.getElementById('footnote-editor')?.addEventListener('click', (e) => {
-  const b = e.target.closest('#fn-insert-img, #fn-insert-song, #fn-insert-yt, #fn-insert-link');
-  if (!b) return;
-  e.preventDefault(); e.stopPropagation();
-  showFnUrl(b.id.replace('fn-insert-', '') === 'img' ? 'img' : b.id.replace('fn-insert-', ''));
-});
-document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('img'); });
-document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('song'); });
-document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('yt'); });
-document.getElementById('fn-insert-link')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('link'); });
-document.getElementById('fn-url-ok')?.addEventListener('click', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  const url = document.getElementById('fn-url-input').value.trim();
-  const editor = document.getElementById('fn-editor');
-  if (!url || !editor) return;
-  if (fnInsertType === 'img') {
-    const img = document.createElement('img');
-    img.src = url; img.style.maxWidth = '100%'; img.style.borderRadius = '3px'; img.style.margin = '0.4rem 0'; img.style.display = 'block';
-    editor.appendChild(img);
-  } else if (fnInsertType === 'song') {
-    const audio = document.createElement('audio');
-    audio.src = url; audio.controls = true; audio.style.width = '100%'; audio.style.margin = '0.4rem 0';
-    editor.appendChild(audio);
-  } else if (fnInsertType === 'yt') {
-    const id = (url.match(/(?:v=|youtu\.be\/)([^&]+)/) || [])[1];
-    if (id) {
-      const iframe = document.createElement('iframe');
-      iframe.src = 'https://www.youtube.com/embed/' + id;
-      iframe.style.cssText = 'width:100%;height:180px;border:none;border-radius:3px;margin:0.4rem 0;';
-      editor.appendChild(iframe);
-    }
-  } else {
-    const a = document.createElement('a');
-    a.href = url; a.textContent = url; a.target = '_blank'; a.style.color = '#d4af37';
-    editor.appendChild(a);
-  }
-  document.getElementById('fn-url-row').style.display = 'none';
-  document.getElementById('footnote-editor').style.display = 'block';
-});
-
-const origUrlOk = document.getElementById('url-ok');
-if (origUrlOk) origUrlOk.addEventListener('click', () => {
-  if (!fnInsertType) return;
-  const url = document.getElementById('url-input').value.trim();
-  if (!url) { document.getElementById('url-plaque').style.display = 'none'; fnInsertType = null; return; }
-  const editor = document.getElementById('fn-editor');
-  if (fnInsertType === 'img') {
-    const img = document.createElement('img');
-    img.src = url;
-    img.style.maxWidth = '100%';
-    img.style.borderRadius = '3px';
-    img.style.margin = '0.4rem 0';
-    insertAtCursor(editor, img);
-  } else if (fnInsertType === 'song') {
-    const audio = document.createElement('audio');
-    audio.src = url;
-    audio.controls = true;
-    audio.style.width = '100%';
-    audio.style.margin = '0.4rem 0';
-    insertAtCursor(editor, audio);
-  } else if (fnInsertType === 'yt') {
-    const id = url.match(/(?:v=|youtu\.be\/)([^&]+)/)?.[1];
-    if (id) {
-      const iframe = document.createElement('iframe');
-      iframe.src = 'https://www.youtube.com/embed/' + id;
-      iframe.style.width = '100%';
-      iframe.style.height = '180px';
-      iframe.style.border = 'none';
-      iframe.style.borderRadius = '3px';
-      iframe.style.margin = '0.4rem 0';
-      insertAtCursor(editor, iframe);
-    }
-  } else if (fnInsertType === 'link') {
-    const a = document.createElement('a');
-    a.href = url;
-    a.textContent = url;
-    a.target = '_blank';
-    a.style.color = '#d4af37';
-    insertAtCursor(editor, a);
-  }
-  document.getElementById('url-plaque').style.display = 'none';
-  document.getElementById('footnote-editor').style.display = 'block';
-  fnInsertType = null;
-  fileMode = false;
-  selectedFile = null;
-});
-const fnEditor = document.getElementById('fn-editor');
-if (fnEditor) fnEditor.addEventListener('paste', async e => {
-  const items = e.clipboardData?.items;
-  if (!items) return;
-  for (const item of items) {
-    if (item.type.startsWith('image/')) {
-      e.preventDefault();
-      const file = item.getAsFile();
-      if (!file) continue;
-      const dataUrl = await resizeImage(file);
-      const img = document.createElement('img');
-      img.src = dataUrl;
-      img.style.maxWidth = '100%';
-      img.style.height = 'auto';
-      img.style.display = 'block';
-      img.style.margin = '0.6rem 0';
-      img.style.borderRadius = '3px';
-      document.getElementById('fn-editor').appendChild(img);
-      return;
-    }
-  }
-});
-
-let currentFnType = 'footnote';
-const fnTypeBtns = document.querySelectorAll('.fn-type');
-if (fnTypeBtns.length) {
-  fnTypeBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.fn-type').forEach(b => {
-        b.classList.remove('active');
-        b.style.background = b.dataset.type === 'technique' ? '#1a1e2a' : '#1a1a1e';
-        b.style.borderColor = b.dataset.type === 'technique' ? '#3a4a5a' : '#333';
-        b.style.color = b.dataset.type === 'technique' ? '#a0b8c8' : '#888';
-      });
-      btn.classList.add('active');
-      btn.style.background = btn.dataset.type === 'technique' ? '#2a3a4a' : '#2a2a1e';
-      btn.style.borderColor = btn.dataset.type === 'technique' ? '#5a7a8a' : '#5a5420';
-      btn.style.color = '#ddd';
-      currentFnType = btn.dataset.type;
-    });
-  });
-}
-
-const fnSaveBtn = document.getElementById('fn-save');
-if (fnSaveBtn) fnSaveBtn.addEventListener('click', () => {
-  if (!pendingFootnoteRange) return;
-  const html = document.getElementById('fn-editor').innerHTML.trim();
-  if (!html) { closeFootnoteEditor(); return; }
-  const span = document.createElement('span');
-  span.className = currentFnType === 'technique' ? 'technique' : 'footnote';
-  span.dataset.type = currentFnType;
-  span.dataset.note = html;
-  try {
-    span.appendChild(pendingFootnoteRange.extractContents());
-    pendingFootnoteRange.insertNode(span);
-  } catch (e) {
-    const frag = pendingFootnoteRange.extractContents();
-    span.appendChild(frag);
-    pendingFootnoteRange.insertNode(span);
-  }
-  closeFootnoteEditor();
-  saveState();
-});
-
-function closeFootnoteEditor() {
-  if (document.getElementById('url-plaque')?.style.display === 'block') return;
-  document.getElementById('footnote-editor').style.display = 'none'; setTopButtonsVisible(true);
-  document.getElementById('fn-editor').innerHTML = '';
-  pendingFootnoteRange = null;
-}
-
-const fnCancel = document.getElementById('fn-cancel');
-const fnCancel2 = document.getElementById('fn-cancel2');
-if (fnCancel) fnCancel.addEventListener('click', closeFootnoteEditor);
-if (fnCancel2) fnCancel2.addEventListener('click', closeFootnoteEditor);
-
-// Also update openNote to render HTML (including images)
-let currentNoteSpan = null;
-
-function openNote(html, title, sourceSpan) {
-  const content = document.getElementById('note-content');
-  content.innerHTML = html || '';
-  content.querySelectorAll('img').forEach(img => {
-    img.style.maxWidth = '100%';
-    img.style.height = 'auto';
-    img.style.display = 'block';
-    img.style.margin = '0.6rem 0';
-    img.style.borderRadius = '3px';
-  });
-  document.getElementById('note-title').textContent = title || 'Сноска';
-  document.getElementById('note-panel').classList.add('open'); setTopButtonsVisible(false);
-  document.getElementById('main').classList.add('note-open');
-  noteOpen = true;
-  currentNoteSpan = sourceSpan || null;
-
-  content.style.outline = 'none';
-  content.querySelectorAll('img').forEach(img => { img.style.marginLeft = '0'; img.style.marginRight = 'auto'; });
-  if (editorMode) {
-    content.contentEditable = 'true';
-    content.style.padding = '0.2rem 0';
-    content.style.minHeight = '120px';
-    document.getElementById('note-actions').style.display = 'flex';
-    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'block';
-    document.getElementById('note-url-row')?.remove();
-    content.querySelectorAll('img').forEach(img => { img.contentEditable = 'false'; img.style.pointerEvents = 'auto'; img.style.cursor = 'pointer'; });
-  } else {
-    content.contentEditable = 'false';
-    document.getElementById('note-actions').style.display = 'none';
-    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'none';
-    const row = document.getElementById('note-url-row');
-    if (row) row.style.display = 'none';
-  }
-}
-document.getElementById('note-url-ok')?.addEventListener('click', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  const url = document.getElementById('note-url-input').value.trim();
-  const box = document.getElementById('note-content');
-  if (!url || !box) return;
-  const img = document.createElement('img');
-  img.src = url;
-  img.style.cssText = 'max-width:100%; height:auto; display:block; margin:0.6rem 0 0.6rem 0; border-radius:3px;';
-  box.appendChild(img);
-  document.getElementById('note-url-input').value = '';
-});
-document.getElementById('note-save')?.addEventListener('click', () => {
-  if (!currentNoteSpan) return;
-  const html = document.getElementById('note-content').innerHTML.trim();
-  currentNoteSpan.dataset.note = html;
-  saveState();
-  document.getElementById('note-actions').style.display = 'none';
-    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'none';
-  document.getElementById('note-content').contentEditable = 'false';
-  document.getElementById('note-content').style.outline = 'none';
-  document.getElementById('note-url-row')?.remove();
-});
-
-document.getElementById('note-add-img')?.addEventListener('click', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  let row = document.getElementById('note-url-row');
-  if (row) { row.remove(); return; }
-  row = document.createElement('div');
-  row.id = 'note-url-row';
-  row.style.cssText = 'display:flex; gap:0.4rem; margin:0.6rem 0;';
-  row.innerHTML = '<input id="note-url-input" type="text" placeholder="url картинки" style="flex:1; background:#111; border:1px solid #333; color:#ddd; padding:0.35rem 0.5rem; font-family:inherit; border-radius:3px;"><button id="note-url-ok" type="button" style="background:var(--accent); color:#000; border:none; padding:0.35rem 0.6rem; cursor:pointer; border-radius:3px;">вставить</button>';
-  document.getElementById('note-content').before(row);
-  row.querySelector('#note-url-ok').addEventListener('click', ev => {
-    ev.preventDefault(); ev.stopPropagation();
-    const url = row.querySelector('#note-url-input').value.trim();
-    const box = document.getElementById('note-content');
-    if (!url || !box) return;
-    const img = document.createElement('img');
-    img.src = url;
-    img.contentEditable = 'false';
-    img.style.cssText = 'max-width:100%; height:auto; display:block; margin:0.6rem 0; border-radius:3px; cursor:pointer;';
-    box.appendChild(img);
-    row.remove();
-  });
-  row.querySelector('#note-url-input').focus();
-});
-
-document.getElementById('note-cancel')?.addEventListener('click', () => {
-  if (currentNoteSpan) {
-    document.getElementById('note-content').innerHTML = currentNoteSpan.dataset.note || '';
-  }
-  document.getElementById('note-actions').style.display = 'none';
-    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'none';
-  document.getElementById('note-content').contentEditable = 'false';
-  document.getElementById('note-content').style.outline = 'none';
-  document.getElementById('note-url-row')?.remove();
-  closeNote();
-});
-
 function closeNote() {
-  notePanel.classList.remove('open');
-  main.classList.remove('note-open');
-  noteOpen = false;
+  if (window.Notes) Notes.closeReader();
 }
 
 let currentRating = 0;
@@ -1647,15 +1345,9 @@ function makeMediaInsert(type, url) {
     media.style.cssText = 'max-width:100%; height:auto; display:block; border-radius:3px;';
     media.draggable = false;
     media.onload = () => {
-      wrap.dataset.glitch = '1';
-      wrap.dataset.gAmt = wrap.dataset.gAmt || '20';
-      wrap.dataset.gShift = wrap.dataset.gShift || '70';
-      wrap.dataset.gWave = wrap.dataset.gWave || '30';
-      wrap.dataset.gSlice = wrap.dataset.gSlice || '15';
-      wrap.dataset.gSort = wrap.dataset.gSort || '10';
-      wrap.dataset.gRot = wrap.dataset.gRot || '5';
-      wrap.dataset.gRamp = wrap.dataset.gRamp || '500';
-      if (window.attachLocalGlitch) window.attachLocalGlitch(wrap, media);
+      const d = media.dataset;
+      if (!d.glitch) Object.assign(d, { glitch: '1', gAmt: '20', gShift: '70', gWave: '30', gSlice: '15', gSort: '10', gRot: '5' });
+      if (window.ImageFx) ImageFx.sync(media);
     };
   } else if (type === 'yt' || type === 'video' || (url && (url.includes('youtu') || url.includes('vimeo')))) {
     const id = (url.match(/(?:v=|youtu\.be\/)([^&]+)/) || [])[1];
@@ -2309,43 +2001,7 @@ function closeFxPanel() {
 }
 
 
-const notePanelEl = document.getElementById('note-panel');
-if (notePanelEl) {
-  notePanelEl.addEventListener('click', e => {
-    if (e.target.closest('#note-fx')) return;
-    const img = e.target.closest('img');
-    if (!img || !editorMode) return;
-    e.preventDefault();
-    document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
-    fxImage = img;
-    img.classList.add('fx-selected');
-    img.setAttribute('contenteditable', 'false');
-    notePanelEl.classList.add('open');
-    placeToolbar(img.getBoundingClientRect());
-  }, true);
-}
-
-let fxImage = null;
-document.addEventListener('click', e => {
-  if (!editorMode) return;
-  const img = e.target.closest('img');
-  if (img && img.closest('#main, #title-screen, #note-content, #fn-editor, #note-panel')) {
-    e.preventDefault();
-    e.stopPropagation();
-    document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
-    fxImage = img;
-    img.classList.add('fx-selected');
-    img.contentEditable = 'false';
-    if (img.closest('#note-panel')) document.getElementById('note-panel').classList.add('open');
-    if (img.closest('#footnote-editor')) document.getElementById('footnote-editor').style.display = 'block';
-    placeToolbar(img.getBoundingClientRect());
-    return;
-  }
-  if (!e.target.closest('#toolbar') && !e.target.closest('#fx-panel') && !e.target.closest('#note-fx') && !e.target.closest('#fn-fx')) {
-    fxImage = null;
-    document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
-  }
-});
+let fxImage = null; // картинки теперь правятся через карточку эффектов (js/notes.js)
 
 function openImageFxPlaque(type) {
   currentFx = type;
@@ -2391,304 +2047,6 @@ function closeImageFxPlaque() {
   if (stack) stack.style.display = '';
 }
 
-function openImageFxCard(type) {
-  currentFx = type;
-  if (!fxImage) return;
-  document.getElementById('fx-panel').style.display = 'none';
-  const host = fxImage.closest('#note-panel') ? document.getElementById('note-fx')
-             : fxImage.closest('#footnote-editor') ? document.getElementById('fn-fx')
-             : null;
-  if (!host) return;
-  const note = document.getElementById('note-panel');
-  if (note && fxImage.closest('#note-panel')) note.classList.add('open');
-  const fn = document.getElementById('footnote-editor');
-  if (fn && fxImage.closest('#footnote-editor')) fn.style.display = 'block';
-  const fields = {
-    glitch: [['gAmt','Сила',0,100,40],['gShift','Сдвиг каналов',0,100,83],['gWave','Волна',0,100,32],['gSlice','Нарезка',0,100,20],['gSort','Сортировка',0,100,11],['gRot','Коррапт',0,100,0]],
-    bloom: [['bloomRadius','Радиус',1,30,8],['bloomInt','Интенсивность',0,100,60],['bloomBright','Яркость',0,100,70]],
-    shake: [['shakeAmp','Амплитуда',0,20,2],['shakeSpeed','Скорость',1,30,8]],
-    censor: [['censor','Размер',2,24,8]]
-  }[type] || [];
-  const names = {glitch:'Глитч',bloom:'Бирюза',shake:'Дрожание',censor:'Цензура'};
-  host.style.display = 'block';
-  host.innerHTML = '<div style="color:#d4af37; font-size:13px; margin-bottom:8px;">' + (names[type] || 'Эффект') + '</div>' +
-    fields.map(f => '<label style="display:block; color:#aaa; font-size:12px; margin:6px 0 2px;">' + f[1] + '</label><input data-k="' + f[0] + '" type="range" min="' + f[2] + '" max="' + f[3] + '" value="' + (fxImage.dataset[f[0]] || f[4]) + '" style="width:100%;">').join('') +
-    '<div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">' +
-      '<button type="button" data-act="apply" style="background:#d4af37; color:#000; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">применить</button>' +
-      '<button type="button" data-act="remove" style="background:transparent; border:1px solid #633; color:#e88; padding:6px 12px; border-radius:4px; cursor:pointer;">убрать эффект</button>' +
-      '<button type="button" data-act="delimg" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">удалить картинку</button>' +
-      '<button type="button" data-act="close" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">закрыть</button>' +
-    '</div>';
-  const push = () => {
-    if (!fxImage) return;
-    host.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
-    applyImageFx(fxImage, type);
-  };
-  host.querySelectorAll('input[data-k]').forEach(inp => inp.addEventListener('input', push));
-  push();
-  host.querySelectorAll('button[data-act]').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const act = btn.dataset.act;
-      if (!fxImage && act !== 'close') return;
-      if (act === 'apply') {
-        push();
-        btn.textContent = 'применено';
-        btn.style.background = '#8d8';
-        setTimeout(() => { btn.textContent = 'применить'; btn.style.background = '#d4af37'; }, 900);
-      } else if (act === 'remove') {
-        window.clearImageFx(fxImage);
-        host.style.display = 'none';
-        host.innerHTML = '';
-      } else if (act === 'delimg') {
-        fxImage.remove();
-        fxImage = null;
-        host.style.display = 'none';
-        host.innerHTML = '';
-      } else if (act === 'close') {
-        host.style.display = 'none';
-        host.innerHTML = '';
-      }
-    });
-  });
-}
-
-
-
-function idx4(x, y, w) { return (y * w + x) << 2; }
-function shiftChannels(src, dst, w, h, px, blend) {
-  const dx = Math.max(1, Math.round(px));
-  const keep = 1 - blend;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = idx4(x, y, w);
-      const ir = idx4(Math.min(w - 1, x + dx), y, w);
-      const ib = idx4(Math.max(0, x - dx), y, w);
-      dst[i] = (blend * src[ir] + keep * src[i] + 0.5) | 0;
-      dst[i + 1] = src[i + 1];
-      dst[i + 2] = (blend * src[ib + 2] + keep * src[i + 2] + 0.5) | 0;
-      dst[i + 3] = src[i + 3];
-    }
-  }
-}
-function waveRows(src, dst, w, h, amp, phase) {
-  const a = Math.round(amp);
-  for (let y = 0; y < h; y++) {
-    const off = Math.round(Math.sin(y * 0.11 + phase) * a);
-    for (let x = 0; x < w; x++) {
-      const s = idx4(Math.max(0, Math.min(w - 1, x + off)), y, w);
-      const d = idx4(x, y, w);
-      dst[d] = src[s]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s + 2]; dst[d + 3] = src[s + 3];
-    }
-  }
-}
-function sliceBands(src, dst, w, h, amount, rand) {
-  const band = 4 + ((rand() * 10) | 0);
-  const max = Math.max(2, Math.round(w * 0.12 * amount));
-  dst.set(src);
-  for (let y = 0; y < h; y += band) {
-    if (rand() > 0.25 + amount * 0.55) continue;
-    const shift = ((rand() * max) | 0) * (rand() > 0.5 ? 1 : -1);
-    const end = Math.min(h, y + band);
-    for (let yy = y; yy < end; yy++) {
-      for (let x = 0; x < w; x++) {
-        const s = idx4((x + shift + w) % w, yy, w);
-        const d = idx4(x, yy, w);
-        dst[d] = src[s]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s + 2]; dst[d + 3] = src[s + 3];
-      }
-    }
-  }
-}
-function sortRows(src, dst, w, h, amount, rand) {
-  const block = 12;
-  dst.set(src);
-  const bag = new Uint32Array(block);
-  for (let y = 0; y < h; y++) {
-    if (rand() > amount * 0.45) continue;
-    for (let x = 0; x < w; x += block) {
-      const n = Math.min(block, w - x);
-      for (let j = 0; j < n; j++) {
-        const i = idx4(x + j, y, w);
-        bag[j] = (((src[i] * 3 + src[i + 1] * 6 + src[i + 2]) | 0) << 24) | (src[i] << 16) | (src[i + 1] << 8) | src[i + 2];
-      }
-      for (let a = 1; a < n; a++) {
-        const v = bag[a]; let b = a;
-        while (b > 0 && bag[b - 1] > v) { bag[b] = bag[b - 1]; b--; }
-        bag[b] = v;
-      }
-      for (let j = 0; j < n; j++) {
-        const i = idx4(x + j, y, w);
-        const px = bag[j];
-        dst[i] = (px >> 16) & 255; dst[i + 1] = (px >> 8) & 255; dst[i + 2] = px & 255; dst[i + 3] = 255;
-      }
-    }
-  }
-}
-function corruptPx(src, dst, w, h, amount, rand) {
-  const block = 8;
-  dst.set(src);
-  for (let y = 0; y < h; y += block) {
-    for (let x = 0; x < w; x += block) {
-      if (rand() > amount * 0.12) continue;
-      const mode = (rand() * 3) | 0;
-      const x1 = Math.min(w, x + block), y1 = Math.min(h, y + block);
-      for (let yy = y; yy < y1; yy++) {
-        for (let xx = x; xx < x1; xx++) {
-          const i = idx4(xx, yy, w);
-          if (mode === 0) dst[i] = dst[i + 1] = dst[i + 2] = 0;
-          else if (mode === 1) { dst[i] = 255 - dst[i]; dst[i + 1] = 255 - dst[i + 1]; dst[i + 2] = 255 - dst[i + 2]; }
-          else {
-            const j = idx4(Math.min(w - 1, xx + 6), yy, w);
-            dst[i] = src[j]; dst[i + 1] = src[j + 1]; dst[i + 2] = src[j + 2];
-          }
-        }
-      }
-    }
-  }
-}
-function glitchRand(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-function applyGlitchChain(src, a, b, w, h, g, seed) {
-  const rand = glitchRand(seed);
-  let from = src, to = a;
-  const pass = (fn) => { fn(from, to); const n = to; to = from === src ? b : from; from = n; };
-  const amt = g.amt;
-  if (g.shift * amt > 0.02) pass((s, d) => shiftChannels(s, d, w, h, g.shift * amt * 16, 0.35 + g.shift * 0.55));
-  if (g.wave * amt > 0.02) pass((s, d) => waveRows(s, d, w, h, g.wave * amt * 26, seed * 0.17));
-  if (g.slice * amt > 0.02) pass((s, d) => sliceBands(s, d, w, h, g.slice * amt, rand));
-  if (g.sort * amt > 0.02) pass((s, d) => sortRows(s, d, w, h, g.sort * amt, rand));
-  if (g.rot * amt > 0.02) pass((s, d) => corruptPx(s, d, w, h, g.rot * amt, rand));
-  return from;
-}
-const imageGlitchLoops = new WeakMap();
-
-function showCssGlitch(img, wrap) {
-  wrap.querySelectorAll('.img-fx-copy').forEach(n => n.remove());
-  const amt = (parseInt(img.dataset.gAmt) || 40) / 100;
-  const shift = (parseInt(img.dataset.gShift) || 83) / 100;
-  const wave = (parseInt(img.dataset.gWave) || 32) / 100;
-  const px = Math.round(shift * amt * 14);
-  const make = (filter, dx) => {
-    const c = document.createElement('img');
-    c.className = 'img-fx-copy';
-    c.src = img.src;
-    c.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; mix-blend-mode:screen; filter:' + filter + '; transform:translateX(' + dx + 'px);';
-    wrap.appendChild(c);
-    return c;
-  };
-  make('url(#) sepia(1) saturate(8) hue-rotate(-30deg)', px);
-  make('sepia(1) saturate(8) hue-rotate(160deg)', -px);
-  const strips = 8;
-  for (let i = 0; i < strips; i++) {
-    const s = document.createElement('img');
-    s.className = 'img-fx-copy';
-    s.src = img.src;
-    const top = (i / strips) * 100;
-    const off = Math.round(Math.sin(i * 0.9) * wave * amt * 18);
-    s.style.cssText = 'position:absolute; left:0; width:100%; height:' + (100 / strips) + '%; top:' + top + '%; object-fit:cover; object-position:center ' + top + '%; pointer-events:none; transform:translateX(' + off + 'px);';
-    wrap.appendChild(s);
-  }
-}
-function startImageGlitch(img) {
-  let wrap = img.parentElement;
-  if (!wrap || !wrap.classList.contains('img-fx-wrap')) {
-    wrap = document.createElement('span');
-    wrap.className = 'img-fx-wrap';
-    wrap.style.cssText = 'position:relative; display:block;';
-    img.parentNode.insertBefore(wrap, img);
-    wrap.appendChild(img);
-  }
-  let canvas = wrap.querySelector('canvas.img-glitch');
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.className = 'img-glitch';
-    canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2;';
-    wrap.appendChild(canvas);
-  }
-  img.style.opacity = '0';
-  if (imageGlitchLoops.has(img)) return;
-  let seed = 1, alive = true, bufA = null, bufB = null;
-  const tick = () => {
-    if (!alive || !img.isConnected) { alive = false; return; }
-    const w = Math.max(2, wrap.clientWidth);
-    const h = Math.max(2, wrap.clientHeight);
-    if (canvas.width !== w || canvas.height !== h) {
-      canvas.width = w; canvas.height = h;
-      bufA = new Uint8ClampedArray(w * h * 4);
-      bufB = new Uint8ClampedArray(w * h * 4);
-    }
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const g = {
-      amt: (parseInt(img.dataset.gAmt) || 40) / 100,
-      shift: (parseInt(img.dataset.gShift) || 83) / 100,
-      wave: (parseInt(img.dataset.gWave) || 32) / 100,
-      slice: (parseInt(img.dataset.gSlice) || 20) / 100,
-      sort: (parseInt(img.dataset.gSort) || 11) / 100,
-      rot: (parseInt(img.dataset.gRot) || 0) / 100
-    };
-    try {
-      ctx.clearRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-      const shot = ctx.getImageData(0, 0, w, h);
-      seed = (seed + 1) >>> 0;
-      shot.data.set(applyGlitchChain(shot.data, bufA, bufB, w, h, g, seed));
-      ctx.putImageData(shot, 0, 0);
-    } catch (err) {
-      canvas.style.display = 'none';
-      img.style.opacity = '1';
-      showCssGlitch(img, wrap);
-    }
-    setTimeout(tick, 140);
-  };
-  imageGlitchLoops.set(img, true);
-  tick();
-}
-
-window.clearImageFx = function(img) {
-  if (!img) return;
-  img.style.opacity = '';
-  img.style.filter = '';
-  img.style.animation = '';
-  img.style.boxShadow = '';
-  img.style.imageRendering = '';
-  ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete img.dataset[k]);
-  img.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
-  const wrap = img.closest('.img-fx-wrap');
-  if (wrap) {
-    wrap.querySelectorAll('canvas, .img-fx-copy').forEach(n => n.remove());
-    if (wrap.parentNode) wrap.parentNode.insertBefore(img, wrap);
-    wrap.remove();
-  }
-};
-function applyImageFx(img, type) {
-  if (!img) return;
-  if (type === 'glitch') {
-    img.dataset.glitch = '1';
-    startImageGlitch(img);
-  } else if (type === 'bloom') {
-    const r = parseInt(img.dataset.bloomRadius) || 8;
-    const glow = (parseInt(img.dataset.bloomInt) || 60) / 100;
-    const bright = parseInt(img.dataset.bloomBright) || 70;
-    img.dataset.bloom = '1';
-    img.style.filter = 'drop-shadow(0 0 ' + r + 'px rgba(60,220,210,' + glow + ')) brightness(' + (1 + bright / 180) + ') saturate(1.4)';
-  } else if (type === 'shake') {
-    img.dataset.shake = '1';
-    img.style.display = 'block';
-    const amp = parseInt(img.dataset.shakeAmp) || 3;
-    const speed = parseInt(img.dataset.shakeSpeed) || 8;
-    img.style.animation = 'imgShake ' + (1.2 / Math.max(1, speed / 4)) + 's linear infinite';
-    img.style.setProperty('--shake', amp + 'px');
-  } else if (type === 'censor') {
-    img.dataset.censor = img.dataset.censor || '8';
-    const px = Math.max(4, parseInt(img.dataset.censor) || 8);
-    img.style.filter = 'blur(' + (px / 3) + 'px) contrast(1.6)';
-    img.style.imageRendering = 'pixelated';
-  }
-  if (window.startEffects) window.startEffects();
-}
 document.querySelectorAll('[data-fx]').forEach(btn => {
   btn.addEventListener('mousedown', e => {
     e.preventDefault();
@@ -2697,12 +2055,6 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
   });
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
-    if (fxImage && editorMode) {
-      currentFx = btn.dataset.fx;
-      openImageFxCard(currentFx);
-      document.getElementById('note-panel')?.classList.add('open');
-      return;
-    }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
     if (sel.rangeCount && !sel.isCollapsed) fxRange = sel.getRangeAt(0).cloneRange();
     if (!fxRange) return;
@@ -2857,10 +2209,7 @@ function openFxEditor(id) {
 }
 document.getElementById('img-fx-apply')?.addEventListener('click', (e) => {
   e.preventDefault(); e.stopPropagation();
-  if (!fxImage || !currentFx) return;
-  const amt = document.getElementById('img-fx-amt')?.value || 40;
-  if (currentFx === 'glitch') { imgSet(fxImage, 'gAmt', amt); }
-  applyImageFx(fxImage, currentFx);
+  return;
   /* mini removed */
 });
 document.getElementById('img-fx-cancel')?.addEventListener('click', (e) => {
@@ -2869,7 +2218,6 @@ document.getElementById('img-fx-cancel')?.addEventListener('click', (e) => {
 });
 function imgSet(img, key, val) { if (img) img.dataset[key] = val; }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
-  if (fxImage && fxImage.tagName === 'IMG' && currentFx) { applyImageFx(fxImage, currentFx); saveState(); try { renderFxStack(fxImage); } catch (e) {} return; }
   if (!fxRange || !currentFx) return;
   const existing = fxHostFromRange(fxRange);
   if (existing) {

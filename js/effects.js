@@ -131,6 +131,7 @@ document.getElementById('fx-toggle')?.addEventListener('click', () => {
   btn.title = effectsEnabled ? 'эффекты включены' : 'эффекты выключены';
   btn.setAttribute('aria-label', btn.title);
   if (!effectsEnabled && glitchCanvas) glitchCanvas.style.opacity = '0';
+  if (window.ImageFx) ImageFx.refreshAll();
 });
 
 startEffects();
@@ -292,6 +293,10 @@ function lineBox(el) {
   return el.closest('.action-line, .dialogue-line, .name, .scene-title, .scene-inner, p') || el.parentElement || el;
 }
 function attachLocalGlitch(el, source) {
+  // картинки обслуживает js/imagefx.js (Glitchify)
+  const img = source instanceof HTMLImageElement ? source
+    : (el.tagName === 'IMG' ? el : (el.classList?.contains('insert-wrap') ? el.querySelector('img') : null));
+  if (img || el.classList?.contains('insert-wrap')) { if (img && window.ImageFx) ImageFx.sync(img); return; }
   if (localGlitches.has(el)) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'local-glitch';
@@ -387,52 +392,6 @@ function tickLocalGlitches() {
         st.canvas.style.opacity = String(Math.min(1, 0.3 + amt));
         return;
       }
-      if (st.source instanceof HTMLImageElement && st.source.complete && st.source.naturalWidth) {
-        ctx.drawImage(st.source, 0, 0, w, h);
-      } else if (false) {
-        ctx.clearRect(0, 0, w, h);
-        const cs = getComputedStyle(el);
-        ctx.fillStyle = cs.color || '#e8e4dc';
-        ctx.font = cs.font || '15px monospace';
-        const text = el.innerText || '';
-        const pad = 2;
-        const maxW = w - pad * 2;
-        const lineH = parseInt(cs.lineHeight) || 22;
-        const words = text.split(/(\s+)/);
-        let line = '', y = lineH;
-        for (const word of words) {
-          const test = line + word;
-          if (ctx.measureText(test).width > maxW && line) {
-            ctx.fillText(line, pad, y);
-            line = word.trimStart();
-            y += lineH;
-            if (y > h) break;
-          } else line = test;
-        }
-        if (line && y <= h) ctx.fillText(line, pad, y);
-      }
-      const shot = ctx.getImageData(0, 0, w, h);
-      const f = st.f;
-      const g = {
-        shift: (parseInt(el.dataset.gShift) || 83) / 100 * f,
-        wave: (parseInt(el.dataset.gWave) || 32) / 100 * f,
-        slice: (parseInt(el.dataset.gSlice) || 4) / 100 * f,
-        sort: (parseInt(el.dataset.gSort) || 11) / 100 * f,
-        rot: (parseInt(el.dataset.gRot) || 0) / 100 * f,
-        amt: (parseInt(el.dataset.gAmt) || 14) / 100 * f
-      };
-      const a = new Uint8ClampedArray(shot.data);
-      const b = new Uint8ClampedArray(shot.data.length);
-      let from = shot.data, to = a, tmp = b;
-      const pass = (fn) => { fn(from, to); const n = to; to = from === shot.data ? tmp : from; from = n; };
-      if (g.shift > 0.01) pass((s, d) => fxShift(s, d, w, h, g.shift * 12, 0.4));
-      if (g.wave > 0.01) pass((s, d) => fxWave(s, d, w, h, g.wave * 16, now * 0.002));
-      if (g.slice > 0.01) pass((s, d) => fxSlice(s, d, w, h, g.slice));
-      if (g.sort > 0.02) pass((s, d) => fxSort(s, d, w, h, g.sort));
-      if (g.rot > 0.02) pass((s, d) => fxCorrupt(s, d, w, h, g.rot));
-      shot.data.set(from);
-      ctx.putImageData(shot, 0, 0);
-      st.canvas.style.opacity = String(Math.min(0.95, 0.4 + g.amt));
     } catch (e) {}
   });
 }
@@ -577,6 +536,7 @@ function startEffects() {
 // Editor-mode marking for effect spans
 window.markEffectSpans = function markEffectSpans() {
   document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]').forEach(el => {
+    if (el.tagName === 'IMG' || el.classList.contains('insert-wrap')) return; // у картинок своя карточка эффектов
     const parts = [];
     if (el.dataset.scramble) parts.push('рандомизация ' + el.dataset.scramble + '%');
     if (el.dataset.glitch) parts.push('глитч ' + (el.dataset.glitchInt || '') + '%');
@@ -589,9 +549,10 @@ window.markEffectSpans = function markEffectSpans() {
 }
 
 document.addEventListener('mouseover', e => {
-  if (!document.body.classList.contains('editor-mode')) return;
+  const tipNow = document.getElementById('fx-tip');
+  if (!document.body.classList.contains('editor-mode')) { if (tipNow) tipNow.style.display = 'none'; return; }
   const el = e.target.closest('.has-fx');
-  if (!el) return;
+  if (!el || el.tagName === 'IMG' || !el.closest('#scene-container, #title-screen')) return;
   let tip = document.getElementById('fx-tip');
   if (!tip) {
     tip = document.createElement('div');
@@ -599,7 +560,7 @@ document.addEventListener('mouseover', e => {
     tip.style.cssText = 'position:fixed; z-index:90; background:#1a1a1e; color:#d4af37; font-size:0.72rem; padding:0.25rem 0.45rem; border-radius:3px; border:1px solid #333; pointer-events:none; white-space:nowrap;';
     document.body.appendChild(tip);
   }
-  tip.textContent = (el.dataset.fxTip || 'эффект') + ' · Alt+клик — снять';
+  tip.textContent = el.dataset.fxTip || 'эффект';
   const r = el.getBoundingClientRect();
   tip.style.left = Math.max(8, r.left) + 'px';
   tip.style.top = (r.top - 22) + 'px';
@@ -618,15 +579,8 @@ markEffectSpans();
 document.addEventListener('mousedown', e => {
   if (!document.body.classList.contains('editor-mode')) return;
   if (!e.altKey) return;
-  const img = e.target.closest('img');
-  if (img) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (window.clearImageFx) window.clearImageFx(img);
-    return;
-  }
   const el = e.target.closest('.has-fx, .fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-glitch], [data-bloom], [data-shake], [data-scramble], [data-censor]');
-  if (!el) return;
+  if (!el || el.tagName === 'IMG' || el.classList.contains('insert-wrap') || !el.closest('#scene-container, #title-screen')) return;
   e.preventDefault();
   e.stopPropagation();
   const parent = el.parentNode;
