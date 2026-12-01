@@ -1323,7 +1323,8 @@ function openNote(html, title, sourceSpan) {
     content.style.minHeight = '120px';
     document.getElementById('note-actions').style.display = 'flex';
     const row = document.getElementById('note-url-row');
-    if (row) row.style.display = 'flex';
+    if (row) row.style.display = 'none';
+    content.querySelectorAll('img').forEach(img => { img.contentEditable = 'false'; img.style.pointerEvents = 'auto'; img.style.cursor = 'pointer'; });
   } else {
     content.contentEditable = 'false';
     document.getElementById('note-actions').style.display = 'none';
@@ -1350,6 +1351,16 @@ document.getElementById('note-save')?.addEventListener('click', () => {
   document.getElementById('note-actions').style.display = 'none';
   document.getElementById('note-content').contentEditable = 'false';
   document.getElementById('note-content').style.outline = 'none';
+  const row = document.getElementById('note-url-row');
+  if (row) row.style.display = 'none';
+});
+
+document.getElementById('note-add-img')?.addEventListener('click', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const row = document.getElementById('note-url-row');
+  if (!row) return;
+  row.style.display = row.style.display === 'flex' ? 'none' : 'flex';
+  if (row.style.display === 'flex') document.getElementById('note-url-input')?.focus();
 });
 
 document.getElementById('note-cancel')?.addEventListener('click', () => {
@@ -1359,6 +1370,8 @@ document.getElementById('note-cancel')?.addEventListener('click', () => {
   document.getElementById('note-actions').style.display = 'none';
   document.getElementById('note-content').contentEditable = 'false';
   document.getElementById('note-content').style.outline = 'none';
+  const row = document.getElementById('note-url-row');
+  if (row) row.style.display = 'none';
   closeNote();
 });
 
@@ -2261,10 +2274,14 @@ let fxImage = null;
 document.addEventListener('click', e => {
   if (!editorMode) return;
   const img = e.target.closest('img');
-  if (!img || !img.closest('#main, #title-screen, #note-content, #fn-editor')) return;
+  if (!img) return;
+  if (!img.closest('#main, #title-screen, #note-content, #fn-editor, #note-panel')) return;
+  e.preventDefault();
+  e.stopPropagation();
   document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
   fxImage = img;
   img.classList.add('fx-selected');
+  img.contentEditable = 'false';
 });
 function applyImageFx(img, type) {
   if (!img) return;
