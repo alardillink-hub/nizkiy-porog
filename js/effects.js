@@ -618,6 +618,13 @@ markEffectSpans();
 document.addEventListener('mousedown', e => {
   if (!document.body.classList.contains('editor-mode')) return;
   if (!e.altKey) return;
+  const img = e.target.closest('img');
+  if (img) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (window.clearImageFx) window.clearImageFx(img);
+    return;
+  }
   const el = e.target.closest('.has-fx, .fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-glitch], [data-bloom], [data-shake], [data-scramble], [data-censor]');
   if (!el) return;
   e.preventDefault();
