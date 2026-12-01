@@ -2307,7 +2307,6 @@ function closeFxPanel() {
 
 const notePanelEl = document.getElementById('note-panel');
 if (notePanelEl) {
-  notePanelEl.addEventListener('mousedown', e => { e.stopPropagation(); }, true);
   notePanelEl.addEventListener('click', e => {
     if (e.target.closest('#note-fx')) return;
     const img = e.target.closest('img');
@@ -2338,7 +2337,7 @@ document.addEventListener('click', e => {
     placeToolbar(img.getBoundingClientRect());
     return;
   }
-  if (!e.target.closest('#toolbar') && !e.target.closest('#fx-panel')) {
+  if (!e.target.closest('#toolbar') && !e.target.closest('#fx-panel') && !e.target.closest('#note-fx') && !e.target.closest('#fn-fx')) {
     fxImage = null;
     document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
   }
@@ -2416,27 +2415,31 @@ function openImageFxCard(type) {
       '<button type="button" data-act="delimg" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">удалить картинку</button>' +
       '<button type="button" data-act="close" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">закрыть</button>' +
     '</div>';
-  host.onclick = (e) => {
-    const act = e.target.closest('button')?.dataset.act;
-    if (!act) return;
-    e.preventDefault(); e.stopPropagation();
-    if (act === 'apply') {
-      host.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
-      applyImageFx(fxImage, type);
-    } else if (act === 'remove') {
-      ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete fxImage.dataset[k]);
-      fxImage.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
-      fxImage.style.filter = '';
-      fxImage.parentElement?.querySelector('.local-glitch')?.remove();
-    } else if (act === 'delimg') {
-      fxImage.remove();
-      fxImage = null;
-      host.style.display = 'none';
-      host.innerHTML = '';
-    } else if (act === 'close') {
-      host.style.display = 'none';
-    }
-  };
+  host.querySelectorAll('button[data-act]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const act = btn.dataset.act;
+      if (!fxImage && act !== 'close') return;
+      if (act === 'apply') {
+        host.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
+        applyImageFx(fxImage, type);
+      } else if (act === 'remove') {
+        ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete fxImage.dataset[k]);
+        fxImage.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
+        fxImage.style.filter = '';
+        fxImage.parentElement?.querySelector('.local-glitch')?.remove();
+      } else if (act === 'delimg') {
+        fxImage.remove();
+        fxImage = null;
+        host.style.display = 'none';
+        host.innerHTML = '';
+      } else if (act === 'close') {
+        host.style.display = 'none';
+        host.innerHTML = '';
+      }
+    });
+  });
 }
 
 function applyImageFx(img, type) {
