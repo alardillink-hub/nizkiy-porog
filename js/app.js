@@ -1084,7 +1084,7 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     const title = fn.classList.contains('technique') ? 'Приём' : 'Сноска';
     openNote(fn.dataset.note || '', title, fn);
-  } else if (noteOpen && !e.target.closest('#note-panel') && !e.target.closest('#toolbar') && !e.target.closest('#img-fx-card') && !e.target.closest('#fx-panel')) {
+  } else if (noteOpen && !fxImage && !e.target.closest('#note-panel') && !e.target.closest('#toolbar') && !e.target.closest('#note-fx') && !e.target.closest('#fx-panel')) {
     closeNote();
   }
 });
@@ -2315,6 +2315,8 @@ document.addEventListener('click', e => {
     fxImage = img;
     img.classList.add('fx-selected');
     img.contentEditable = 'false';
+    if (img.closest('#note-panel')) document.getElementById('note-panel').classList.add('open');
+    if (img.closest('#footnote-editor')) document.getElementById('footnote-editor').style.display = 'block';
     placeToolbar(img.getBoundingClientRect());
     return;
   }
@@ -2370,17 +2372,16 @@ function closeImageFxPlaque() {
 
 function openImageFxCard(type) {
   currentFx = type;
+  if (!fxImage) return;
   document.getElementById('fx-panel').style.display = 'none';
-  const fn = document.getElementById('footnote-editor');
-  if (fn && fn.style.display === 'block') fn.style.display = 'block';
+  const host = fxImage.closest('#note-panel') ? document.getElementById('note-fx')
+             : fxImage.closest('#footnote-editor') ? document.getElementById('fn-fx')
+             : null;
+  if (!host) return;
   const note = document.getElementById('note-panel');
-  if (note) note.classList.add('open');
-  let card = document.getElementById('img-fx-card');
-  if (!card) {
-    card = document.createElement('div');
-    card.id = 'img-fx-card';
-    document.body.appendChild(card);
-  }
+  if (note && fxImage.closest('#note-panel')) note.classList.add('open');
+  const fn = document.getElementById('footnote-editor');
+  if (fn && fxImage.closest('#footnote-editor')) fn.style.display = 'block';
   const fields = {
     glitch: [['gAmt','Сила',0,100,40],['gShift','Сдвиг каналов',0,100,83],['gWave','Волна / смаз',0,100,32],['gSlice','Нарезка полос',0,100,4],['gSort','Сортировка',0,100,11],['gRot','Коррапт',0,100,0],['gRamp','Время, мс',100,3000,600]],
     bloom: [['bloomRadius','Радиус',1,30,8],['bloomInt','Интенсивность',0,100,60],['bloomBright','Яркость',0,100,70]],
@@ -2388,25 +2389,38 @@ function openImageFxCard(type) {
     censor: [['censor','Размер',2,24,8]]
   }[type] || [];
   const names = {glitch:'Глитч',bloom:'Бирюза',shake:'Дрожание',censor:'Цензура'};
-  const r = fxImage.getBoundingClientRect();
-  let top = r.bottom + 8;
-  let left = r.left;
-  if (top + 320 > window.innerHeight) top = Math.max(8, r.top - 320);
-  left = Math.max(8, Math.min(left, window.innerWidth - 296));
-  card.style.cssText = 'position:fixed; left:' + left + 'px; top:' + top + 'px; width:280px; z-index:400; background:#1c1c20; border:1px solid #3a3a3e; border-radius:8px; padding:14px; box-shadow:0 10px 30px rgba(0,0,0,0.6);';
-  card.innerHTML = '<div style="color:#d4af37; font-size:14px; margin-bottom:10px;">' + (names[type] || 'Эффект') + '</div>' +
-    fields.map(f => '<label style="display:block; color:#aaa; font-size:12px; margin:8px 0 2px;">' + f[1] + '</label><input data-k="' + f[0] + '" type="range" min="' + f[2] + '" max="' + f[3] + '" value="' + f[4] + '" style="width:100%;">').join('') +
-    '<div style="display:flex; gap:8px; margin-top:12px;"><button id="imgfx-ok" type="button" style="background:#d4af37; color:#000; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">применить</button><button id="imgfx-no" type="button" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">отмена</button></div>';
-  card.querySelector('#imgfx-ok').onclick = (e) => {
+  host.style.display = 'block';
+  host.innerHTML = '<div style="color:#d4af37; font-size:13px; margin-bottom:8px;">' + (names[type] || 'Эффект') + '</div>' +
+    fields.map(f => '<label style="display:block; color:#aaa; font-size:12px; margin:6px 0 2px;">' + f[1] + '</label><input data-k="' + f[0] + '" type="range" min="' + f[2] + '" max="' + f[3] + '" value="' + (fxImage.dataset[f[0]] || f[4]) + '" style="width:100%;">').join('') +
+    '<div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">' +
+      '<button type="button" data-act="apply" style="background:#d4af37; color:#000; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">применить</button>' +
+      '<button type="button" data-act="remove" style="background:transparent; border:1px solid #633; color:#e88; padding:6px 12px; border-radius:4px; cursor:pointer;">убрать эффект</button>' +
+      '<button type="button" data-act="delimg" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">удалить картинку</button>' +
+      '<button type="button" data-act="close" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">закрыть</button>' +
+    '</div>';
+  host.onclick = (e) => {
+    const act = e.target.closest('button')?.dataset.act;
+    if (!act) return;
     e.preventDefault(); e.stopPropagation();
-    if (!fxImage) return;
-    card.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
-    if (type === 'glitch') fxImage.dataset.glitch = '1';
-    applyImageFx(fxImage, type);
-    card.remove();
+    if (act === 'apply') {
+      host.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
+      applyImageFx(fxImage, type);
+    } else if (act === 'remove') {
+      ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete fxImage.dataset[k]);
+      fxImage.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
+      fxImage.style.filter = '';
+      fxImage.parentElement?.querySelector('.local-glitch')?.remove();
+    } else if (act === 'delimg') {
+      fxImage.remove();
+      fxImage = null;
+      host.style.display = 'none';
+      host.innerHTML = '';
+    } else if (act === 'close') {
+      host.style.display = 'none';
+    }
   };
-  card.querySelector('#imgfx-no').onclick = (e) => { e.preventDefault(); e.stopPropagation(); card.remove(); };
 }
+
 function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
