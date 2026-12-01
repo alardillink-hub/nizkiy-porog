@@ -18,29 +18,6 @@
     <button id="enter-btn">читать</button>
   </div>
 </div>
-<script>
-(function () {
-  try {
-    var raw = localStorage.getItem('nizkiy-title-html');
-    if (!raw) return;
-    var data = JSON.parse(raw);
-    function put(sel, d) {
-      var el = document.querySelector(sel);
-      if (!el || !d) return;
-      if (d.html) el.innerHTML = d.html;
-      else if (d.text && el.tagName !== 'INPUT') el.textContent = d.text;
-      el.style.position = 'relative';
-      el.style.transform = 'translate(' + (d.x || 0) + 'px, ' + (d.y || 0) + 'px)';
-    }
-    put('#title-screen h1', data.h1);
-    put('#title-screen .sub', data.sub);
-    put('#reader-name', data.name);
-    put('#enter-btn', data.btn);
-    document.documentElement.classList.add('title-ready');
-  } catch (e) {}
-})();
-</script>
-
 <button id="menu-toggle">эпизоды</button>
 <button id="scenes-toggle">сцены</button>
 <div id="editor-group">
@@ -264,7 +241,7 @@
 </div>
 
 <script src="js/effects.js?v=23"></script>
-<script src="js/app.js?v=55"></script>
+<script src="js/app.js?v=56"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
