@@ -2031,6 +2031,7 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
       }
       renderFxStack(existing);
       document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
+      saveTitle();
       return;
     }
     // different effect: add onto same element
@@ -2053,6 +2054,7 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
     renderFxStack(existing);
     document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
     startEffects();
+    saveTitle();
     return;
   }
   const span = document.createElement('span');
