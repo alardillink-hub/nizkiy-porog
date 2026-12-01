@@ -620,6 +620,23 @@ document.getElementById('comment-input')?.addEventListener('input', function() {
 });
 
 
+
+function placeToolbar(anchorRect) {
+  const tb = document.getElementById('toolbar');
+  if (!tb) return;
+  const textOnly = !!fxImage;
+  tb.querySelectorAll('[data-for="text"], .tb-sep').forEach(el => { el.style.display = textOnly ? 'none' : ''; });
+  tb.style.display = 'flex';
+  const w = tb.offsetWidth || 200;
+  const h = tb.offsetHeight || 40;
+  let left = anchorRect.left;
+  let top = anchorRect.top - h - 8;
+  if (top < 8) top = anchorRect.bottom + 8;
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+  tb.style.left = left + 'px';
+  tb.style.top = top + 'px';
+}
 function hideToolbar() {
   const tb = document.getElementById('toolbar');
   if (tb) tb.style.display = 'none';
@@ -652,9 +669,9 @@ document.addEventListener('mouseup', () => {
       }
     } else {
       if (insertMenu) insertMenu.style.display = 'none';
-      toolbar.style.display = 'flex';
-      toolbar.style.left = Math.max(10, rect.left) + 'px';
-      toolbar.style.top = (rect.top - 48) + 'px';
+      fxImage = null;
+      document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
+      placeToolbar(rect);
     }
   }, 10);
 });
@@ -2296,13 +2313,7 @@ document.addEventListener('click', e => {
     fxImage = img;
     img.classList.add('fx-selected');
     img.contentEditable = 'false';
-    const tb = document.getElementById('toolbar');
-    if (tb) {
-      const r = img.getBoundingClientRect();
-      tb.style.display = 'flex';
-      tb.style.left = Math.max(10, r.left) + 'px';
-      tb.style.top = Math.max(8, r.top - 48) + 'px';
-    }
+    placeToolbar(img.getBoundingClientRect());
     return;
   }
   if (!e.target.closest('#toolbar') && !e.target.closest('#fx-panel')) {
