@@ -1103,10 +1103,47 @@ function openUrlPlaque() {
 document.getElementById('url-plaque')?.addEventListener('mousedown', e => e.stopPropagation());
 document.getElementById('url-plaque')?.addEventListener('click', e => e.stopPropagation());
 let fnInsertType = null;
-document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'img'; pendingInsert = null; openUrlPlaque(); });
-document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'song'; pendingInsert = null; openUrlPlaque(); });
-document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'yt'; pendingInsert = null; openUrlPlaque(); });
-document.getElementById('fn-insert-link')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); fnInsertType = 'link'; pendingInsert = null; openUrlPlaque(); });
+function showFnUrl(type) {
+  fnInsertType = type;
+  const row = document.getElementById('fn-url-row');
+  if (row) row.style.display = 'flex';
+  const input = document.getElementById('fn-url-input');
+  if (input) { input.value = ''; input.focus(); }
+  document.getElementById('footnote-editor').style.display = 'block';
+}
+document.getElementById('fn-insert-img')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('img'); });
+document.getElementById('fn-insert-song')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('song'); });
+document.getElementById('fn-insert-yt')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('yt'); });
+document.getElementById('fn-insert-link')?.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); showFnUrl('link'); });
+document.getElementById('fn-url-ok')?.addEventListener('click', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const url = document.getElementById('fn-url-input').value.trim();
+  const editor = document.getElementById('fn-editor');
+  if (!url || !editor) return;
+  if (fnInsertType === 'img') {
+    const img = document.createElement('img');
+    img.src = url; img.style.maxWidth = '100%'; img.style.borderRadius = '3px'; img.style.margin = '0.4rem 0'; img.style.display = 'block';
+    editor.appendChild(img);
+  } else if (fnInsertType === 'song') {
+    const audio = document.createElement('audio');
+    audio.src = url; audio.controls = true; audio.style.width = '100%'; audio.style.margin = '0.4rem 0';
+    editor.appendChild(audio);
+  } else if (fnInsertType === 'yt') {
+    const id = (url.match(/(?:v=|youtu\.be\/)([^&]+)/) || [])[1];
+    if (id) {
+      const iframe = document.createElement('iframe');
+      iframe.src = 'https://www.youtube.com/embed/' + id;
+      iframe.style.cssText = 'width:100%;height:180px;border:none;border-radius:3px;margin:0.4rem 0;';
+      editor.appendChild(iframe);
+    }
+  } else {
+    const a = document.createElement('a');
+    a.href = url; a.textContent = url; a.target = '_blank'; a.style.color = '#d4af37';
+    editor.appendChild(a);
+  }
+  document.getElementById('fn-url-row').style.display = 'none';
+  document.getElementById('footnote-editor').style.display = 'block';
+});
 
 const origUrlOk = document.getElementById('url-ok');
 if (origUrlOk) origUrlOk.addEventListener('click', () => {
@@ -1958,7 +1995,13 @@ function resetCommentField() {
 }
 function setTopButtonsVisible(visible) {
   const g = document.getElementById('editor-group');
-  if (g) g.style.visibility = visible ? 'visible' : 'hidden';
+  if (!g) return;
+  const panelOpen = ['footnote-editor','comment-input-plaque','fx-panel','note-panel'].some(id => {
+    const el = document.getElementById(id);
+    return el && (el.style.display === 'block' || el.classList.contains('open'));
+  });
+  g.style.visibility = (visible && !panelOpen) || !panelOpen ? 'visible' : 'hidden';
+  if (!panelOpen) g.style.visibility = 'visible';
 }
 
 
