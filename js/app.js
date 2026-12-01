@@ -417,7 +417,7 @@ function exitEditor() {
   document.getElementById('del-episode').style.display = 'none';
   document.getElementById('add-scene').style.display = 'none';
   document.getElementById('del-scene').style.display = 'none';
-  toolbar.style.display = 'none';
+  hideToolbar();
   undoBar.style.display = 'none';
   titleSelected = null;
   document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
@@ -610,9 +610,22 @@ document.getElementById('comment-input')?.addEventListener('input', function() {
   this.style.height = this.scrollHeight + 'px';
 });
 
+
+function hideToolbar() {
+  const tb = document.getElementById('toolbar');
+  if (tb) tb.style.display = 'none';
+  const im = document.getElementById('insert-menu');
+  if (im) im.style.display = 'none';
+}
+document.addEventListener('selectionchange', () => {
+  if (!editorMode) { hideToolbar(); return; }
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || sel.isCollapsed) hideToolbar();
+});
 document.addEventListener('mouseup', () => {
-  if (!editorMode) return;
+  if (!editorMode) { hideToolbar(); return; }
   setTimeout(() => {
+    if (!editorMode) { hideToolbar(); return; }
     const sel = window.getSelection();
     const toolbar = document.getElementById('toolbar');
     const insertMenu = document.getElementById('insert-menu');
