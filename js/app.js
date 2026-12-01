@@ -182,15 +182,16 @@ function loadTitle() {
       try { applyTitleData(JSON.parse(raw)); } catch (e) {}
     }
   };
-  if (!url) { applyLocal(); return; }
+  if (!url) { applyLocal(); document.documentElement.classList.add('title-ready'); return; }
   fetch(url)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (data && data.h1) applyTitleData(data);
+      if (data && data.h1) { applyTitleData(data); safeLS.setItem(TITLE_KEY, JSON.stringify(data)); }
       else applyLocal();
+      document.documentElement.classList.add('title-ready');
       if (window.rehydrateEffects) rehydrateEffects();
     })
-    .catch(() => { applyLocal(); });
+    .catch(() => { applyLocal(); document.documentElement.classList.add('title-ready'); });
 }
 function pushTitleToSite() {
   const payload = collectTitle();
