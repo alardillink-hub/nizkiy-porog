@@ -2443,10 +2443,17 @@ function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
     img.dataset.glitch = '1';
-    img.dataset.gAmt = document.getElementById('fx-g-amt')?.value || 40;
+    img.dataset.gAmt = img.dataset.gAmt || '40';
     img.classList.add('fx-glitch');
-    const host = img.parentElement || img;
-    if (window.attachLocalGlitch) window.attachLocalGlitch(host, img);
+    let wrap = img.parentElement;
+    if (!wrap || !wrap.classList.contains('img-fx-wrap')) {
+      wrap = document.createElement('span');
+      wrap.className = 'img-fx-wrap';
+      wrap.style.cssText = 'position:relative; display:block;';
+      img.parentNode.insertBefore(wrap, img);
+      wrap.appendChild(img);
+    }
+    if (window.attachLocalGlitch) window.attachLocalGlitch(wrap, img);
   } else if (type === 'bloom') {
     const radius = document.getElementById('fx-bloom-radius')?.value || 8;
     const intensity = document.getElementById('fx-bloom-int')?.value || 60;
@@ -2482,8 +2489,7 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     if (fxImage && editorMode) {
       currentFx = btn.dataset.fx;
       openImageFxCard(currentFx);
-      const fn = document.getElementById('footnote-editor');
-      if (fn) fn.style.display = 'block';
+      document.getElementById('note-panel')?.classList.add('open');
       return;
     }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
