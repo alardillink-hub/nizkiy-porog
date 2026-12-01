@@ -1343,11 +1343,13 @@ function openNote(html, title, sourceSpan) {
     content.style.padding = '0.2rem 0';
     content.style.minHeight = '120px';
     document.getElementById('note-actions').style.display = 'flex';
+    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'block';
     document.getElementById('note-url-row')?.remove();
     content.querySelectorAll('img').forEach(img => { img.contentEditable = 'false'; img.style.pointerEvents = 'auto'; img.style.cursor = 'pointer'; });
   } else {
     content.contentEditable = 'false';
     document.getElementById('note-actions').style.display = 'none';
+    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'none';
     const row = document.getElementById('note-url-row');
     if (row) row.style.display = 'none';
   }
@@ -1369,6 +1371,7 @@ document.getElementById('note-save')?.addEventListener('click', () => {
   currentNoteSpan.dataset.note = html;
   saveState();
   document.getElementById('note-actions').style.display = 'none';
+    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'none';
   document.getElementById('note-content').contentEditable = 'false';
   document.getElementById('note-content').style.outline = 'none';
   document.getElementById('note-url-row')?.remove();
@@ -1403,6 +1406,7 @@ document.getElementById('note-cancel')?.addEventListener('click', () => {
     document.getElementById('note-content').innerHTML = currentNoteSpan.dataset.note || '';
   }
   document.getElementById('note-actions').style.display = 'none';
+    const sr = document.getElementById('note-save-row'); if (sr) sr.style.display = 'none';
   document.getElementById('note-content').contentEditable = 'false';
   document.getElementById('note-content').style.outline = 'none';
   document.getElementById('note-url-row')?.remove();
@@ -2415,6 +2419,13 @@ function openImageFxCard(type) {
       '<button type="button" data-act="delimg" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">удалить картинку</button>' +
       '<button type="button" data-act="close" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">закрыть</button>' +
     '</div>';
+  const push = () => {
+    if (!fxImage) return;
+    host.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
+    applyImageFx(fxImage, type);
+  };
+  host.querySelectorAll('input[data-k]').forEach(inp => inp.addEventListener('input', push));
+  push();
   host.querySelectorAll('button[data-act]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
@@ -2422,8 +2433,10 @@ function openImageFxCard(type) {
       const act = btn.dataset.act;
       if (!fxImage && act !== 'close') return;
       if (act === 'apply') {
-        host.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
-        applyImageFx(fxImage, type);
+        push();
+        btn.textContent = 'применено';
+        btn.style.background = '#8d8';
+        setTimeout(() => { btn.textContent = 'применить'; btn.style.background = '#d4af37'; }, 900);
       } else if (act === 'remove') {
         ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete fxImage.dataset[k]);
         fxImage.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
@@ -2445,18 +2458,12 @@ function openImageFxCard(type) {
 function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
+    const amt = (parseInt(img.dataset.gAmt) || 40) / 100;
+    const shift = (parseInt(img.dataset.gShift) || 60) / 100;
     img.dataset.glitch = '1';
-    img.dataset.gAmt = img.dataset.gAmt || '40';
-    img.classList.add('fx-glitch');
-    let wrap = img.parentElement;
-    if (!wrap || !wrap.classList.contains('img-fx-wrap')) {
-      wrap = document.createElement('span');
-      wrap.className = 'img-fx-wrap';
-      wrap.style.cssText = 'position:relative; display:block;';
-      img.parentNode.insertBefore(wrap, img);
-      wrap.appendChild(img);
-    }
-    if (window.attachLocalGlitch) window.attachLocalGlitch(wrap, img);
+    img.style.filter = 'contrast(' + (1 + amt) + ') saturate(' + (1 + amt * 1.5) + ') hue-rotate(' + Math.round(shift * 25) + 'deg)';
+    img.style.boxShadow = (shift * 6) + 'px 0 0 rgba(255,40,40,' + (0.35 + amt * 0.4) + '), ' + (-shift * 6) + 'px 0 0 rgba(40,220,255,' + (0.3 + amt * 0.4) + ')';
+    img.style.outline = '1px solid rgba(212,175,55,0.0)';
   } else if (type === 'bloom') {
     const radius = document.getElementById('fx-bloom-radius')?.value || 8;
     const intensity = document.getElementById('fx-bloom-int')?.value || 60;
