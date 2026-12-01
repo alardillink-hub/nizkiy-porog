@@ -100,15 +100,15 @@
 </div>
 
 <div id="toolbar">
-  <button data-cmd="plain" class="tb-plain">обычный</button>
-  <button data-cmd="bold" class="tb-bold">жирный</button>
-  <button data-cmd="italic" class="tb-italic">курсив</button>
-  <button data-cmd="dialogue" class="tb-dialogue">реплика</button>
-  <button data-cmd="footnote" class="tb-footnote">сноска</button>
-  <button data-cmd="scene-title" class="tb-title">заголовок</button>
-  <button data-cmd="plaque" class="tb-plaque">табличка</button>
-  <span style="width:1px; height:1.2rem; background:#333; margin:0 0.2rem;"></span>
-  <button data-fx="scramble" title="рандомизация" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4h4l2 4-2 4H3M9 4h4M9 12h4"/></svg></button>
+  <button data-cmd="plain" data-for="text" class="tb-plain">обычный</button>
+  <button data-cmd="bold" data-for="text" class="tb-bold">жирный</button>
+  <button data-cmd="italic" data-for="text" class="tb-italic">курсив</button>
+  <button data-cmd="dialogue" data-for="text" class="tb-dialogue">реплика</button>
+  <button data-cmd="footnote" data-for="text" class="tb-footnote">сноска</button>
+  <button data-cmd="scene-title" data-for="text" class="tb-title">заголовок</button>
+  <button data-cmd="plaque" data-for="text" class="tb-plaque">табличка</button>
+  <span class="tb-sep" style="width:1px; height:1.2rem; background:#333; margin:0 0.2rem;"></span>
+  <button data-fx="scramble" data-for="text" title="рандомизация" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M3 4h4l2 4-2 4H3M9 4h4M9 12h4"/></svg></button>
   <button data-fx="glitch" title="глитч" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3" width="12" height="2"/><rect x="1" y="7" width="8" height="2"/><rect x="6" y="11" width="9" height="2"/></svg></button>
   <button data-fx="bloom" title="бирюза" style="background:transparent; border:none; color:#4ff; padding:0.3rem 0.4rem; cursor:pointer; font-size:0.85rem;">◈</button>
   <button data-fx="shake" title="дрожание" style="background:transparent; border:none; color:#ccc; padding:0.3rem 0.4rem; cursor:pointer; font-size:0.85rem;">〜</button>
@@ -242,7 +242,7 @@
 </div>
 
 <script src="js/effects.js?v=23"></script>
-<script src="js/app.js?v=71"></script>
+<script src="js/app.js?v=72"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
