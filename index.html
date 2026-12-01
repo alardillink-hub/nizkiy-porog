@@ -37,7 +37,7 @@
   </div>
 </div>
 
-<div id="url-plaque" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:200; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1rem; min-width:280px;">
+<div id="url-plaque" onclick="event.stopPropagation()" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:200; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1rem; min-width:280px;">
   <div style="display:flex; gap:0.4rem; margin-bottom:0.6rem;">
     <button id="url-tab" style="flex:1; padding:0.3rem; background:#2a2a1e; border:1px solid #5a5420; color:#ddd; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">URL</button>
     <button id="file-tab" style="flex:1; padding:0.3rem; background:#1a1a1e; border:1px solid #333; color:#888; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">Файл</button>
@@ -174,6 +174,12 @@
     <button id="fn-type-note" class="fn-type active" data-type="footnote" style="flex:1; padding:0.4rem; background:#2a2a1e; border:1px solid #5a5420; color:#ddd; font-family:inherit; cursor:pointer; border-radius:3px;">сноска</button>
     <button id="fn-type-tech" class="fn-type" data-type="technique" style="flex:1; padding:0.4rem; background:#1a1e2a; border:1px solid #3a4a5a; color:#a0b8c8; font-family:inherit; cursor:pointer; border-radius:3px;">приём</button>
   </div>
+  <div id="fn-insert-bar" style="display:flex; gap:0.4rem; margin:0.6rem 0;">
+    <button id="fn-insert-img" type="button" title="картинка" style="background:transparent; border:1px solid #333; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px;">🖼</button>
+    <button id="fn-insert-song" type="button" title="аудио" style="background:transparent; border:1px solid #333; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px;">♪</button>
+    <button id="fn-insert-yt" type="button" title="видео" style="background:transparent; border:1px solid #333; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px;">▶</button>
+    <button id="fn-insert-link" type="button" title="ссылка" style="background:transparent; border:1px solid #333; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px;">🔗</button>
+  </div>
   <div id="fn-editor" contenteditable="true" spellcheck="false" style="min-height:180px; background:#111; border:1px solid #333; padding:0.8rem; border-radius:4px; color:#ddd; line-height:1.5; outline:none;"></div>
   <div style="margin-top:1rem; display:flex; gap:0.6rem;">
     <button id="fn-save" style="background:var(--accent); color:#000; border:none; padding:0.5rem 1rem; cursor:pointer; font-family:inherit; border-radius:3px;">сохранить</button>
@@ -241,7 +247,7 @@
 </div>
 
 <script src="js/effects.js?v=23"></script>
-<script src="js/app.js?v=59"></script>
+<script src="js/app.js?v=60"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
