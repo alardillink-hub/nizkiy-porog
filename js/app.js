@@ -118,7 +118,7 @@ function saveState() {
 
 
 const TITLE_KEY = 'nizkiy-title-html';
-const TITLE_WEBAPP = 'https://script.google.com/macros/s/AKfycbz5rr8ZyJQqjzchEXYxOYIwxTeS0JWvz3cjQyKMkXAHvyva5GfeoWnTlrvmCX2GYMw/exec';
+const TITLE_WEBAPP = 'https://script.google.com/macros/s/AKfycbylm6W4ftu3PGjYMB8VSMhAFw4Mqxza5VYa0QsOZNca2v3vVEWKpuOTf95eld8LnRt_/exec';
 function titleParts() {
   return {
     h1: document.querySelector('#title-screen h1'),
@@ -1280,7 +1280,7 @@ function setReaderName(name) {
 
 const VERSIONS_KEY = 'nizkiy-porog-versions';
 const SHEET_TOKEN = 'np-7k3m9x2q';
-const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbz5rr8ZyJQqjzchEXYxOYIwxTeS0JWvz3cjQyKMkXAHvyva5GfeoWnTlrvmCX2GYMw/exec';
+const DOC_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbylm6W4ftu3PGjYMB8VSMhAFw4Mqxza5VYa0QsOZNca2v3vVEWKpuOTf95eld8LnRt_/exec';
 
 const SITE_VERSION = 'v20261130-0626'; // обновляется при синхронизации
 
