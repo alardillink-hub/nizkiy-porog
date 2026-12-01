@@ -2404,7 +2404,7 @@ function openImageFxCard(type) {
   const fn = document.getElementById('footnote-editor');
   if (fn && fxImage.closest('#footnote-editor')) fn.style.display = 'block';
   const fields = {
-    glitch: [['gAmt','Сила',0,100,50],['gSlice','Срезы',0,100,40],['gShift','RGB-сдвиг',0,100,60],['gSort','Шум',0,100,25],['gWave','Дрожание',0,100,30]],
+    glitch: [['gAmt','Сила',0,100,40],['gShift','Сдвиг каналов',0,100,83],['gWave','Волна',0,100,32],['gSlice','Нарезка',0,100,20],['gSort','Сортировка',0,100,11],['gRot','Коррапт',0,100,0]],
     bloom: [['bloomRadius','Радиус',1,30,8],['bloomInt','Интенсивность',0,100,60],['bloomBright','Яркость',0,100,70]],
     shake: [['shakeAmp','Амплитуда',0,20,2],['shakeSpeed','Скорость',1,30,8]],
     censor: [['censor','Размер',2,24,8]]
@@ -2456,8 +2456,115 @@ function openImageFxCard(type) {
 }
 
 
+
+function idx4(x, y, w) { return (y * w + x) << 2; }
+function shiftChannels(src, dst, w, h, px, blend) {
+  const dx = Math.max(1, Math.round(px));
+  const keep = 1 - blend;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = idx4(x, y, w);
+      const ir = idx4(Math.min(w - 1, x + dx), y, w);
+      const ib = idx4(Math.max(0, x - dx), y, w);
+      dst[i] = (blend * src[ir] + keep * src[i] + 0.5) | 0;
+      dst[i + 1] = src[i + 1];
+      dst[i + 2] = (blend * src[ib + 2] + keep * src[i + 2] + 0.5) | 0;
+      dst[i + 3] = src[i + 3];
+    }
+  }
+}
+function waveRows(src, dst, w, h, amp, phase) {
+  const a = Math.round(amp);
+  for (let y = 0; y < h; y++) {
+    const off = Math.round(Math.sin(y * 0.11 + phase) * a);
+    for (let x = 0; x < w; x++) {
+      const s = idx4(Math.max(0, Math.min(w - 1, x + off)), y, w);
+      const d = idx4(x, y, w);
+      dst[d] = src[s]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s + 2]; dst[d + 3] = src[s + 3];
+    }
+  }
+}
+function sliceBands(src, dst, w, h, amount, rand) {
+  const band = 4 + ((rand() * 10) | 0);
+  const max = Math.max(2, Math.round(w * 0.12 * amount));
+  dst.set(src);
+  for (let y = 0; y < h; y += band) {
+    if (rand() > 0.25 + amount * 0.55) continue;
+    const shift = ((rand() * max) | 0) * (rand() > 0.5 ? 1 : -1);
+    const end = Math.min(h, y + band);
+    for (let yy = y; yy < end; yy++) {
+      for (let x = 0; x < w; x++) {
+        const s = idx4((x + shift + w) % w, yy, w);
+        const d = idx4(x, yy, w);
+        dst[d] = src[s]; dst[d + 1] = src[s + 1]; dst[d + 2] = src[s + 2]; dst[d + 3] = src[s + 3];
+      }
+    }
+  }
+}
+function sortRows(src, dst, w, h, amount, rand) {
+  const block = 12;
+  dst.set(src);
+  const bag = new Uint32Array(block);
+  for (let y = 0; y < h; y++) {
+    if (rand() > amount * 0.45) continue;
+    for (let x = 0; x < w; x += block) {
+      const n = Math.min(block, w - x);
+      for (let j = 0; j < n; j++) {
+        const i = idx4(x + j, y, w);
+        bag[j] = (((src[i] * 3 + src[i + 1] * 6 + src[i + 2]) | 0) << 24) | (src[i] << 16) | (src[i + 1] << 8) | src[i + 2];
+      }
+      for (let a = 1; a < n; a++) {
+        const v = bag[a]; let b = a;
+        while (b > 0 && bag[b - 1] > v) { bag[b] = bag[b - 1]; b--; }
+        bag[b] = v;
+      }
+      for (let j = 0; j < n; j++) {
+        const i = idx4(x + j, y, w);
+        const px = bag[j];
+        dst[i] = (px >> 16) & 255; dst[i + 1] = (px >> 8) & 255; dst[i + 2] = px & 255; dst[i + 3] = 255;
+      }
+    }
+  }
+}
+function corruptPx(src, dst, w, h, amount, rand) {
+  const block = 8;
+  dst.set(src);
+  for (let y = 0; y < h; y += block) {
+    for (let x = 0; x < w; x += block) {
+      if (rand() > amount * 0.12) continue;
+      const mode = (rand() * 3) | 0;
+      const x1 = Math.min(w, x + block), y1 = Math.min(h, y + block);
+      for (let yy = y; yy < y1; yy++) {
+        for (let xx = x; xx < x1; xx++) {
+          const i = idx4(xx, yy, w);
+          if (mode === 0) dst[i] = dst[i + 1] = dst[i + 2] = 0;
+          else if (mode === 1) { dst[i] = 255 - dst[i]; dst[i + 1] = 255 - dst[i + 1]; dst[i + 2] = 255 - dst[i + 2]; }
+          else {
+            const j = idx4(Math.min(w - 1, xx + 6), yy, w);
+            dst[i] = src[j]; dst[i + 1] = src[j + 1]; dst[i + 2] = src[j + 2];
+          }
+        }
+      }
+    }
+  }
+}
+function glitchRand(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function applyGlitchChain(src, a, b, w, h, g, seed) {
+  const rand = glitchRand(seed);
+  let from = src, to = a;
+  const pass = (fn) => { fn(from, to); const n = to; to = from === src ? b : from; from = n; };
+  const amt = g.amt;
+  if (g.shift * amt > 0.02) pass((s, d) => shiftChannels(s, d, w, h, g.shift * amt * 16, 0.35 + g.shift * 0.55));
+  if (g.wave * amt > 0.02) pass((s, d) => waveRows(s, d, w, h, g.wave * amt * 26, seed * 0.17));
+  if (g.slice * amt > 0.02) pass((s, d) => sliceBands(s, d, w, h, g.slice * amt, rand));
+  if (g.sort * amt > 0.02) pass((s, d) => sortRows(s, d, w, h, g.sort * amt, rand));
+  if (g.rot * amt > 0.02) pass((s, d) => corruptPx(s, d, w, h, g.rot * amt, rand));
+  return from;
+}
 const imageGlitchLoops = new WeakMap();
-function rnd(a, b) { return a + Math.random() * (b - a); }
 function startImageGlitch(img) {
   let wrap = img.parentElement;
   if (!wrap || !wrap.classList.contains('img-fx-wrap')) {
@@ -2474,75 +2581,42 @@ function startImageGlitch(img) {
     canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:2;';
     wrap.appendChild(canvas);
   }
+  img.style.opacity = '0';
   if (imageGlitchLoops.has(img)) return;
-  const bands = [];
-  const scratches = [];
-  let tracker = 0, scar = 20, burst = 0, alive = true;
+  let seed = 1, alive = true, bufA = null, bufB = null;
   const tick = () => {
     if (!alive || !img.isConnected) { alive = false; return; }
     const w = Math.max(2, wrap.clientWidth);
     const h = Math.max(2, wrap.clientHeight);
-    if (canvas.width !== w) canvas.width = w;
-    if (canvas.height !== h) canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, w, h);
-    const amt = (parseInt(img.dataset.gAmt) || 40) / 100;
-    const slices = (parseInt(img.dataset.gSlice) || 30) / 100;
-    const rgb = (parseInt(img.dataset.gShift) || 60) / 100;
-    const noise = (parseInt(img.dataset.gSort) || 20) / 100;
-    const jitter = (parseInt(img.dataset.gWave) || 30) / 100;
-    if (amt < 0.02) { requestAnimationFrame(tick); return; }
-    tracker += rnd(0.6, 2.8);
-    if (tracker > h) tracker = 0;
-    ctx.fillStyle = 'rgba(244,236,220,' + (0.22 * amt) + ')';
-    ctx.fillRect(0, tracker | 0, w, 1);
-    scar += rnd(-0.35, 0.7);
-    if (scar < 4) scar = 4;
-    if (scar > h - 8) scar = h * 0.3;
-    ctx.fillStyle = 'rgba(0,0,0,' + (0.42 * amt) + ')';
-    ctx.fillRect(0, scar | 0, w, 4);
-    ctx.fillStyle = 'rgba(210,56,40,' + (0.55 * rgb) + ')';
-    ctx.fillRect(rnd(-8, 16), scar | 0, w, 1);
-    if (burst > 0) { burst -= 1; bands.push({ y: rnd(h * 0.1, h * 0.85), h: rnd(3, 12), shift: rnd(-24, 24) * jitter, life: 0, max: rnd(4, 9), kind: Math.random() < 0.5 ? 'tear' : 'chroma' }); }
-    else if (Math.random() < 0.04 + slices * 0.12) burst = (rnd(3, 7)) | 0;
-    if (Math.random() < 0.2 + slices * 0.3) bands.push({ y: rnd(0, h * 0.9), h: rnd(1, 6), shift: rnd(-20, 20) * (0.4 + jitter), life: 0, max: rnd(3, 7), kind: Math.random() < 0.5 ? 'hot' : 'drop' });
-    for (let i = bands.length - 1; i >= 0; i--) {
-      const b = bands[i];
-      b.life += 1;
-      if (b.life > b.max) { bands.splice(i, 1); continue; }
-      const fade = (1 - b.life / b.max) * amt;
-      const s = b.shift;
-      if (b.kind === 'chroma') {
-        ctx.fillStyle = 'rgba(210,56,40,' + (0.62 * fade * rgb) + ')';
-        ctx.fillRect(s, b.y, w, 1);
-        ctx.fillStyle = 'rgba(64,150,158,' + (0.48 * fade * rgb) + ')';
-        ctx.fillRect(-s, b.y + 1, w, 1);
-      } else if (b.kind === 'tear') {
-        ctx.fillStyle = 'rgba(0,0,0,' + (0.5 * fade) + ')';
-        ctx.fillRect(0, b.y, w, b.h);
-        ctx.fillStyle = 'rgba(244,236,220,' + (0.32 * fade) + ')';
-        ctx.fillRect(s, b.y, w, Math.max(1, b.h * 0.45));
-      } else if (b.kind === 'hot') {
-        ctx.fillStyle = 'rgba(244,236,220,' + (0.28 * fade) + ')';
-        ctx.fillRect(s, b.y, w, b.h);
-      } else {
-        ctx.fillStyle = 'rgba(0,0,0,' + (0.55 * fade) + ')';
-        ctx.fillRect(0, b.y, w, b.h);
-      }
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w; canvas.height = h;
+      bufA = new Uint8ClampedArray(w * h * 4);
+      bufB = new Uint8ClampedArray(w * h * 4);
     }
-    if (Math.random() < noise * 0.4) scratches.push({ x: rnd(0, w), y: rnd(0, h), h: rnd(8, 40), a: rnd(0.3, 0.7) * noise, life: rnd(4, 10) });
-    for (let i = scratches.length - 1; i >= 0; i--) {
-      const sc = scratches[i];
-      sc.life -= 1;
-      if (sc.life <= 0) { scratches.splice(i, 1); continue; }
-      ctx.fillStyle = 'rgba(176,28,22,' + sc.a + ')';
-      ctx.fillRect(sc.x | 0, sc.y | 0, 1, sc.h | 0);
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const g = {
+      amt: (parseInt(img.dataset.gAmt) || 40) / 100,
+      shift: (parseInt(img.dataset.gShift) || 83) / 100,
+      wave: (parseInt(img.dataset.gWave) || 32) / 100,
+      slice: (parseInt(img.dataset.gSlice) || 20) / 100,
+      sort: (parseInt(img.dataset.gSort) || 11) / 100,
+      rot: (parseInt(img.dataset.gRot) || 0) / 100
+    };
+    try {
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const shot = ctx.getImageData(0, 0, w, h);
+      seed = (seed + 1) >>> 0;
+      shot.data.set(applyGlitchChain(shot.data, bufA, bufB, w, h, g, seed));
+      ctx.putImageData(shot, 0, 0);
+    } catch (err) {
+      img.style.opacity = '1';
+      canvas.style.opacity = '0';
     }
-    if (bands.length > 14) bands.splice(0, bands.length - 14);
-    requestAnimationFrame(tick);
+    setTimeout(tick, 140);
   };
   imageGlitchLoops.set(img, true);
-  requestAnimationFrame(tick);
+  tick();
 }
 function applyImageFx(img, type) {
   if (!img) return;
