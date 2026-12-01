@@ -1084,7 +1084,7 @@ document.addEventListener('click', e => {
     e.stopPropagation();
     const title = fn.classList.contains('technique') ? 'Приём' : 'Сноска';
     openNote(fn.dataset.note || '', title, fn);
-  } else if (noteOpen && !e.target.closest('#note-panel')) {
+  } else if (noteOpen && !e.target.closest('#note-panel') && !e.target.closest('#toolbar') && !e.target.closest('#img-fx-card') && !e.target.closest('#fx-panel')) {
     closeNote();
   }
 });
@@ -2371,6 +2371,10 @@ function closeImageFxPlaque() {
 function openImageFxCard(type) {
   currentFx = type;
   document.getElementById('fx-panel').style.display = 'none';
+  const fn = document.getElementById('footnote-editor');
+  if (fn && fn.style.display === 'block') fn.style.display = 'block';
+  const note = document.getElementById('note-panel');
+  if (note) note.classList.add('open');
   let card = document.getElementById('img-fx-card');
   if (!card) {
     card = document.createElement('div');
@@ -2384,7 +2388,12 @@ function openImageFxCard(type) {
     censor: [['censor','Размер',2,24,8]]
   }[type] || [];
   const names = {glitch:'Глитч',bloom:'Бирюза',shake:'Дрожание',censor:'Цензура'};
-  card.style.cssText = 'position:fixed; left:16px; top:70px; width:280px; z-index:400; background:#1c1c20; border:1px solid #3a3a3e; border-radius:8px; padding:14px; box-shadow:0 10px 30px rgba(0,0,0,0.6);';
+  const r = fxImage.getBoundingClientRect();
+  let top = r.bottom + 8;
+  let left = r.left;
+  if (top + 320 > window.innerHeight) top = Math.max(8, r.top - 320);
+  left = Math.max(8, Math.min(left, window.innerWidth - 296));
+  card.style.cssText = 'position:fixed; left:' + left + 'px; top:' + top + 'px; width:280px; z-index:400; background:#1c1c20; border:1px solid #3a3a3e; border-radius:8px; padding:14px; box-shadow:0 10px 30px rgba(0,0,0,0.6);';
   card.innerHTML = '<div style="color:#d4af37; font-size:14px; margin-bottom:10px;">' + (names[type] || 'Эффект') + '</div>' +
     fields.map(f => '<label style="display:block; color:#aaa; font-size:12px; margin:8px 0 2px;">' + f[1] + '</label><input data-k="' + f[0] + '" type="range" min="' + f[2] + '" max="' + f[3] + '" value="' + f[4] + '" style="width:100%;">').join('') +
     '<div style="display:flex; gap:8px; margin-top:12px;"><button id="imgfx-ok" type="button" style="background:#d4af37; color:#000; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">применить</button><button id="imgfx-no" type="button" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">отмена</button></div>';
