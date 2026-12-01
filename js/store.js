@@ -296,6 +296,7 @@ async function uploadMedia(file) {
     return { ok: false, error: 'network', message: 'Нет связи с сервером, файл не загрузился.' };
   }
   if (res.error === 'auth') { onAuthLost(); return { ok: false, error: 'auth', message: 'Вход истёк, войди ещё раз.' }; }
+  if (res.error === 'unknown') return { ok: false, error: 'old_script', message: 'В скрипте старая версия кода без загрузки файлов. Нужно вставить новый Code.gs и выпустить новую версию развёртывания.' };
   if (!res.ok) return { ok: false, error: res.error, message: 'Сервер не принял файл (' + (res.error || 'ошибка') + ').' };
   return Object.assign({ kind }, res);
 }

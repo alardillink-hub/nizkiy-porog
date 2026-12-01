@@ -576,6 +576,37 @@ document.getElementById('comment-input')?.addEventListener('input', function() {
 
 
 
+// Где на экране стоит текстовый курсор. У свёрнутого выделения в начале строки,
+// на пустой строке или после <br> браузер отдаёт нулевой прямоугольник —
+// тогда на миг вставляем невидимый маркер и меряем его.
+function caretRect(range) {
+  const r = range.cloneRange();
+  const rects = r.getClientRects();
+  for (const x of rects) if (x.height > 0) return x;
+  const b = r.getBoundingClientRect();
+  if (b.height > 0 || b.top > 0 || b.left > 0) return b;
+  const mark = document.createElement('span');
+  mark.textContent = '\u200b';
+  const sel = window.getSelection();
+  window._caretMeasureAt = performance.now(); // это не действие автора: меню не прятать
+  try {
+    r.insertNode(mark);
+    const m = mark.getBoundingClientRect();
+    const parent = mark.parentNode;
+    const idx = Array.prototype.indexOf.call(parent.childNodes, mark);
+    mark.remove();
+    if (!sel.rangeCount) { // курсор потерялся — вернуть туда же
+      const back = document.createRange();
+      back.setStart(parent, Math.min(idx, parent.childNodes.length));
+      back.collapse(true);
+      sel.addRange(back);
+    }
+    if (m.height > 0) return m;
+  } catch (e) { if (mark.parentNode) mark.remove(); }
+  const el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+  return el ? el.getBoundingClientRect() : b;
+}
+
 function placeToolbar(anchorRect) {
   const tb = document.getElementById('toolbar');
   if (!tb) return;
@@ -600,6 +631,7 @@ function hideToolbar() {
 }
 document.addEventListener('selectionchange', () => {
   if (fxImage) return;
+  if (window._caretMeasureAt && performance.now() - window._caretMeasureAt < 150) return;
   if (!editorMode) { hideToolbar(); return; }
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount || sel.isCollapsed) hideToolbar();
@@ -624,8 +656,12 @@ document.addEventListener('mouseup', () => {
       toolbar.style.display = 'none';
       if (insertMenu) {
         insertMenu.style.display = 'flex';
-        insertMenu.style.left = Math.max(10, rect.left) + 'px';
-        insertMenu.style.top = (rect.bottom + 8) + 'px';
+        const at = caretRect(range);
+        const mw = insertMenu.offsetWidth || 160, mh = insertMenu.offsetHeight || 40;
+        let top = at.bottom + 8;
+        if (top + mh > window.innerHeight - 8) top = at.top - mh - 8; // у нижнего края — над курсором
+        insertMenu.style.left = Math.max(8, Math.min(at.left, window.innerWidth - mw - 8)) + 'px';
+        insertMenu.style.top = Math.max(8, top) + 'px';
       }
     } else {
       if (insertMenu) insertMenu.style.display = 'none';
