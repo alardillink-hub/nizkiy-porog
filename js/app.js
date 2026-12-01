@@ -2438,10 +2438,9 @@ function openImageFxCard(type) {
         btn.style.background = '#8d8';
         setTimeout(() => { btn.textContent = 'применить'; btn.style.background = '#d4af37'; }, 900);
       } else if (act === 'remove') {
-        ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete fxImage.dataset[k]);
-        fxImage.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
-        fxImage.style.filter = '';
-        fxImage.parentElement?.querySelector('.local-glitch')?.remove();
+        window.clearImageFx(fxImage);
+        host.style.display = 'none';
+        host.innerHTML = '';
       } else if (act === 'delimg') {
         fxImage.remove();
         fxImage = null;
@@ -2565,6 +2564,34 @@ function applyGlitchChain(src, a, b, w, h, g, seed) {
   return from;
 }
 const imageGlitchLoops = new WeakMap();
+
+function showCssGlitch(img, wrap) {
+  wrap.querySelectorAll('.img-fx-copy').forEach(n => n.remove());
+  const amt = (parseInt(img.dataset.gAmt) || 40) / 100;
+  const shift = (parseInt(img.dataset.gShift) || 83) / 100;
+  const wave = (parseInt(img.dataset.gWave) || 32) / 100;
+  const px = Math.round(shift * amt * 14);
+  const make = (filter, dx) => {
+    const c = document.createElement('img');
+    c.className = 'img-fx-copy';
+    c.src = img.src;
+    c.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; mix-blend-mode:screen; filter:' + filter + '; transform:translateX(' + dx + 'px);';
+    wrap.appendChild(c);
+    return c;
+  };
+  make('url(#) sepia(1) saturate(8) hue-rotate(-30deg)', px);
+  make('sepia(1) saturate(8) hue-rotate(160deg)', -px);
+  const strips = 8;
+  for (let i = 0; i < strips; i++) {
+    const s = document.createElement('img');
+    s.className = 'img-fx-copy';
+    s.src = img.src;
+    const top = (i / strips) * 100;
+    const off = Math.round(Math.sin(i * 0.9) * wave * amt * 18);
+    s.style.cssText = 'position:absolute; left:0; width:100%; height:' + (100 / strips) + '%; top:' + top + '%; object-fit:cover; object-position:center ' + top + '%; pointer-events:none; transform:translateX(' + off + 'px);';
+    wrap.appendChild(s);
+  }
+}
 function startImageGlitch(img) {
   let wrap = img.parentElement;
   if (!wrap || !wrap.classList.contains('img-fx-wrap')) {
@@ -2610,14 +2637,32 @@ function startImageGlitch(img) {
       shot.data.set(applyGlitchChain(shot.data, bufA, bufB, w, h, g, seed));
       ctx.putImageData(shot, 0, 0);
     } catch (err) {
+      canvas.style.display = 'none';
       img.style.opacity = '1';
-      canvas.style.opacity = '0';
+      showCssGlitch(img, wrap);
     }
     setTimeout(tick, 140);
   };
   imageGlitchLoops.set(img, true);
   tick();
 }
+
+window.clearImageFx = function(img) {
+  if (!img) return;
+  img.style.opacity = '';
+  img.style.filter = '';
+  img.style.animation = '';
+  img.style.boxShadow = '';
+  img.style.imageRendering = '';
+  ['glitch','gAmt','gShift','gWave','gSlice','gSort','gRot','gRamp','bloom','bloomRadius','bloomInt','bloomBright','shake','shakeAmp','shakeSpeed','censor'].forEach(k => delete img.dataset[k]);
+  img.classList.remove('fx-glitch','fx-bloom','fx-shake','fx-censor');
+  const wrap = img.closest('.img-fx-wrap');
+  if (wrap) {
+    wrap.querySelectorAll('canvas, .img-fx-copy').forEach(n => n.remove());
+    if (wrap.parentNode) wrap.parentNode.insertBefore(img, wrap);
+    wrap.remove();
+  }
+};
 function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
