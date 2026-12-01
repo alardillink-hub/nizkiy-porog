@@ -354,6 +354,9 @@ function exitEditor() {
   document.getElementById('del-scene').style.display = 'none';
   toolbar.style.display = 'none';
   undoBar.style.display = 'none';
+  titleSelected = null;
+  document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
+  if (typeof updateAlignGuides === 'function') updateAlignGuides();
 }
 
 const EDITOR_PASSWORD = 'uzelki'; // смени на свой
@@ -403,12 +406,16 @@ function updateAlignGuides() {
   html += '<div style="position:absolute; left:' + cx + 'px; top:0; width:1px; height:100%; background:rgba(212,175,55,0.35);"></div>';
   html += '<div style="position:absolute; left:0; top:' + cy + 'px; width:100%; height:1px; background:rgba(212,175,55,0.35);"></div>';
   document.querySelectorAll('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn').forEach(el => {
-    if (el === titleSelected) return;
     const r = el.getBoundingClientRect();
     const mx = r.left + r.width / 2;
     const my = r.top + r.height / 2;
-    html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:rgba(255,255,255,0.12);"></div>';
-    html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:rgba(255,255,255,0.12);"></div>';
+    if (el === titleSelected) {
+      html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:rgba(80,200,120,0.7);"></div>';
+      html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:rgba(80,200,120,0.7);"></div>';
+    } else {
+      html += '<div style="position:absolute; left:' + mx + 'px; top:0; width:1px; height:100%; background:rgba(255,255,255,0.12);"></div>';
+      html += '<div style="position:absolute; left:0; top:' + my + 'px; width:100%; height:1px; background:rgba(255,255,255,0.12);"></div>';
+    }
   });
   host.innerHTML = html;
 }
