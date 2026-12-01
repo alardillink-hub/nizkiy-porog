@@ -350,6 +350,40 @@ function enterEditor() {
   updateUndoUI();
 }
 
+
+let titleSelected = null;
+function selectTitleBlock(el) {
+  document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
+  titleSelected = el;
+  if (el) {
+    el.classList.add('t-selected');
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  }
+}
+document.addEventListener('click', e => {
+  if (!editorMode) return;
+  const block = e.target.closest('#title-screen h1, #title-screen .sub, #title-screen .enter-block, #title-screen .title-block');
+  if (block && e.target.closest('#title-screen')) selectTitleBlock(block);
+});
+document.addEventListener('keydown', e => {
+  if (!editorMode || !titleSelected) return;
+  const step = e.shiftKey ? 10 : 1;
+  let dx = 0, dy = 0;
+  if (e.key === 'ArrowLeft') dx = -step;
+  else if (e.key === 'ArrowRight') dx = step;
+  else if (e.key === 'ArrowUp') dy = -step;
+  else if (e.key === 'ArrowDown') dy = step;
+  else return;
+  e.preventDefault();
+  const cur = titleSelected.style.transform || '';
+  const m = cur.match(/translate\(([\d.-]+)px,\s*([\d.-]+)px\)/);
+  let x = m ? parseFloat(m[1]) : 0;
+  let y = m ? parseFloat(m[2]) : 0;
+  x += dx; y += dy;
+  titleSelected.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  saveTitle();
+});
+
 loadTitle();
 rehydrateEffects();
 exitEditor();
