@@ -41,6 +41,13 @@ function doGet(e) {
   if (action === 'content') return json_(publicContent_());
   if (action === 'title') return json_(readStore_().title || {});
   if (action === 'media') return json_(media_(e.parameter.id));
+  if (action === 'status') return json_({
+    ok: true,
+    docBuiltAt: Number(PROPS.getProperty('DOC_BUILT_AT') || 0),
+    docDirty: PROPS.getProperty('DOC_DIRTY') === '1',
+    docError: PROPS.getProperty('DOC_ERROR') || '',
+    trigger: ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'обновитьДок'; })
+  });
   return json_({ ok: false, error: 'unknown' });
 }
 
@@ -301,50 +308,65 @@ function buildDocIfDirty_(fromSite) {
   try {
     PROPS.deleteProperty('DOC_DIRTY');
     buildDoc_(readStore_());
+    PROPS.setProperty('DOC_BUILT_AT', String(Date.now()));
+    PROPS.deleteProperty('DOC_ERROR');
   } catch (err) {
     PROPS.setProperty('DOC_DIRTY', '1');
+    PROPS.setProperty('DOC_ERROR', new Date().toISOString() + ' ' + String(err && err.message || err).slice(0, 500));
     throw err;
   } finally {
     lock.releaseLock();
   }
 }
 
+// Документ собирается одним запросом: HTML → Google Doc через Drive API.
+// Построчная сборка через DocumentApp на всём сценарии не укладывалась в лимит времени.
 function buildDoc_(store) {
-  const doc = DocumentApp.openById(DOC_ID);
-  const body = doc.getBody();
-  body.clear();
-  const H = DocumentApp.ParagraphHeading;
+  const html = docHtml_(store);
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + DOC_ID + '?uploadType=media&supportsAllDrives=true', {
+    method: 'patch',
+    contentType: 'text/html; charset=utf-8',
+    payload: Utilities.newBlob(html, 'text/html', 'doc.html').getBytes(),
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() >= 300) throw new Error('Drive ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+}
 
-  body.getParagraphs()[0].setText('Низкий порог').setHeading(H.TITLE);
+function esc_(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function docHtml_(store) {
   const stamp = Utilities.formatDate(new Date(store.updatedAt || Date.now()), 'Asia/Karachi', 'd MMMM yyyy, HH:mm');
-  body.appendParagraph('Текст с сайта на ' + stamp + '. Документ собирается автоматически: правки здесь перезапишутся, править нужно на сайте.')
-    .setHeading(H.NORMAL).editAsText().setItalic(true).setFontSize(9).setForegroundColor('#888888');
-
+  const out = [];
+  out.push('<html><head><meta charset="utf-8"></head><body style="font-family:\'Courier New\',monospace;font-size:11pt;">');
+  out.push('<p class="title" style="font-size:24pt;font-weight:bold;">Низкий порог</p>');
+  out.push('<p style="font-size:9pt;font-style:italic;color:#888888;">Текст с сайта на ' + esc_(stamp) +
+    '. Документ собирается автоматически: правки здесь перезапишутся, править нужно на сайте.</p>');
   const eps = Object.keys(store.episodes).map(Number).sort(function (a, b) { return a - b; });
   eps.forEach(function (n) {
     const ep = store.episodes[String(n)];
-    body.appendParagraph(ep.name || ('Эпизод ' + n)).setHeading(H.HEADING1);
+    out.push('<h1>' + esc_(ep.name || ('Эпизод ' + n)) + '</h1>');
     (ep.scenes || []).forEach(function (scene) {
-      body.appendParagraph(scene.title || '—').setHeading(H.HEADING2);
+      out.push('<h2>' + esc_(scene.title || '—') + '</h2>');
       const conv = htmlToLines_(scene.html || '');
       conv.lines.forEach(function (line) {
-        const p = body.appendParagraph(line.text).setHeading(H.NORMAL);
-        const t = p.editAsText();
-        t.setBold(false).setItalic(false).setFontSize(11).setForegroundColor('#000000');
-        if (line.kind === 'name') { p.setIndentStart(144).setIndentFirstLine(144); t.setBold(true); }
-        else if (line.kind === 'dialogue') { p.setIndentStart(72).setIndentFirstLine(72).setIndentEnd(72); }
-        else if (line.kind === 'paren') { p.setIndentStart(108).setIndentFirstLine(108); t.setItalic(true); }
-        else if (line.kind === 'plaque') { t.setItalic(true); }
-        else { p.setIndentStart(0).setIndentFirstLine(0); }
+        const t = esc_(line.text);
+        if (line.kind === 'name') out.push('<p style="margin-left:2in;font-weight:bold;margin-top:8pt;margin-bottom:0;">' + t + '</p>');
+        else if (line.kind === 'paren') out.push('<p style="margin-left:1.5in;font-style:italic;margin:0 0 0 1.5in;">' + t + '</p>');
+        else if (line.kind === 'dialogue') out.push('<p style="margin-left:1in;margin-right:1in;margin-top:0;margin-bottom:6pt;">' + t + '</p>');
+        else if (line.kind === 'plaque') out.push('<p style="font-style:italic;margin-bottom:6pt;">' + t + '</p>');
+        else if (line.kind === 'media') out.push('<p style="color:#888888;margin-bottom:6pt;">' + t + '</p>');
+        else out.push('<p style="margin-bottom:6pt;">' + t + '</p>');
       });
       conv.notes.forEach(function (note, i) {
-        const p = body.appendParagraph('[' + (i + 1) + '] ' + note).setHeading(H.NORMAL);
-        p.setIndentStart(0).setIndentFirstLine(0);
-        p.editAsText().setItalic(true).setBold(false).setFontSize(9).setForegroundColor('#666666');
+        out.push('<p style="font-size:9pt;font-style:italic;color:#666666;margin:0;">[' + (i + 1) + '] ' + esc_(note) + '</p>');
       });
     });
   });
-  doc.saveAndClose();
+  out.push('</body></html>');
+  return out.join('\n');
 }
 
 /** HTML сцены → строки сценария + сноски. Без DOM: разметка сайта простая. */
@@ -354,11 +376,21 @@ function htmlToLines_(html) {
   html = html.replace(/<h2\b[^>]*class="[^"]*scene-title[^"]*"[^>]*>[\s\S]*?<\/h2>/gi, '');
   html = html.replace(/<button\b[\s\S]*?<\/button>/gi, '');
   // сноски: номер ставим после слова
-  html = html.replace(/<span\b([^>]*\bdata-note="([^"]*)"[^>]*)>([\s\S]*?)<\/span>/gi, function (m, attrs, note, inner) {
-    if (!/footnote/.test(attrs)) return m;
-    notes.push(decode_(note.replace(/<[^>]+>/g, '')));
+  // теги с кавычками внутри атрибутов (в data-note лежит HTML сноски)
+  html = html.replace(/<span\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/span>/gi, function (m, attrs, inner) {
+    const nm = attrs.match(/\bdata-note="([^"]*)"/);
+    if (!nm || !/footnote|technique/.test(attrs)) return m;
+    const noteHtml = decode_(nm[1]);
+    const noteText = decode_(noteHtml
+      .replace(/<img\b[^>]*>/gi, ' [картинка] ')
+      .replace(/<div\b[^>]*class="[^"]*player[^"]*"[\s\S]*?<\/div>\s*<\/div>/gi, ' [песня] ')
+      .replace(/<(iframe|video)\b[\s\S]*?<\/\1>/gi, ' [видео] ')
+      .replace(/<br\s*\/?>|<\/(div|p|figure)>/gi, ' ')
+      .replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+    notes.push(noteText);
     return inner + '[' + notes.length + ']';
   });
+  html = html.replace(/<div\b[^>]*class="[^"]*\bplayer\b[^"]*"[\s\S]*?<\/div>\s*<\/div>/gi, '\n\u0001M[песня]\n');
   // маркеры типов строк
   html = html.replace(/<div\b[^>]*class="([^"]*)"[^>]*>/gi, function (m, cls) {
     if (/\bname\b/.test(cls)) return '\n\u0001N';
@@ -368,21 +400,22 @@ function htmlToLines_(html) {
     return '\n';
   });
   html = html.replace(/<br\s*\/?>|<\/(div|p|h\d|li)>|<(p|li|h\d)\b[^>]*>/gi, '\n');
-  html = html.replace(/<img\b[^>]*>/gi, '\n[изображение]\n').replace(/<(video|audio|iframe)\b[\s\S]*?<\/\1>/gi, '\n[медиа]\n');
+  html = html.replace(/<img\b[^>]*>/gi, '\n\u0001M[картинка]\n').replace(/<(video|iframe)\b[\s\S]*?<\/\1>/gi, '\n\u0001M[видео]\n').replace(/<audio\b[\s\S]*?<\/audio>/gi, '\n\u0001M[песня]\n');
   const text = decode_(html.replace(/<[^>]+>/g, ''));
-  const kinds = { N: 'name', D: 'dialogue', P: 'paren', Q: 'plaque' };
+  const kinds = { N: 'name', D: 'dialogue', P: 'paren', Q: 'plaque', M: 'media' };
   const lines = [];
   text.split('\n').forEach(function (raw) {
     let kind = 'action';
     let s = raw;
-    const m = s.match(/^\u0001([NDPQ])/);
+    const m = s.match(/^\u0001([NDPQM])/);
     if (m) { kind = kinds[m[1]]; s = s.slice(2); }
-    s = s.replace(/\u0001[NDPQ]/g, '').replace(/[ \t ]+/g, ' ').trim();
+    s = s.replace(/\u0001[NDPQM]/g, '').replace(/[ \t ]+/g, ' ').trim();
     if (!s) return;
     if (kind === 'dialogue' && /^\(.*\)$/.test(s)) kind = 'paren';
     // на сайте реплика после имени часто размечена как обычная строка
     const prev = lines[lines.length - 1];
     if (kind === 'action' && prev && (prev.kind === 'name' || prev.kind === 'paren')) kind = 'dialogue';
+    if (kind === 'media' && prev && prev.kind === 'media' && prev.text === s) return; // один плеер — одна строка
     lines.push({ kind: kind, text: s });
   });
   return { lines: lines, notes: notes };
