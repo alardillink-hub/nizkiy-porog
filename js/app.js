@@ -387,7 +387,7 @@ function selectTitleBlock(el) {
 }
 document.addEventListener('click', e => {
   if (!editorMode) return;
-  const block = e.target.closest('#title-screen h1, #title-screen .sub, #title-screen .enter-block, #title-screen .title-block');
+  const block = e.target.closest('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn');
   if (block && e.target.closest('#title-screen')) selectTitleBlock(block);
 });
 document.addEventListener('keydown', e => {
