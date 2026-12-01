@@ -391,10 +391,91 @@ function tickLocalGlitches() {
 }
 window.attachLocalGlitch = attachLocalGlitch;
 
+
+// Censor: pixel blocks that scatter away under the cursor
+const censorState = new Map();
+function setupCensor(el) {
+  if (censorState.has(el)) return;
+  const size = parseInt(el.dataset.censor) || 6;
+  const canvas = document.createElement('canvas');
+  canvas.className = 'censor-layer';
+  canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3;';
+  if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+  el.style.display = 'inline-block';
+  el.appendChild(canvas);
+  const blocks = [];
+  const st = { canvas, blocks, size, mx: -999, my: -999, hover: false };
+  censorState.set(el, st);
+  function layout() {
+    const r = el.getBoundingClientRect();
+    const w = Math.max(2, Math.round(r.width));
+    const h = Math.max(2, Math.round(r.height));
+    canvas.width = w; canvas.height = h;
+    st.blocks = [];
+    const s = st.size;
+    for (let y = 0; y < h; y += s) {
+      for (let x = 0; x < w; x += s) {
+        st.blocks.push({
+          x, y, hx: x, hy: y,
+          ox: 0, oy: 0, tx: 0, ty: 0, op: 1,
+          c: Math.random() > 0.5 ? '#1a1a1e' : '#2a2a30'
+        });
+      }
+    }
+  }
+  layout();
+  el.addEventListener('mousemove', e => {
+    const r = el.getBoundingClientRect();
+    st.mx = e.clientX - r.left;
+    st.my = e.clientY - r.top;
+    st.hover = true;
+    const rad = st.size * 3.5;
+    st.blocks.forEach(b => {
+      const dx = (b.hx + st.size / 2) - st.mx;
+      const dy = (b.hy + st.size / 2) - st.my;
+      const d = Math.hypot(dx, dy);
+      if (d < rad) {
+        const push = (1 - d / rad) * st.size * 4;
+        const ang = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.8;
+        b.tx = Math.cos(ang) * push;
+        b.ty = Math.sin(ang) * push;
+        b.op = d / rad * 0.3;
+      } else {
+        b.tx = 0; b.ty = 0; b.op = 1;
+      }
+    });
+  });
+  el.addEventListener('mouseleave', () => {
+    st.hover = false;
+    st.blocks.forEach(b => { b.tx = 0; b.ty = 0; b.op = 1; });
+  });
+  new ResizeObserver(layout).observe(el);
+}
+function tickCensor() {
+  censorState.forEach((st, el) => {
+    if (!el.isConnected) { st.canvas.remove(); censorState.delete(el); return; }
+    const ctx = st.canvas.getContext('2d');
+    ctx.clearRect(0, 0, st.canvas.width, st.canvas.height);
+    st.blocks.forEach(b => {
+      b.ox += (b.tx - b.ox) * 0.35;
+      b.oy += (b.ty - b.oy) * 0.35;
+      ctx.globalAlpha = b.op;
+      ctx.fillStyle = b.c;
+      ctx.fillRect(b.hx + b.ox, b.hy + b.oy, st.size - 1, st.size - 1);
+    });
+    ctx.globalAlpha = 1;
+  });
+}
+function initCensors() {
+  document.querySelectorAll('[data-censor]').forEach(setupCensor);
+}
+window.initCensors = initCensors;
+
 function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);
   window._fxInterval = setInterval(() => {
     tickLocalGlitches();
+    tickCensor();
     document.querySelectorAll('[data-shake]').forEach(el => {
       const amp = parseFloat(el.dataset.shakeAmp) || 2;
       const speed = parseFloat(el.dataset.shakeSpeed) || 8;
