@@ -172,7 +172,7 @@ function saveTitle() {
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
 }
 function loadTitle() {
-  const url = (TITLE_WEBAPP) ? DOC_WEBAPP_URL + '?action=title' : '';
+  const url = TITLE_WEBAPP ? TITLE_WEBAPP + '?action=title' : '';
   const applyLocal = () => {
     const raw = safeLS.getItem(TITLE_KEY);
     if (raw && raw.trim().startsWith('{')) {
