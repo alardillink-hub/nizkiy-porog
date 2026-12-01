@@ -118,6 +118,7 @@ function saveState() {
 
 
 const TITLE_KEY = 'nizkiy-title-html';
+const TITLE_WEBAPP = 'https://script.google.com/macros/s/AKfycbwXhJajC-ytGSmuUd95YdlZ-BELRFadMiNigCnwKSdUOd5UAF8gbFwWgPO-vnnhoW0/exec';
 function titleParts() {
   return {
     h1: document.querySelector('#title-screen h1'),
@@ -171,7 +172,7 @@ function saveTitle() {
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
 }
 function loadTitle() {
-  const url = (typeof DOC_WEBAPP_URL !== 'undefined' && DOC_WEBAPP_URL) ? DOC_WEBAPP_URL + '?action=title' : '';
+  const url = (TITLE_WEBAPP) ? DOC_WEBAPP_URL + '?action=title' : '';
   const applyLocal = () => {
     const raw = safeLS.getItem(TITLE_KEY);
     if (raw && raw.trim().startsWith('{')) {
@@ -189,10 +190,9 @@ function loadTitle() {
     .catch(() => { applyLocal(); });
 }
 function pushTitleToSite() {
-  if (typeof DOC_WEBAPP_URL === 'undefined' || !DOC_WEBAPP_URL) return;
   const payload = collectTitle();
   safeLS.setItem(TITLE_KEY, JSON.stringify(payload));
-  fetch(DOC_WEBAPP_URL, {
+  fetch(TITLE_WEBAPP, {
     method: 'POST',
     mode: 'no-cors',
     headers: { 'Content-Type': 'text/plain' },
