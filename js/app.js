@@ -122,11 +122,34 @@ function saveTitle() {
   clone.querySelectorAll('.local-glitch, canvas').forEach(c => c.remove());
   safeLS.setItem(TITLE_KEY, clone.innerHTML);
 }
-function loadTitle() {
-  const html = safeLS.getItem(TITLE_KEY);
+function applyTitleHtml(html) {
   const tb = document.querySelector('#title-screen .title-block');
   if (html && tb) tb.innerHTML = html;
 }
+function loadTitle() {
+  fetch('title.json?v=' + Date.now())
+    .then(r => r.ok ? r.json() : null)
+    .then(data => {
+      if (data && data.html) applyTitleHtml(data.html);
+      else applyTitleHtml(safeLS.getItem(TITLE_KEY));
+      if (window.rehydrateEffects) rehydrateEffects();
+    })
+    .catch(() => { applyTitleHtml(safeLS.getItem(TITLE_KEY)); if (window.rehydrateEffects) rehydrateEffects(); });
+}
+function publishTitle() {
+  const tb = document.querySelector('#title-screen .title-block');
+  if (!tb) return;
+  const clone = tb.cloneNode(true);
+  clone.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(c => c.remove());
+  const payload = { html: clone.innerHTML };
+  safeLS.setItem(TITLE_KEY, payload.html);
+  navigator.clipboard.writeText(JSON.stringify(payload)).then(() => {
+    alert('Разметка титула скопирована. Пришли её сюда — запишу в файл сайта для всех.');
+  }).catch(() => {
+    prompt('Скопируй и пришли:', JSON.stringify(payload));
+  });
+}
+window.publishTitle = publishTitle;
 function rehydrateEffects() {
   document.querySelectorAll('[data-bloom]').forEach(el => {
     const radius = el.dataset.bloomRadius || 8;
@@ -318,6 +341,7 @@ function exitEditor() {
   editorToggle.classList.remove('active');
   document.body.classList.remove('editor-mode');
   editorClose.style.display = 'none';
+  const pub = document.getElementById('publish-title'); if (pub) pub.style.display = 'none';
   document.querySelectorAll('.scene-page').forEach(p => p.contentEditable = 'false');
   const tb = document.querySelector('#title-screen .title-block');
   if (tb) tb.contentEditable = 'false';
@@ -336,6 +360,7 @@ function enterEditor() {
   editorToggle.classList.add('active');
   document.body.classList.add('editor-mode'); if (window.markEffectSpans) window.markEffectSpans();
   editorClose.style.display = 'block';
+  const pub = document.getElementById('publish-title'); if (pub) pub.style.display = 'inline';
   document.querySelectorAll('.scene-page').forEach(p => {
     p.contentEditable = 'true';
     p.spellcheck = false;
@@ -451,6 +476,7 @@ if (passInput) passInput.addEventListener('keydown', e => {
 });
 
 if (editorClose) editorClose.addEventListener('click', exitEditor);
+document.getElementById('publish-title')?.addEventListener('click', () => publishTitle());
 
 if (undoBtn) undoBtn.addEventListener('click', () => { if (!undoBtn.disabled) undo(); });
 
