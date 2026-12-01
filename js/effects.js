@@ -322,22 +322,61 @@ function tickLocalGlitches() {
     ctx.clearRect(0, 0, w, h);
     try {
       if (!st.isImg) {
-        const amt = st.f;
-        const bands = 2 + Math.floor(amt * 5);
-        for (let i = 0; i < bands; i++) {
-          const y = Math.random() * h;
-          const bh = 1 + Math.random() * 3;
-          const shift = (Math.random() - 0.3) * w * 0.15 * amt;
-          ctx.fillStyle = Math.random() > 0.5
-            ? 'rgba(255,40,40,' + (0.35 * amt) + ')'
-            : 'rgba(40,220,255,' + (0.28 * amt) + ')';
-          ctx.fillRect(0, y, w, bh);
-          if (Math.random() > 0.5) {
-            ctx.fillStyle = 'rgba(255,255,255,' + (0.15 * amt) + ')';
-            ctx.fillRect(Math.max(0, shift), y, w, 1);
+        const amt = (parseInt(el.dataset.gAmt) || 0) / 100 * st.f;
+        const slice = (parseInt(el.dataset.gSlice) || 0) / 100;
+        const shift = (parseInt(el.dataset.gShift) || 0) / 100;
+        const wave = (parseInt(el.dataset.gWave) || 0) / 100;
+        const sort = (parseInt(el.dataset.gSort) || 0) / 100;
+        const rot = (parseInt(el.dataset.gRot) || 0) / 100;
+        if (amt < 0.01) { st.canvas.style.opacity = '0'; return; }
+        // нарезка полос — только если slice > 0
+        if (slice > 0.01) {
+          const bands = Math.max(1, Math.round(slice * 8));
+          for (let i = 0; i < bands; i++) {
+            const y = Math.random() * h;
+            const bh = 1 + slice * 4;
+            const a = 0.25 * amt * slice;
+            ctx.fillStyle = Math.random() > 0.5
+              ? 'rgba(255,40,40,' + a + ')'
+              : 'rgba(40,220,255,' + a + ')';
+            ctx.fillRect(0, y, w, bh);
           }
         }
-        st.canvas.style.opacity = String(0.85);
+        // сдвиг каналов
+        if (shift > 0.01) {
+          ctx.fillStyle = 'rgba(255,40,40,' + (0.35 * amt * shift) + ')';
+          ctx.fillRect(shift * 6, 0, w, h);
+          ctx.fillStyle = 'rgba(40,220,255,' + (0.3 * amt * shift) + ')';
+          ctx.fillRect(-shift * 6, 0, w, h);
+        }
+        // волна / смаз
+        if (wave > 0.01) {
+          const rows = Math.round(4 + wave * 10);
+          for (let i = 0; i < rows; i++) {
+            const y = (i / rows) * h;
+            const off = Math.sin(now * 0.004 + i) * wave * 12 * amt;
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.08 * amt * wave) + ')';
+            ctx.fillRect(off, y, w, 2);
+          }
+        }
+        // сортировка — вертикальные сдвиги полос
+        if (sort > 0.02) {
+          const n = Math.round(sort * 6);
+          for (let i = 0; i < n; i++) {
+            const y = Math.random() * h;
+            ctx.fillStyle = 'rgba(200,200,220,' + (0.2 * amt * sort) + ')';
+            ctx.fillRect(0, y, w * sort, 1);
+          }
+        }
+        // коррапт
+        if (rot > 0.02) {
+          const dots = Math.round(rot * 30 * amt);
+          for (let i = 0; i < dots; i++) {
+            ctx.fillStyle = 'rgba(255,255,255,' + (0.3 * rot) + ')';
+            ctx.fillRect(Math.random() * w, Math.random() * h, 2, 1);
+          }
+        }
+        st.canvas.style.opacity = String(Math.min(1, 0.3 + amt));
         return;
       }
       if (st.source instanceof HTMLImageElement && st.source.complete && st.source.naturalWidth) {
