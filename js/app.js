@@ -2408,9 +2408,12 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
     if (fxImage && editorMode) {
-      e && e.stopPropagation && e.stopPropagation();
       currentFx = btn.dataset.fx;
-      openImageFxPlaque(currentFx);
+      const p = document.getElementById('img-fx-plaque');
+      const t = document.getElementById('img-fx-title');
+      if (t) t.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
+      if (p) p.style.display = 'block';
+      document.getElementById('fx-panel').style.display = 'none';
       return;
     }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
@@ -2565,6 +2568,19 @@ function openFxEditor(id) {
   document.getElementById('fx-panel').style.display = 'block';
   setTopButtonsVisible(false);
 }
+document.getElementById('img-fx-apply')?.addEventListener('click', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  if (!fxImage || !currentFx) return;
+  const amt = document.getElementById('img-fx-amt')?.value || 40;
+  if (currentFx === 'glitch') { imgSet(fxImage, 'gAmt', amt); }
+  applyImageFx(fxImage, currentFx);
+  document.getElementById('img-fx-plaque').style.display = 'none';
+});
+document.getElementById('img-fx-cancel')?.addEventListener('click', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  document.getElementById('img-fx-plaque').style.display = 'none';
+});
+function imgSet(img, key, val) { if (img) img.dataset[key] = val; }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
   if (fxImage && fxImage.tagName === 'IMG' && currentFx) { applyImageFx(fxImage, currentFx); saveState(); closeImageFxPlaque(); return; }
   if (!fxRange || !currentFx) return;
