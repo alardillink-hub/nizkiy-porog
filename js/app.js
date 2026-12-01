@@ -513,9 +513,9 @@ document.addEventListener('keydown', e => {
   saveTitle();
 });
 
-loadTitle();
-rehydrateEffects();
-exitEditor();
+try { loadTitle(); } catch (e) { console.error(e); }
+try { rehydrateEffects(); } catch (e) {}
+try { exitEditor(); } catch (e) {}
 
 (function initTheme() {
   const key = 'nizkiy-theme';
