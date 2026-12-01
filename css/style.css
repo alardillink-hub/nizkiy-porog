@@ -799,4 +799,6 @@ html[data-theme="light"] .episode-item {
 .editor-mode #title-screen h1, .editor-mode #title-screen .sub { cursor: text; }
 
 .editor-mode #title-screen .t-selected { outline: 1px solid #d4af37; outline-offset: 4px; }
-#title-screen h1, #title-screen .sub, #title-screen .enter-block { display: inline-block; }
+#title-screen h1, #title-screen .sub { display: inline-block; }
+.enter-block { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+#title-screen #reader-name, #title-screen #enter-btn { display: block; }
