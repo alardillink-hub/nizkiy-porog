@@ -195,12 +195,25 @@ function loadTitle() {
 function pushTitleToSite() {
   const payload = collectTitle();
   safeLS.setItem(TITLE_KEY, JSON.stringify(payload));
+  const scenes = (typeof serializeEpisode === 'function' && currentEpisode) ? serializeEpisode(currentEpisode) : [];
   fetch(TITLE_WEBAPP, {
     method: 'POST',
     mode: 'no-cors',
     headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify({ token: 'np-7k3m9x2q', action: 'save_title', title: payload })
+    body: JSON.stringify({
+      token: 'np-7k3m9x2q',
+      action: 'save_content',
+      title: payload,
+      episode: currentEpisode || 2,
+      scenes: scenes
+    })
   }).catch(() => {});
+}
+function applyRemoteScenes(ep, scenes) {
+  if (!scenes || !scenes.length) return;
+  const pages = document.querySelectorAll('.scene-page');
+  scenes.forEach((s, i) => { if (pages[i] && s.html) pages[i].innerHTML = s.html; });
+  if (window.rehydrateEffects) rehydrateEffects();
 }
 function publishTitle() {
   const payload = collectTitle();
@@ -894,6 +907,15 @@ async function loadEpisode(ep) {
   }
   setTimeout(restoreBookmark, 300);
   setTimeout(restoreFromHash, 400);
+  if (TITLE_WEBAPP) {
+    fetch(TITLE_WEBAPP + '?action=content')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.episodes && data.episodes[ep]) applyRemoteScenes(ep, data.episodes[ep]);
+        if (data && data.title) applyTitleData(data.title);
+      })
+      .catch(() => {});
+  }
 }
 
 function renderScenes() {
