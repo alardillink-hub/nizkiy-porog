@@ -1322,8 +1322,7 @@ function openNote(html, title, sourceSpan) {
     content.style.padding = '0.2rem 0';
     content.style.minHeight = '120px';
     document.getElementById('note-actions').style.display = 'flex';
-    const row = document.getElementById('note-url-row');
-    if (row) row.style.display = 'none';
+    document.getElementById('note-url-row')?.remove();
     content.querySelectorAll('img').forEach(img => { img.contentEditable = 'false'; img.style.pointerEvents = 'auto'; img.style.cursor = 'pointer'; });
   } else {
     content.contentEditable = 'false';
@@ -1351,16 +1350,31 @@ document.getElementById('note-save')?.addEventListener('click', () => {
   document.getElementById('note-actions').style.display = 'none';
   document.getElementById('note-content').contentEditable = 'false';
   document.getElementById('note-content').style.outline = 'none';
-  const row = document.getElementById('note-url-row');
-  if (row) row.style.display = 'none';
+  document.getElementById('note-url-row')?.remove();
 });
 
 document.getElementById('note-add-img')?.addEventListener('click', (e) => {
   e.preventDefault(); e.stopPropagation();
-  const row = document.getElementById('note-url-row');
-  if (!row) return;
-  row.style.display = row.style.display === 'flex' ? 'none' : 'flex';
-  if (row.style.display === 'flex') document.getElementById('note-url-input')?.focus();
+  let row = document.getElementById('note-url-row');
+  if (row) { row.remove(); return; }
+  row = document.createElement('div');
+  row.id = 'note-url-row';
+  row.style.cssText = 'display:flex; gap:0.4rem; margin:0.6rem 0;';
+  row.innerHTML = '<input id="note-url-input" type="text" placeholder="url картинки" style="flex:1; background:#111; border:1px solid #333; color:#ddd; padding:0.35rem 0.5rem; font-family:inherit; border-radius:3px;"><button id="note-url-ok" type="button" style="background:var(--accent); color:#000; border:none; padding:0.35rem 0.6rem; cursor:pointer; border-radius:3px;">вставить</button>';
+  document.getElementById('note-content').before(row);
+  row.querySelector('#note-url-ok').addEventListener('click', ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const url = row.querySelector('#note-url-input').value.trim();
+    const box = document.getElementById('note-content');
+    if (!url || !box) return;
+    const img = document.createElement('img');
+    img.src = url;
+    img.contentEditable = 'false';
+    img.style.cssText = 'max-width:100%; height:auto; display:block; margin:0.6rem 0; border-radius:3px; cursor:pointer;';
+    box.appendChild(img);
+    row.remove();
+  });
+  row.querySelector('#note-url-input').focus();
 });
 
 document.getElementById('note-cancel')?.addEventListener('click', () => {
@@ -1370,8 +1384,7 @@ document.getElementById('note-cancel')?.addEventListener('click', () => {
   document.getElementById('note-actions').style.display = 'none';
   document.getElementById('note-content').contentEditable = 'false';
   document.getElementById('note-content').style.outline = 'none';
-  const row = document.getElementById('note-url-row');
-  if (row) row.style.display = 'none';
+  document.getElementById('note-url-row')?.remove();
   closeNote();
 });
 
