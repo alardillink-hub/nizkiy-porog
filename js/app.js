@@ -118,40 +118,80 @@ function saveState() {
 
 
 const TITLE_KEY = 'nizkiy-title-html';
+function titleParts() {
+  return {
+    h1: document.querySelector('#title-screen h1'),
+    sub: document.querySelector('#title-screen .sub'),
+    name: document.getElementById('reader-name'),
+    btn: document.getElementById('enter-btn')
+  };
+}
+function readOffset(el) {
+  if (!el) return { x: 0, y: 0 };
+  if (el.dataset.x != null && el.dataset.y != null) {
+    return { x: parseFloat(el.dataset.x) || 0, y: parseFloat(el.dataset.y) || 0 };
+  }
+  const m = (el.style.transform || '').match(/translate\(([\d.-]+)px,\s*([\d.-]+)px\)/);
+  return m ? { x: parseFloat(m[1]) || 0, y: parseFloat(m[2]) || 0 } : { x: 0, y: 0 };
+}
+function writeOffset(el, x, y) {
+  if (!el) return;
+  el.dataset.x = String(x);
+  el.dataset.y = String(y);
+  el.style.position = 'relative';
+  el.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+}
+function collectTitle() {
+  const p = titleParts();
+  const pack = el => {
+    if (!el) return null;
+    const o = readOffset(el);
+    return { text: (el.textContent || el.value || '').trim(), x: o.x, y: o.y };
+  };
+  return {
+    h1: pack(p.h1),
+    sub: pack(p.sub),
+    name: pack(p.name),
+    btn: pack(p.btn)
+  };
+}
+function applyTitleData(data) {
+  if (!data) return;
+  const p = titleParts();
+  if (data.h1 && p.h1) { if (data.h1.text) p.h1.textContent = data.h1.text; writeOffset(p.h1, data.h1.x || 0, data.h1.y || 0); }
+  if (data.sub && p.sub) { if (data.sub.text) p.sub.textContent = data.sub.text; writeOffset(p.sub, data.sub.x || 0, data.sub.y || 0); }
+  if (data.name && p.name) writeOffset(p.name, data.name.x || 0, data.name.y || 0);
+  if (data.btn && p.btn) {
+    if (data.btn.text) p.btn.textContent = data.btn.text;
+    writeOffset(p.btn, data.btn.x || 0, data.btn.y || 0);
+  }
+}
 function saveTitle() {
   if (window.restoreScrambles) window.restoreScrambles();
-  const tb = document.querySelector('#title-screen .title-block');
-  if (!tb) return;
-  const clone = tb.cloneNode(true);
-  clone.querySelectorAll('.local-glitch, canvas').forEach(c => c.remove());
-  safeLS.setItem(TITLE_KEY, clone.innerHTML);
-}
-function applyTitleHtml(html) {
-  const tb = document.querySelector('#title-screen .title-block');
-  if (html && tb) tb.innerHTML = html;
+  safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
 }
 function loadTitle() {
   fetch('title.json?v=' + Date.now())
     .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (data && data.html) applyTitleHtml(data.html);
-      else applyTitleHtml(safeLS.getItem(TITLE_KEY));
+      if (data && data.h1) applyTitleData(data);
+      else {
+        const raw = safeLS.getItem(TITLE_KEY);
+        if (raw && raw.trim().startsWith('{')) {
+          try { applyTitleData(JSON.parse(raw)); } catch (e) {}
+        }
+      }
       if (window.rehydrateEffects) rehydrateEffects();
     })
-    .catch(() => { applyTitleHtml(safeLS.getItem(TITLE_KEY)); if (window.rehydrateEffects) rehydrateEffects(); });
+    .catch(() => {});
 }
 function publishTitle() {
-  const tb = document.querySelector('#title-screen .title-block');
-  if (!tb) return;
-  const clone = tb.cloneNode(true);
-  clone.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(c => c.remove());
-  const payload = { html: clone.innerHTML };
-  safeLS.setItem(TITLE_KEY, payload.html);
-  navigator.clipboard.writeText(JSON.stringify(payload)).then(() => {
-    alert('Разметка титула скопирована. Пришли её сюда — запишу в файл сайта для всех.');
-  }).catch(() => {
-    prompt('Скопируй и пришли:', JSON.stringify(payload));
-  });
+  const payload = collectTitle();
+  safeLS.setItem(TITLE_KEY, JSON.stringify(payload));
+  const text = JSON.stringify(payload);
+  navigator.clipboard.writeText(text).then(() => {
+    alert('Координаты титула скопированы. Пришли их сюда — запишу на сайт для всех.');
+  }).catch(() => { prompt('Скопируй и пришли:', text); });
 }
 window.publishTitle = publishTitle;
 function rehydrateEffects() {
@@ -450,12 +490,10 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'ArrowDown') dy = step;
   else return;
   e.preventDefault();
-  const cur = titleSelected.style.transform || '';
-  const m = cur.match(/translate\(([\d.-]+)px,\s*([\d.-]+)px\)/);
-  let x = m ? parseFloat(m[1]) : 0;
-  let y = m ? parseFloat(m[2]) : 0;
+  let x = parseFloat(titleSelected.dataset.x) || 0;
+  let y = parseFloat(titleSelected.dataset.y) || 0;
   x += dx; y += dy;
-  titleSelected.style.transform = 'translate(' + x + 'px, ' + y + 'px)';
+  writeOffset(titleSelected, x, y);
   updateAlignGuides();
   saveTitle();
 });
