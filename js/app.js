@@ -113,6 +113,20 @@ function saveState() {
 }
 
 
+
+const TITLE_KEY = 'nizkiy-title-html';
+function saveTitle() {
+  const tb = document.querySelector('#title-screen .title-block');
+  if (!tb) return;
+  const clone = tb.cloneNode(true);
+  clone.querySelectorAll('.local-glitch, canvas').forEach(c => c.remove());
+  safeLS.setItem(TITLE_KEY, clone.innerHTML);
+}
+function loadTitle() {
+  const html = safeLS.getItem(TITLE_KEY);
+  const tb = document.querySelector('#title-screen .title-block');
+  if (html && tb) tb.innerHTML = html;
+}
 function rehydrateEffects() {
   document.querySelectorAll('[data-bloom]').forEach(el => {
     const radius = el.dataset.bloomRadius || 8;
@@ -304,6 +318,8 @@ function exitEditor() {
   document.body.classList.remove('editor-mode');
   editorClose.style.display = 'none';
   document.querySelectorAll('.scene-page').forEach(p => p.contentEditable = 'false');
+  const tb = document.querySelector('#title-screen .title-block');
+  if (tb) tb.contentEditable = 'false';
   document.getElementById('add-episode').style.display = 'none';
   document.getElementById('del-episode').style.display = 'none';
   document.getElementById('add-scene').style.display = 'none';
@@ -323,6 +339,8 @@ function enterEditor() {
     p.contentEditable = 'true';
     p.spellcheck = false;
   });
+  const tb = document.querySelector('#title-screen .title-block');
+  if (tb) { tb.contentEditable = 'true'; tb.spellcheck = false; }
   document.getElementById('add-episode').style.display = 'block';
   document.getElementById('del-episode').style.display = 'block';
   document.getElementById('add-scene').style.display = 'block';
@@ -331,6 +349,8 @@ function enterEditor() {
   updateUndoUI();
 }
 
+loadTitle();
+rehydrateEffects();
 exitEditor();
 
 (function initTheme() {
@@ -690,6 +710,8 @@ async function loadEpisode(ep) {
     p.contentEditable = 'true';
     p.spellcheck = false;
   });
+  const tb = document.querySelector('#title-screen .title-block');
+  if (tb) { tb.contentEditable = 'true'; tb.spellcheck = false; }
   }
   setTimeout(restoreBookmark, 300);
   setTimeout(restoreFromHash, 400);
@@ -717,6 +739,8 @@ function renderScenes() {
     p.contentEditable = 'true';
     p.spellcheck = false;
   });
+  const tb = document.querySelector('#title-screen .title-block');
+  if (tb) { tb.contentEditable = 'true'; tb.spellcheck = false; }
   }
 }
 
@@ -2063,5 +2087,6 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
   renderFxStack(span);
   document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
   startEffects();
+  saveTitle();
 });
 
