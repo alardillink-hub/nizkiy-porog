@@ -147,7 +147,10 @@ function collectTitle() {
   const pack = el => {
     if (!el) return null;
     const o = readOffset(el);
-    return { text: (el.textContent || el.value || '').trim(), x: o.x, y: o.y };
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(c => c.remove());
+    clone.removeAttribute('contenteditable');
+    return { text: (el.textContent || el.value || '').trim(), x: o.x, y: o.y, html: clone.innerHTML };
   };
   return {
     h1: pack(p.h1),
@@ -159,8 +162,8 @@ function collectTitle() {
 function applyTitleData(data) {
   if (!data) return;
   const p = titleParts();
-  if (data.h1 && p.h1) { if (data.h1.text) p.h1.textContent = data.h1.text; writeOffset(p.h1, data.h1.x || 0, data.h1.y || 0); }
-  if (data.sub && p.sub) { if (data.sub.text) p.sub.textContent = data.sub.text; writeOffset(p.sub, data.sub.x || 0, data.sub.y || 0); }
+  if (data.h1 && p.h1) { if (data.h1.html) p.h1.innerHTML = data.h1.html; else if (data.h1.text) p.h1.textContent = data.h1.text; writeOffset(p.h1, data.h1.x || 0, data.h1.y || 0); }
+  if (data.sub && p.sub) { if (data.sub.html) p.sub.innerHTML = data.sub.html; else if (data.sub.text) p.sub.textContent = data.sub.text; writeOffset(p.sub, data.sub.x || 0, data.sub.y || 0); }
   if (data.name && p.name) writeOffset(p.name, data.name.x || 0, data.name.y || 0);
   if (data.btn && p.btn) {
     if (data.btn.text) p.btn.textContent = data.btn.text;
@@ -2121,13 +2124,18 @@ function closeFxPanel() {
   if (window.markEffectSpans) window.markEffectSpans();
 }
 document.querySelectorAll('[data-fx]').forEach(btn => {
+  btn.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const sel = window.getSelection();
+    if (sel.rangeCount && !sel.isCollapsed) fxRange = sel.getRangeAt(0).cloneRange();
+  });
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
-    if (!sel.rangeCount || sel.isCollapsed) return;
+    if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
+    if (sel.rangeCount && !sel.isCollapsed) fxRange = sel.getRangeAt(0).cloneRange();
+    if (!fxRange) return;
     currentFx = btn.dataset.fx;
-    fxRange = sel.getRangeAt(0).cloneRange();
-    stackEl = fxHostFromRange(fxRange);
-    renderFxStack(stackEl);
+    try { stackEl = fxHostFromRange(fxRange); renderFxStack(stackEl); } catch (err) { console.error(err); }
     const title = document.getElementById('fx-title');
     if (title) title.textContent = {scramble:'Рандомизация',glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
     showFxOpt('fx-scramble-opts', currentFx === 'scramble');
