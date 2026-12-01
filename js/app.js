@@ -2367,6 +2367,37 @@ function closeImageFxPlaque() {
   const stack = document.getElementById('fx-stack');
   if (stack) stack.style.display = '';
 }
+
+function openImageFxCard(type) {
+  currentFx = type;
+  document.getElementById('fx-panel').style.display = 'none';
+  let card = document.getElementById('img-fx-card');
+  if (!card) {
+    card = document.createElement('div');
+    card.id = 'img-fx-card';
+    document.body.appendChild(card);
+  }
+  const fields = {
+    glitch: [['gAmt','Сила',0,100,40],['gShift','Сдвиг каналов',0,100,83],['gWave','Волна / смаз',0,100,32],['gSlice','Нарезка полос',0,100,4],['gSort','Сортировка',0,100,11],['gRot','Коррапт',0,100,0],['gRamp','Время, мс',100,3000,600]],
+    bloom: [['bloomRadius','Радиус',1,30,8],['bloomInt','Интенсивность',0,100,60],['bloomBright','Яркость',0,100,70]],
+    shake: [['shakeAmp','Амплитуда',0,20,2],['shakeSpeed','Скорость',1,30,8]],
+    censor: [['censor','Размер',2,24,8]]
+  }[type] || [];
+  const names = {glitch:'Глитч',bloom:'Бирюза',shake:'Дрожание',censor:'Цензура'};
+  card.style.cssText = 'position:fixed; left:16px; top:70px; width:280px; z-index:400; background:#1c1c20; border:1px solid #3a3a3e; border-radius:8px; padding:14px; box-shadow:0 10px 30px rgba(0,0,0,0.6);';
+  card.innerHTML = '<div style="color:#d4af37; font-size:14px; margin-bottom:10px;">' + (names[type] || 'Эффект') + '</div>' +
+    fields.map(f => '<label style="display:block; color:#aaa; font-size:12px; margin:8px 0 2px;">' + f[1] + '</label><input data-k="' + f[0] + '" type="range" min="' + f[2] + '" max="' + f[3] + '" value="' + f[4] + '" style="width:100%;">').join('') +
+    '<div style="display:flex; gap:8px; margin-top:12px;"><button id="imgfx-ok" type="button" style="background:#d4af37; color:#000; border:none; padding:6px 12px; border-radius:4px; cursor:pointer;">применить</button><button id="imgfx-no" type="button" style="background:transparent; border:1px solid #444; color:#ccc; padding:6px 12px; border-radius:4px; cursor:pointer;">отмена</button></div>';
+  card.querySelector('#imgfx-ok').onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (!fxImage) return;
+    card.querySelectorAll('input[data-k]').forEach(inp => { fxImage.dataset[inp.dataset.k] = inp.value; });
+    if (type === 'glitch') fxImage.dataset.glitch = '1';
+    applyImageFx(fxImage, type);
+    card.remove();
+  };
+  card.querySelector('#imgfx-no').onclick = (e) => { e.preventDefault(); e.stopPropagation(); card.remove(); };
+}
 function applyImageFx(img, type) {
   if (!img) return;
   if (type === 'glitch') {
@@ -2409,21 +2440,9 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
     const sel = window.getSelection();
     if (fxImage && editorMode) {
       currentFx = btn.dataset.fx;
-      applyImageFx(fxImage, currentFx);
+      openImageFxCard(currentFx);
       const fn = document.getElementById('footnote-editor');
       if (fn) fn.style.display = 'block';
-      const note = document.getElementById('note-panel');
-      if (note && note.classList.contains('open')) note.style.display = '';
-      const panel = document.getElementById('fx-panel');
-      panel.style.cssText = 'display:block; position:fixed; left:12px; top:64px; width:300px; height:auto; max-height:80vh; overflow:auto; z-index:230; background:#16161a; border:1px solid #333; border-radius:8px; padding:1rem; box-shadow:0 8px 28px rgba(0,0,0,0.5);';
-      const title = document.getElementById('fx-title');
-      if (title) title.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
-      try { renderFxStack(fxImage); } catch (err) { console.error(err); }
-      showFxOpt('fx-scramble-opts', false);
-      showFxOpt('fx-glitch-opts', currentFx === 'glitch');
-      showFxOpt('fx-censor-opts', currentFx === 'censor');
-      showFxOpt('fx-bloom-opts', currentFx === 'bloom');
-      showFxOpt('fx-shake-opts', currentFx === 'shake');
       return;
     }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
