@@ -526,7 +526,8 @@ document.addEventListener('keydown', e => {
 
 try { loadTitle(); } catch (e) { console.error(e); }
 try { rehydrateEffects(); } catch (e) {}
-try { exitEditor(); } catch (e) {}
+editorMode = false;
+if (editorToggle) editorToggle.classList.remove('active');
 
 (function initTheme() {
   const key = 'nizkiy-theme';
