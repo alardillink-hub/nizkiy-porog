@@ -175,17 +175,17 @@ function saveTitle() {
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
 }
 function loadTitle() {
-  const url = TITLE_WEBAPP ? TITLE_WEBAPP + '?action=content' : '';
-  if (!url) { document.documentElement.classList.add('title-ready'); return; }
+  const url = TITLE_WEBAPP ? TITLE_WEBAPP + '?action=title&t=' + Date.now() : '';
+  const show = () => document.documentElement.classList.add('title-ready');
+  if (!url) { show(); return; }
   fetch(url)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
-      const title = (data && data.title) || (data && data.h1 ? data : null);
-      if (title && title.h1) applyTitleData(title);
-      document.documentElement.classList.add('title-ready');
+      if (data && data.h1) applyTitleData(data);
+      show();
       if (window.rehydrateEffects) rehydrateEffects();
     })
-    .catch(() => { document.documentElement.classList.add('title-ready'); });
+    .catch(() => show());
 }
 function pushTitleToSite() {
   const payload = collectTitle();
