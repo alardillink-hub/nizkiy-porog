@@ -220,7 +220,15 @@ function publishTitle() {
 }
 window.publishTitle = publishTitle;
 function rehydrateEffects() {
+  document.querySelectorAll('img[data-bloom]').forEach(img => {
+    const r = img.dataset.bloomRadius || 8, glow = (img.dataset.bloomInt || 60) / 100, bright = img.dataset.bloomBright || 70;
+    img.style.filter = 'drop-shadow(0 0 ' + r + 'px rgba(60,220,210,' + glow + ')) brightness(' + (1 + bright/200) + ') saturate(1.3)';
+  });
+  document.querySelectorAll('img[data-censor]').forEach(img => {
+    img.style.filter = 'blur(' + (parseInt(img.dataset.censor) / 2) + 'px)';
+  });
   document.querySelectorAll('[data-bloom]').forEach(el => {
+    if (el.tagName === 'IMG') return;
     const radius = el.dataset.bloomRadius || 8;
     const intensity = el.dataset.bloomInt || 60;
     const bright = el.dataset.bloomBright || 70;
@@ -2248,6 +2256,48 @@ function closeFxPanel() {
   setTopButtonsVisible(true);
   if (window.markEffectSpans) window.markEffectSpans();
 }
+
+let fxImage = null;
+document.addEventListener('click', e => {
+  if (!editorMode) return;
+  const img = e.target.closest('img');
+  if (!img || !img.closest('#main, #title-screen, #note-content, #fn-editor')) return;
+  document.querySelectorAll('img.fx-selected').forEach(i => i.classList.remove('fx-selected'));
+  fxImage = img;
+  img.classList.add('fx-selected');
+});
+function applyImageFx(img, type) {
+  if (!img) return;
+  if (type === 'glitch') {
+    img.dataset.glitch = '1';
+    img.dataset.gAmt = document.getElementById('fx-g-amt')?.value || 40;
+    img.classList.add('fx-glitch');
+    const host = img.parentElement || img;
+    if (window.attachLocalGlitch) window.attachLocalGlitch(host, img);
+  } else if (type === 'bloom') {
+    const radius = document.getElementById('fx-bloom-radius')?.value || 8;
+    const intensity = document.getElementById('fx-bloom-int')?.value || 60;
+    const bright = document.getElementById('fx-bloom-bright')?.value || 70;
+    img.dataset.bloom = '1';
+    img.dataset.bloomRadius = radius;
+    img.dataset.bloomInt = intensity;
+    img.dataset.bloomBright = bright;
+    img.classList.add('fx-bloom');
+    const glow = intensity / 100, r = radius;
+    img.style.filter = 'drop-shadow(0 0 ' + r + 'px rgba(60,220,210,' + glow + ')) brightness(' + (1 + bright/200) + ') saturate(1.3)';
+  } else if (type === 'shake') {
+    img.dataset.shake = '1';
+    img.dataset.shakeAmp = document.getElementById('fx-shake-amp')?.value || 2;
+    img.dataset.shakeSpeed = document.getElementById('fx-shake-speed')?.value || 8;
+    img.classList.add('fx-shake');
+    img.style.display = 'block';
+  } else if (type === 'censor') {
+    img.dataset.censor = document.getElementById('fx-censor-val')?.value || 8;
+    img.classList.add('fx-censor');
+    img.style.filter = 'blur(' + (parseInt(img.dataset.censor) / 2) + 'px)';
+  }
+  if (window.startEffects) window.startEffects();
+}
 document.querySelectorAll('[data-fx]').forEach(btn => {
   btn.addEventListener('mousedown', e => {
     e.preventDefault();
@@ -2256,6 +2306,15 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
   });
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
+    if (fxImage && editorMode) {
+      currentFx = btn.dataset.fx;
+      stackEl = fxImage;
+      try { renderFxStack(fxImage); } catch (err) {}
+      const panel = document.getElementById('fx-panel');
+      if (panel) panel.style.display = 'block';
+      setTopButtonsVisible(false);
+      return;
+    }
     if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
     if (sel.rangeCount && !sel.isCollapsed) fxRange = sel.getRangeAt(0).cloneRange();
     if (!fxRange) return;
@@ -2408,6 +2467,7 @@ function openFxEditor(id) {
   setTopButtonsVisible(false);
 }
 document.getElementById('fx-apply')?.addEventListener('click', () => {
+  if (fxImage && fxImage.tagName === 'IMG') { applyImageFx(fxImage, currentFx); renderFxStack(fxImage); saveState(); return; }
   if (!fxRange || !currentFx) return;
   const existing = fxHostFromRange(fxRange);
   if (existing) {
