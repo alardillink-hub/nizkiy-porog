@@ -795,7 +795,6 @@ html[data-theme="light"] .episode-item {
 #editor-group, #fx-toggle, #theme-toggle, #comments-toggle, #editor-toggle, #editor-close { z-index: 120; }
 #fx-panel { z-index: 140 !important; }
 #toolbar { z-index: 130 !important; }
-.editor-mode #title-screen .title-block { outline: 1px dashed rgba(212,175,55,0.4); }
 .editor-mode #title-screen h1, .editor-mode #title-screen .sub { cursor: text; }
 
 .editor-mode #title-screen .t-selected { outline: 1px solid #d4af37; outline-offset: 4px; }
