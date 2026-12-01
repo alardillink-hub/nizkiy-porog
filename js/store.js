@@ -303,9 +303,16 @@ async function uploadMedia(file) {
 
 // Аудио с Диска: Диск запрещает проигрывать свои файлы на чужих сайтах,
 // поэтому файл берём через скрипт и кладём в кэш браузера.
-const driveUrls = new Map();
-async function driveAudioUrl(id) {
-  if (driveUrls.has(id)) return driveUrls.get(id);
+const driveUrls = new Map();   // id → Promise<blob-url>; общий для предзагрузки и нажатия
+function driveAudioUrl(id) {
+  if (!driveUrls.has(id)) {
+    const p = loadDriveAudio(id);
+    driveUrls.set(id, p);
+    p.catch(() => driveUrls.delete(id)); // при ошибке можно попробовать снова
+  }
+  return driveUrls.get(id);
+}
+async function loadDriveAudio(id) {
   const key = new Request(location.origin + '/__np-media/' + encodeURIComponent(id));
   let blob = null;
   try { const c = await caches.open('np-media'); const hit = await c.match(key); if (hit) blob = await hit.blob(); } catch (e) {}
@@ -315,10 +322,18 @@ async function driveAudioUrl(id) {
     blob = await fetch('data:' + (r.type || 'audio/mpeg') + ';base64,' + r.data).then(x => x.blob());
     try { const c = await caches.open('np-media'); await c.put(key, new Response(blob, { headers: { 'Content-Type': blob.type } })); } catch (e) {}
   }
-  const url = URL.createObjectURL(blob);
-  driveUrls.set(id, url);
-  return url;
+  return URL.createObjectURL(blob);
 }
+
+// Предзагрузка: песня начинает грузиться, когда плеер появился на экране.
+const drivePrefetch = ('IntersectionObserver' in window) ? new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    drivePrefetch.unobserve(e.target);
+    const a = e.target.querySelector('audio[data-drive]');
+    if (a) driveAudioUrl(a.dataset.drive).catch(() => {});
+  });
+}, { rootMargin: '200px' }) : null;
 
 // Приводит аудио с Диска к одному жёлтому плееру. Чинит и то, что успела
 // сохранить прошлая версия: плеер Диска вместо <audio>, голый <audio controls>.
@@ -340,6 +355,7 @@ function prepareDriveAudio(root) {
       a.replaceWith(p);
     }
   });
+  if (drivePrefetch) (root || document).querySelectorAll('.player').forEach(p => { if (p.querySelector('audio[data-drive]')) drivePrefetch.observe(p); });
 }
 const driveAudioFallback = prepareDriveAudio; // старое имя
 
