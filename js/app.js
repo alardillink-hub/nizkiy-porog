@@ -175,23 +175,17 @@ function saveTitle() {
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
 }
 function loadTitle() {
-  const url = TITLE_WEBAPP ? TITLE_WEBAPP + '?action=title' : '';
-  const applyLocal = () => {
-    const raw = safeLS.getItem(TITLE_KEY);
-    if (raw && raw.trim().startsWith('{')) {
-      try { applyTitleData(JSON.parse(raw)); } catch (e) {}
-    }
-  };
-  if (!url) { applyLocal(); document.documentElement.classList.add('title-ready'); return; }
+  const url = TITLE_WEBAPP ? TITLE_WEBAPP + '?action=content' : '';
+  if (!url) { document.documentElement.classList.add('title-ready'); return; }
   fetch(url)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
-      if (data && data.h1) { applyTitleData(data); safeLS.setItem(TITLE_KEY, JSON.stringify(data)); }
-      else applyLocal();
+      const title = (data && data.title) || (data && data.h1 ? data : null);
+      if (title && title.h1) applyTitleData(title);
       document.documentElement.classList.add('title-ready');
       if (window.rehydrateEffects) rehydrateEffects();
     })
-    .catch(() => { applyLocal(); document.documentElement.classList.add('title-ready'); });
+    .catch(() => { document.documentElement.classList.add('title-ready'); });
 }
 function pushTitleToSite() {
   const payload = collectTitle();
