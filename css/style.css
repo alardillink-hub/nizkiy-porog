@@ -855,3 +855,11 @@ html[data-theme="light"] .plaque {
   border: 1px solid rgba(140, 110, 50, 0.22);
   color: #2a261c;
 }
+
+@keyframes imgShake {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(var(--shake, 2px), calc(var(--shake, 2px) * -0.6)); }
+  50% { transform: translate(calc(var(--shake, 2px) * -1), var(--shake, 2px)); }
+  75% { transform: translate(var(--shake, 2px), calc(var(--shake, 2px) * 0.4)); }
+  100% { transform: translate(0, 0); }
+}
