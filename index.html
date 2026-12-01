@@ -179,6 +179,10 @@
     <button id="fn-insert-yt" type="button" title="видео" style="background:transparent; border:1px solid #333; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px;">▶</button>
     <button id="fn-insert-link" type="button" title="ссылка" style="background:transparent; border:1px solid #333; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px;">🔗</button>
   </div>
+  <div id="fn-url-row" style="display:none; gap:0.4rem; margin:0.4rem 0 0.6rem;">
+    <input id="fn-url-input" type="text" placeholder="url картинки, видео или ссылки" style="flex:1; background:#111; border:1px solid #333; color:#ddd; padding:0.35rem 0.5rem; font-family:inherit; border-radius:3px;">
+    <button id="fn-url-ok" type="button" style="background:var(--accent); color:#000; border:none; padding:0.35rem 0.6rem; cursor:pointer; border-radius:3px;">вставить</button>
+  </div>
   <div id="fn-editor" contenteditable="true" spellcheck="false" style="min-height:180px; background:#111; border:1px solid #333; padding:0.8rem; border-radius:4px; color:#ddd; line-height:1.5; outline:none;"></div>
   <div style="margin-top:1rem; display:flex; gap:0.6rem;">
     <button id="fn-save" style="background:var(--accent); color:#000; border:none; padding:0.5rem 1rem; cursor:pointer; font-family:inherit; border-radius:3px;">сохранить</button>
@@ -246,7 +250,7 @@
 </div>
 
 <script src="js/effects.js?v=23"></script>
-<script src="js/app.js?v=62"></script>
+<script src="js/app.js?v=63"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
