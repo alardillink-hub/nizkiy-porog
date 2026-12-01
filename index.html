@@ -150,12 +150,14 @@
     <h3 id="note-title" style="margin:0;">Сноска</h3>
     <div id="note-actions" style="display:none; gap:0.4rem;">
       <button id="note-add-img" type="button" title="картинка" style="background:transparent; border:1px solid #444; color:#ccc; padding:0.3rem 0.5rem; cursor:pointer; border-radius:3px; font-size:0.8rem;">🖼</button>
-      <button id="note-save" style="background:var(--accent); color:#000; border:none; padding:0.3rem 0.7rem; cursor:pointer; font-family:inherit; border-radius:3px; font-size:0.8rem;">сохранить</button>
       <button id="note-cancel" style="background:transparent; border:none; color:#ccc; font-size:1.2rem; cursor:pointer; padding:0 0.3rem;">×</button>
     </div>
   </div>
   <div id="note-content" contenteditable="false" spellcheck="false"></div>
 <div id="note-fx" style="display:none; margin-top:1rem; padding-top:0.8rem; border-top:1px solid #333;"></div>
+  <div id="note-save-row" style="display:none; margin-top:1.2rem;">
+    <button id="note-save" style="background:var(--accent); color:#000; border:none; padding:0.5rem 1.2rem; cursor:pointer; font-family:inherit; border-radius:3px;">сохранить</button>
+  </div>
 </aside>
 
 <aside id="footnote-editor" style="display:none; position:fixed; right:0; top:0; height:100%; width:380px; background:#1a1a1e; border-left:1px solid #333; z-index:50; padding:5rem 1.6rem 2rem; overflow-y:auto;">
@@ -244,7 +246,7 @@
 </div>
 
 <script src="js/effects.js?v=23"></script>
-<script src="js/app.js?v=85"></script>
+<script src="js/app.js?v=86"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
