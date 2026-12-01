@@ -6,7 +6,9 @@
  *    и отдаёт его сайту (GET ?action=content);
  *  - принимает правки только от вошедшего редактора;
  *  - пересобирает гуглдок «Низкий порог: в работе» из текста сайта;
- *  - раз в час кладёт резервную копию JSON в папку «Низкий порог — резервные копии».
+ *  - раз в час кладёт резервную копию JSON в папку «Низкий порог — резервные копии»;
+ *  - аудио и видео, загруженные с компьютера, кладёт в папку «Низкий порог — медиа»
+ *    с доступом по ссылке и отдаёт сайту ссылку на файл.
  *
  * Первая настройка:
  *  1. Впиши пароль в NEW_PASSWORD ниже, выбери функцию «установитьПароль» и нажми «Выполнить».
@@ -27,6 +29,8 @@ const MAX_SESSIONS = 20;
 const STORE_NAME = 'Низкий порог — данные сайта.json';
 const BACKUP_FOLDER = 'Низкий порог — резервные копии';
 const BACKUP_KEEP = 72;
+const MEDIA_FOLDER = 'Низкий порог — медиа';
+const MEDIA_MAX = 35 * 1024 * 1024;   // Google ограничивает размер запроса к скрипту
 
 const PROPS = PropertiesService.getScriptProperties();
 
@@ -49,6 +53,7 @@ function doPost(e) {
       case 'logout': revokeToken_(b.token); return json_({ ok: true });
       case 'save':           return json_(authed_(b, save_));
       case 'delete_episode': return json_(authed_(b, deleteEpisode_));
+      case 'upload':         return json_(authed_(b, upload_));
       case 'doc':            return json_(authed_(b, function () { buildDocIfDirty_(true); return { ok: true }; }));
     }
     return json_({ ok: false, error: 'unknown' });
@@ -243,6 +248,28 @@ function backupIfDue_(file) {
   while (fi.hasNext()) files.push(fi.next());
   files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
   files.slice(BACKUP_KEEP).forEach(function (f) { f.setTrashed(true); });
+}
+
+/* ───────────── Медиафайлы ───────────── */
+
+function upload_(b) {
+  const type = String(b.type || '');
+  if (!/^(audio|video|image)\//.test(type)) return { ok: false, error: 'bad_type' };
+  if (typeof b.data !== 'string' || !b.data) return { ok: false, error: 'bad_request' };
+  const bytes = Utilities.base64Decode(b.data);
+  if (bytes.length > MEDIA_MAX) return { ok: false, error: 'too_big' };
+  const name = String(b.name || 'файл').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 120);
+  const it = DriveApp.getFoldersByName(MEDIA_FOLDER);
+  const folder = it.hasNext() ? it.next() : DriveApp.createFolder(MEDIA_FOLDER);
+  const file = folder.createFile(Utilities.newBlob(bytes, type, name));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const id = file.getId();
+  return {
+    ok: true,
+    id: id,
+    url: 'https://drive.google.com/uc?export=download&id=' + id,
+    preview: 'https://drive.google.com/file/d/' + id + '/preview'
+  };
 }
 
 /* ───────────── Гуглдок ───────────── */

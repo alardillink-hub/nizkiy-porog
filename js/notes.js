@@ -109,6 +109,7 @@
     document.getElementById('main')?.classList.add('note-open');
     if (typeof noteOpen !== 'undefined') noteOpen = true;
     ImageFx.mountAll(readerBody);
+    if (typeof driveAudioFallback === 'function') driveAudioFallback(readerBody);
   }
 
   function closeReader() {
@@ -181,6 +182,7 @@
     while (box.firstChild) body.appendChild(box.firstChild);
     body.querySelectorAll('figure.note-media').forEach(decorate);
     ImageFx.mountAll(body);
+    if (typeof driveAudioFallback === 'function') driveAudioFallback(body);
     st.caret = null;
     st.initial = snapshot();
     updateSave();
@@ -394,9 +396,9 @@
   }
 
   const URL_UI = {
-    img:   { ph: 'ссылка на картинку', hint: 'Или вставь картинку из буфера прямо в текст сноски.', file: true },
-    audio: { ph: 'ссылка на аудиофайл (.mp3, .ogg, .wav)', hint: '' },
-    video: { ph: 'ссылка на YouTube, Vimeo, Rutube или файл .mp4', hint: '' },
+    img:   { ph: 'ссылка на картинку', hint: 'Можно и файлом, и вставкой из буфера прямо в текст.', file: 'image/*' },
+    audio: { ph: 'ссылка на аудиофайл (.mp3, .ogg, .wav)', hint: 'Файл с компьютера ляжет на твой Google Диск, до 20 МБ.', file: 'audio/*,.mp3,.ogg,.wav,.m4a,.flac,.opus' },
+    video: { ph: 'ссылка на YouTube, Vimeo, Rutube или файл .mp4', hint: 'Файл с компьютера ляжет на твой Google Диск, до 30 МБ.', file: 'video/*,.mp4,.webm,.mov,.m4v' },
     link:  { ph: 'адрес ссылки', hint: 'Если в тексте выделены слова, ссылкой станут они.', text: true }
   };
 
@@ -409,6 +411,7 @@
     urlInput.placeholder = ui.ph;
     setHint(ui.hint);
     panel.querySelector('[data-fn="url-file"]').hidden = !ui.file;
+    if (ui.file) fileInput.accept = ui.file;
     urlText.hidden = !ui.text;
     urlText.value = '';
     if (ui.text && st.caret && !st.caret.collapsed) urlText.placeholder = 'текст: «' + st.caret.toString().slice(0, 40) + '»';
@@ -507,6 +510,47 @@
     } catch (e) {
       setHint('Не получилось прочитать файл картинки.', true);
     }
+  }
+
+  // Любой файл: картинка встраивается в текст, аудио и видео уходят на Диск.
+  let uploading = false;
+  async function insertFile(file) {
+    if (/^image\//.test(file.type)) { insertImageFile(file); return; }
+    if (typeof uploadMedia !== 'function') {
+      if (urlRow.hidden) showUrl('video');
+      setHint('Аудио и видео с компьютера заработают после переезда на новый скрипт. Пока — ссылкой.', true);
+      return;
+    }
+    if (uploading) return;
+    if (urlRow.hidden) showUrl(/^audio\//.test(file.type) || /\.(mp3|ogg|wav|m4a|flac|opus)$/i.test(file.name) ? 'audio' : 'video');
+    uploading = true;
+    urlRow.classList.add('is-busy');
+    urlRow.querySelectorAll('button, input').forEach(n => n.disabled = true);
+    saveBtn.disabled = true;
+    setHint('Загружаю «' + file.name + '» на Google Диск… Большой файл может грузиться минуту.');
+    const res = await uploadMedia(file);
+    uploading = false;
+    urlRow.classList.remove('is-busy');
+    urlRow.querySelectorAll('button, input').forEach(n => n.disabled = false);
+    updateSave();
+    if (!res.ok) { setHint(res.message, true); return; }
+    let el;
+    if (res.kind === 'audio') {
+      el = document.createElement('audio');
+      el.controls = true;
+      el.preload = 'none';
+      el.src = res.url;
+      el.dataset.drive = res.id;
+    } else {
+      el = document.createElement('iframe');
+      el.src = res.preview;
+      el.allow = 'autoplay; fullscreen';
+      el.setAttribute('allowfullscreen', '');
+      el.dataset.drive = res.id;
+    }
+    insertBlock(makeFigure(res.kind, el));
+    if (typeof driveAudioFallback === 'function') driveAudioFallback(body);
+    hideUrl();
   }
 
   // ── Эффекты картинки ─────────────────────────────────────
@@ -658,7 +702,7 @@
   fileInput.addEventListener('change', () => {
     const f = fileInput.files && fileInput.files[0];
     fileInput.value = '';
-    if (f) insertImageFile(f);
+    if (f) insertFile(f);
   });
 
   urlRow.addEventListener('keydown', (e) => {
@@ -681,10 +725,13 @@
     document.execCommand('insertText', false, text);
   });
   body.addEventListener('drop', (e) => {
-    const f = [...(e.dataTransfer?.files || [])].find(x => x.type.startsWith('image/'));
+    const f = [...(e.dataTransfer?.files || [])][0];
     if (!f) return;
     e.preventDefault();
-    insertImageFile(f);
+    // курсор туда, куда бросили
+    const r = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
+    if (r && body.contains(r.startContainer)) st.caret = r;
+    insertFile(f);
   });
   body.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save(); }
@@ -728,6 +775,7 @@
   reader.querySelector('[data-note="close"]')?.addEventListener('click', closeReader);
 
   window.Notes = {
+    insertFile,
     openCreate, openEdit, openReader, closeReader,
     closeEditor: (force) => closeEditor(!!force),
     isEditing: panelOpen,

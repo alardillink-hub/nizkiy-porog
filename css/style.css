@@ -1049,3 +1049,7 @@ html[data-theme="light"] .fn-body { background: var(--np-field); }
 #save-status[data-kind="ok"] { color: #6a9; }
 #save-status[data-kind="wait"] { color: #aa8; }
 #save-status[data-kind="bad"] { color: #c66; }
+.fn-url.is-busy { opacity: 0.75; }
+.fn-url.is-busy .fn-hint { color: var(--np-ink); }
+.note-media iframe.drive-audio, .player iframe.drive-audio { aspect-ratio: auto; height: 64px; }
+.note-media[data-kind="audio"] iframe { aspect-ratio: auto; height: 64px; }

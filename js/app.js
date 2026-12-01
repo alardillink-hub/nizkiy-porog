@@ -193,6 +193,7 @@ function rehydrateEffects() {
     if (window.attachLocalGlitch) window.attachLocalGlitch(el, el);
   });
   if (window.ImageFx) ImageFx.mountAll(document.getElementById('scene-container'));
+  if (typeof driveAudioFallback === 'function') driveAudioFallback(document.getElementById('scene-container'));
   if (window.initCensors) window.initCensors();
   if (window.startEffects) window.startEffects();
 }
@@ -635,8 +636,8 @@ document.addEventListener('mouseup', () => {
   }, 10);
 });
 
-const LIMITS = { image: 2e6, audio: 10e6, video: 20e6 };
-const TYPES = { image: ['jpg','jpeg','png','gif','webp'], audio: ['mp3','ogg','wav'], video: ['mp4','webm'] };
+const LIMITS = { image: 15e6, audio: 20e6, video: 30e6 };
+const TYPES = { image: ['jpg','jpeg','png','gif','webp'], audio: ['mp3','ogg','wav','m4a','flac','opus'], video: ['mp4','webm','mov','m4v'] };
 let fileMode = false;
 let selectedFile = null;
 
@@ -651,7 +652,10 @@ document.getElementById('url-tab')?.addEventListener('click', () => {
 document.getElementById('file-tab')?.addEventListener('click', () => {
   fileMode = true;
   document.getElementById('url-input').style.display = 'none';
-  document.getElementById('file-input').click();
+  const fi = document.getElementById('file-input');
+  const t = pendingInsert && pendingInsert.type;
+  fi.accept = t === 'image' ? 'image/*' : t === 'song' ? 'audio/*,.mp3,.ogg,.wav,.m4a,.flac' : t === 'yt' ? 'video/*,.mp4,.webm,.mov' : '';
+  fi.click();
   document.getElementById('url-tab').style.background = '#1a1a1e';
   document.getElementById('file-tab').style.background = '#2a2a1e';
 });
@@ -708,14 +712,38 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
   let url = document.getElementById('url-input').value.trim();
   if (fileMode && selectedFile) {
     const ext = selectedFile.name.split('.').pop().toLowerCase();
-    const type = Object.keys(TYPES).find(t => TYPES[t].includes(ext)) || 'other';
-    const safeName = type + '_' + Date.now() + '.' + ext;
-    const reader = new FileReader();
-    url = await new Promise(resolve => {
-      reader.onload = () => resolve(reader.result);
-      reader.readAsDataURL(selectedFile);
-    });
-    console.log('File ready:', safeName, 'would save to media/' + type + '/' + safeName);
+    const kind = Object.keys(TYPES).find(t => TYPES[t].includes(ext)) || 'other';
+    const info = document.getElementById('file-info');
+    const warn = document.getElementById('file-warn');
+    const okBtn = document.getElementById('url-ok');
+    if (kind === 'image') {
+      // картинка встраивается в текст, уменьшенная до разумного размера
+      url = await new Promise(resolve => {
+        const img = new Image();
+        const src = URL.createObjectURL(selectedFile);
+        img.onload = () => {
+          URL.revokeObjectURL(src);
+          const k = Math.min(960 / img.width, 960 / img.height, 1);
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL(/png|gif|webp/.test(selectedFile.type) ? 'image/png' : 'image/jpeg', 0.85));
+        };
+        img.onerror = () => resolve('');
+        img.src = src;
+      });
+    } else {
+      // аудио и видео — на Google Диск, в текст ссылка
+      okBtn.disabled = true;
+      info.textContent = 'Загружаю «' + selectedFile.name + '» на Google Диск…';
+      const res = await uploadMedia(selectedFile);
+      okBtn.disabled = false;
+      if (!res.ok) { warn.textContent = res.message; warn.style.display = 'block'; info.style.display = 'none'; return; }
+      url = res.kind === 'video' ? res.preview : res.url;
+      if (res.kind === 'video') pendingInsert.type = 'video';
+      if (res.kind === 'audio') pendingInsert.type = 'song';
+      pendingInsert.drive = res.id;
+    }
   }
   if (!url) { document.getElementById('url-plaque').style.display = 'none'; return; }
   const { type, range, text, target } = pendingInsert;
@@ -727,7 +755,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
   if (type === 'song') {
     const player = document.createElement('div');
     player.className = 'player';
-    player.innerHTML = `<audio src="${url}"></audio>
+    player.innerHTML = `<audio src="${url}"${pendingInsert.drive ? ` data-drive="${pendingInsert.drive}"` : ''}></audio>
       <div class="controls">
         <button onclick="togglePlay(this)" contenteditable="false">▶</button>
         <input type="range" min="0" max="100" value="0" class="timeline" oninput="seek(this)">
@@ -744,9 +772,13 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
     a.style.color = '#d4af37';
     if (!dest && range) range.deleteContents();
     put(a);
+  } else if (type === 'video') {
+    put(makeMediaInsert('video', url));
   } else if (type === 'yt' || url.includes('youtu') || url.includes('vimeo')) {
     put(makeMediaInsert('yt', url));
   }
+  if (typeof driveAudioFallback === 'function') driveAudioFallback(document.getElementById('scene-container'));
+  if (range || type) saveState();
   document.getElementById('url-plaque').style.display = 'none';
   pendingInsert = null;
   fileMode = false;

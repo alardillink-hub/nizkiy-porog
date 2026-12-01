@@ -250,6 +250,71 @@ function deleteEpisodeOnServer(ep) {
   if (hasToken()) apiPost({ action: 'delete_episode', token: getToken(), episode: ep }).catch(() => {});
 }
 
+// ── Медиафайлы ────────────────────────────────────────────
+// Аудио и видео с компьютера уходят на Google Диск (папка «Низкий порог — медиа»),
+// в текст вставляется ссылка. Так текст не раздувается до десятков мегабайт.
+
+const MEDIA_LIMITS = { audio: 20e6, video: 30e6 };
+const MEDIA_EXT = {
+  audio: { mp3: 'audio/mpeg', ogg: 'audio/ogg', oga: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac', opus: 'audio/ogg' },
+  video: { mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime', m4v: 'video/mp4', ogv: 'video/ogg' }
+};
+
+function mediaKindOf(file) {
+  if (/^audio\//.test(file.type)) return 'audio';
+  if (/^video\//.test(file.type)) return 'video';
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (MEDIA_EXT.audio[ext]) return 'audio';
+  if (MEDIA_EXT.video[ext]) return 'video';
+  return null;
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+// Возвращает { ok, url, preview, id, kind } или { ok:false, error, message }.
+async function uploadMedia(file) {
+  const kind = mediaKindOf(file);
+  if (!kind) return { ok: false, error: 'bad_type', message: 'Это не аудио и не видео.' };
+  if (file.size > MEDIA_LIMITS[kind]) {
+    return { ok: false, error: 'too_big', message: 'Файл больше ' + MEDIA_LIMITS[kind] / 1e6 + ' МБ. Такой лучше залить на YouTube или Диск и вставить ссылкой.' };
+  }
+  if (!hasToken()) return { ok: false, error: 'auth', message: 'Нужно войти в редактор.' };
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const type = file.type || MEDIA_EXT[kind][ext] || (kind + '/octet-stream');
+  let res;
+  try {
+    const data = await fileToBase64(file);
+    res = await apiPost({ action: 'upload', token: getToken(), name: file.name, type, data });
+  } catch (e) {
+    return { ok: false, error: 'network', message: 'Нет связи с сервером, файл не загрузился.' };
+  }
+  if (res.error === 'auth') { onAuthLost(); return { ok: false, error: 'auth', message: 'Вход истёк, войди ещё раз.' }; }
+  if (!res.ok) return { ok: false, error: res.error, message: 'Сервер не принял файл (' + (res.error || 'ошибка') + ').' };
+  return Object.assign({ kind }, res);
+}
+
+// Если Диск не отдаёт аудио напрямую, показываем его плеер.
+function driveAudioFallback(root) {
+  (root || document).querySelectorAll('audio[data-drive]').forEach(a => {
+    if (a._driveFallback) return;
+    a._driveFallback = true;
+    a.addEventListener('error', () => {
+      const f = document.createElement('iframe');
+      f.src = 'https://drive.google.com/file/d/' + a.dataset.drive + '/preview';
+      f.className = 'drive-audio';
+      f.allow = 'autoplay';
+      a.replaceWith(f);
+    }, { once: true });
+  });
+}
+
 // ── Вход ──────────────────────────────────────────────────
 
 async function login(password) {
