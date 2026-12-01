@@ -88,6 +88,7 @@ const toolbar = document.getElementById('toolbar');
 
 function saveState() {
   try {
+    if (window.restoreScrambles) window.restoreScrambles();
     const pages = document.querySelectorAll('.scene-page');
     const data = [...pages].map(p => p.innerHTML);
     safeLS.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -97,6 +98,7 @@ function saveState() {
 
 function saveState() {
   try {
+    if (window.restoreScrambles) window.restoreScrambles();
     const pages = document.querySelectorAll('.scene-page');
     const data = Array.from(pages).map(p => {
       const clone = p.cloneNode(true);
@@ -117,6 +119,7 @@ function saveState() {
 
 const TITLE_KEY = 'nizkiy-title-html';
 function saveTitle() {
+  if (window.restoreScrambles) window.restoreScrambles();
   const tb = document.querySelector('#title-screen .title-block');
   if (!tb) return;
   const clone = tb.cloneNode(true);
