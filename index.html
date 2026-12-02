@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
-<link rel="stylesheet" href="css/style.css?v=53">
+<link rel="preload" href="fonts/courier-prime.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/style.css?v=55">
 <style>#title-screen .title-block,#title-screen .enter-block{opacity:0}html.title-ready #title-screen .title-block,html.title-ready #title-screen .enter-block{opacity:1}</style></head>
 <body>
 <div id="align-guides" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:110;"></div>
@@ -51,11 +52,11 @@
 <button id="menu-toggle">эпизоды</button>
 <button id="scenes-toggle">сцены</button>
 <div id="editor-group">
-  <button id="fx-toggle" title="эффекты включены" style="background:transparent; border:none; color:#d4af37; font-size:1rem; cursor:pointer; padding:0.3rem 0.4rem; position:relative;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1L6 6H1l4 3-1.5 5L8 11l4.5 3-1.5-5 4-3H10z"/></svg></button>
-  <button id="theme-toggle" title="светлая / тёмная" style="background:transparent; border:none; color:#ccc; font-size:0.85rem; cursor:pointer; padding:0.4rem 0.5rem; font-family:inherit;">светлая</button>
-  <button id="comments-toggle" style="background:transparent; border:none; color:#888; font-size:0.85rem; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; padding:0.4rem 0.5rem; font-family:inherit;">без комментариев</button>
+  <button id="fx-toggle" class="top-ico is-on" type="button" aria-pressed="true" aria-label="эффекты в тексте: включены" data-tip="эффекты включены"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.2c.7 3.4 1.6 4.3 5 5-3.4.7-4.3 1.6-5 5-.7-3.4-1.6-4.3-5-5 3.4-.7 4.3-1.6 5-5z"/><path d="M14 12.2c.25 1.2.6 1.55 1.8 1.8-1.2.25-1.55.6-1.8 1.8-.25-1.2-.6-1.55-1.8-1.8 1.2-.25 1.55-.6 1.8-1.8z"/></svg></button>
+  <button id="theme-toggle" class="top-ico" type="button" aria-label="включить светлую тему" data-tip="светлая тема"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="i-moon"><path d="M14.5 11.2A6 6 0 0 1 6.8 3.5a6 6 0 1 0 7.7 7.7z"/></g><g class="i-sun"><circle cx="9" cy="9" r="3.2"/><path d="M9 1.8v1.6M9 14.6v1.6M1.8 9h1.6M14.6 9h1.6M3.9 3.9l1.1 1.1M13 13l1.1 1.1M14.1 3.9 13 5M5 13l-1.1 1.1"/></g></svg></button>
+  <button id="comments-toggle" class="top-ico" type="button" aria-pressed="false" aria-label="комментарии читателей: скрыты" data-tip="показать комментарии"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.2h12v7.6H8.2L5 14.6v-2.8H3z"/><path class="i-off" d="M2.5 2.5l13 13"/></svg></button>
   <button id="gate-edit-btn" hidden>заставка</button>
-  <button id="editor-toggle">редактор</button>
+  <button id="editor-toggle" type="button" data-tip="Ctrl+Shift+E">редактор</button>
   <button id="editor-close">×</button>
 </div>
 
@@ -111,24 +112,41 @@
 
 <div id="toolbar">
   <button data-cmd="plain" data-for="text" class="tb-plain">обычный</button>
+  <button data-cmd="dialogue" data-for="text" class="tb-dialogue">реплика</button>
+  <button data-cmd="plaque" data-for="text" class="tb-plaque">табличка</button>
+  <button data-cmd="scene-title" data-for="text" class="tb-title">заголовок</button>
+  <span class="tb-sep" aria-hidden="true"></span>
   <button data-cmd="bold" data-for="text" class="tb-bold">жирный</button>
   <button data-cmd="italic" data-for="text" class="tb-italic">курсив</button>
   <button data-cmd="strike" data-for="text" class="tb-strike">зачёркнутый</button>
-  <button data-cmd="dialogue" data-for="text" class="tb-dialogue">реплика</button>
+  <span class="tb-sep" aria-hidden="true"></span>
   <button data-cmd="footnote" data-for="text" class="tb-footnote">сноска</button>
-  <button data-cmd="scene-title" data-for="text" class="tb-title">заголовок</button>
-  <button data-cmd="plaque" data-for="text" class="tb-plaque">табличка</button>
-  <span class="tb-sep" style="width:1px; height:1.2rem; background:#333; margin:0 0.2rem;"></span>
+  <span class="tb-sep" aria-hidden="true"></span>
   <button type="button" data-fx="scramble" class="tb-fx" title="рандомизация" aria-label="рандомизация"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h4l2 4-2 4H3M9 4h4M9 12h4"/></svg></button>
   <button type="button" data-fx="glitch" class="tb-fx" title="глитч" aria-label="глитч"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4h12M1 8h8M6 12h9" stroke-width="2"/></svg></button>
   <button type="button" data-fx="censor" class="tb-fx" title="цензура" aria-label="цензура"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2h4v4H2zM10 2h4v4h-4zM6 6h4v4H6zM2 10h4v4H2zM10 10h4v4h-4z" fill="currentColor" stroke="none"/></svg></button>
   <button type="button" data-fx="bloom" class="tb-fx" title="бирюза" aria-label="бирюза"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5 13.5 8 8 13.5 2.5 8z"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/></svg></button>
   <button type="button" data-fx="shake" class="tb-fx" title="дрожание" aria-label="дрожание"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8c1.2-3 2.3-3 3.3 0s2.1 3 3.2 0 2.1-3 3.2 0 2.1 3 3.3 0"/></svg></button>
 </div>
-<div id="undo-bar" style="position:fixed; bottom:1.5rem; left:50%; transform:translateX(-50%); z-index:30; display:none;">
-  <button id="undo-btn" disabled style="background:#1a1a1e; border:1px solid #333; color:#666; padding:0.5rem 1.2rem; font-family:inherit; font-size:0.85rem; cursor:pointer; border-radius:4px;">Ctrl+Z (0)</button>
-  <span id="save-status" style="margin-left:0.8rem; font-size:0.8rem; color:#777;"></span>
-  <button id="logout-btn" title="выйти из редактора в этом браузере" style="margin-left:0.6rem; background:transparent; border:none; color:#666; font-family:inherit; font-size:0.8rem; cursor:pointer; text-decoration:underline;">выйти</button>
+<div id="help-plaque" role="dialog" aria-modal="false" aria-labelledby="help-h" hidden>
+  <header class="side-head"><h3 id="help-h">Подсказки редактора</h3><button type="button" class="np-icon" id="help-close" aria-label="закрыть">×</button></header>
+  <dl class="help-list">
+    <dt>Выделить текст</dt><dd>Панель форматирования: вид строки (обычный, реплика, табличка, заголовок), жирный, курсив, зачёркнутый, сноска и эффекты.</dd>
+    <dt>Щёлкнуть в пустом месте строки</dt><dd>Меню вставки: песня, картинка, ссылка, видео.</dd>
+    <dt>Кнопка эффекта</dt><dd>Добавляет эффект выделенному тексту; если он уже есть — открывает его настройки. Порядок эффектов меняется перетаскиванием за точки.</dd>
+    <dt>Alt + щелчок по тексту с эффектом</dt><dd>Снять с него все эффекты.</dd>
+    <dt>Списки сцен и эпизодов</dt><dd>Перетаскивайте пункты, чтобы поменять порядок. Сохраняется сразу.</dd>
+    <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd></dt><dd>Отменить последнюю правку.</dd>
+    <dt><kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>E</kbd></dt><dd>Открыть редактор (кнопку видно только в браузере, где уже входили).</dd>
+    <dt><kbd>B</kbd></dt><dd>При чтении — закладка на строку в верхней трети экрана.</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Закрыть панель.</dd>
+  </dl>
+</div>
+<div id="undo-bar" role="status">
+  <button id="undo-btn" type="button" disabled aria-label="отменить последнюю правку (Ctrl+Z)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 1.8 5.2l2.7 2.7"/><path d="M2 5.2h6.3a3.7 3.7 0 0 1 0 7.4H6"/></svg><span>отменить</span><span class="undo-count"></span></button>
+  <span id="save-status" aria-live="polite"></span>
+  <button id="help-btn" type="button" aria-label="подсказки редактора" title="подсказки (?)">?</button>
+  <button id="logout-btn" type="button" title="выйти из редактора в этом браузере">выйти</button>
 </div>
 
 <nav id="menu">
@@ -213,7 +231,8 @@
   <button id="prev-scene">↑</button>
   <button id="next-scene">↓</button>
 </div>
-<button id="bookmark-btn" style="position:fixed; left:max(8px, calc(8vw - 140px)); top:400px; z-index:30; background:#1a1a1e; border:1px solid #444; color:#aaa; padding:0.5rem 0.8rem; font-family:inherit; cursor:pointer; border-radius:4px; font-size:0.8rem; white-space:nowrap;">сделать закладку</button>
+<div id="bm-gutter" aria-hidden="true"></div>
+<button id="bookmark-btn" type="button" aria-label="поставить закладку на строку (клавиша B)"><svg width="16" height="22" viewBox="0 0 16 22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 1.5h11v19L8 15.6l-5.5 4.9z"/></svg><span class="bm-label">закладка</span></button>
 
 <div id="comment-input-plaque" style="display:none; position:fixed; right:0; top:0; height:100%; width:360px; background:#16161a; border-left:1px solid #2a2a2e; z-index:50; padding:4.5rem 1.4rem 2rem; overflow-y:auto;">
   <div style="font-size:0.85rem; letter-spacing:0.12em; color:#888; text-transform:uppercase; margin-bottom:1.2rem;">Комментарий</div>
@@ -267,14 +286,14 @@
   <button id="rate-send" style="margin-top:0.6rem; background:var(--accent); color:#000; border:none; padding:0.4rem 1rem; cursor:pointer; font-family:inherit; border-radius:3px;">отправить</button>
 </div>
 
-<script src="js/effects.js?v=27"></script>
+<script src="js/effects.js?v=29"></script>
 <script src="js/imagefx.js?v=1"></script>
-<script src="js/store.js?v=8"></script>
+<script src="js/store.js?v=10"></script>
 <script src="js/format.js?v=3"></script>
-<script src="js/app.js?v=112"></script>
+<script src="js/app.js?v=114"></script>
 <script src="js/notes.js?v=6"></script>
-<script src="js/bookmark.js?v=3"></script>
-<script src="js/gate.js?v=1"></script>
+<script src="js/bookmark.js?v=4"></script>
+<script src="js/gate.js?v=2"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>

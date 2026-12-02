@@ -299,8 +299,8 @@
         inp.value = '';
         const e2 = await enterSite(v); // свой ключ обновляем сразу
         if (!e2.ok) msg.textContent += ' Обнови страницу.';
-      } else msg.textContent = r.error === 'auth' ? 'Вход в редактор истёк.' : 'Не получилось: ' + (r.error || 'ошибка');
-    } catch (e) { msg.textContent = 'Нет связи с сервером.'; }
+      } else msg.textContent = r.error === 'auth' ? 'Вход в редактор истёк.' : 'Пароль не сменился, старый действует. Попробуй ещё раз. Код для разбора: ' + (r.error || 'нет') + '.';
+    } catch (e) { msg.textContent = 'Нет связи с сервером — пароль не сменился. Проверь интернет и попробуй ещё раз.'; }
   });
 
   bar.addEventListener('click', (e) => {

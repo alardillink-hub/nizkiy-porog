@@ -280,9 +280,10 @@ const undoBtn = document.getElementById('undo-btn');
 
 function updateUndoUI() {
   const count = Math.max(0, undoStack.length - 1);
-  undoBtn.textContent = `Ctrl+Z (${count})`;
+  const c = undoBtn.querySelector('.undo-count');
+  if (c) c.textContent = count ? String(count) : '';
   undoBtn.disabled = count === 0;
-  undoBar.style.display = editorMode ? 'block' : 'none';
+  undoBar.style.display = editorMode ? 'flex' : 'none';
 }
 
 function exitEditor() {
@@ -422,12 +423,10 @@ if (_ec) _ec.style.display = 'none';
   if (saved === 'light') document.documentElement.dataset.theme = 'light';
   const btn = document.getElementById('theme-toggle');
   if (!btn) return;
-  btn.style.textTransform = 'none';
   function sync() {
     const isLight = document.documentElement.dataset.theme === 'light';
-    btn.textContent = isLight ? 'тёмная' : 'светлая';
-    btn.title = isLight ? 'включить тёмную' : 'включить светлую';
-    btn.style.color = isLight ? '#3a3834' : '#ccc';
+    btn.setAttribute('aria-label', isLight ? 'включить тёмную тему' : 'включить светлую тему');
+    btn.dataset.tip = isLight ? 'тёмная тема' : 'светлая тема';
   }
   sync();
   btn.addEventListener('click', (e) => {
@@ -458,6 +457,16 @@ function showLogin(message) {
   input.focus();
 }
 
+// Кнопка «редактор» видна только в браузере, где уже входили в редактор.
+// Остальным она не нужна; открыть вход можно сочетанием Ctrl+Shift+E.
+function syncEditorAccess() { document.documentElement.classList.toggle('has-editor', !!(typeof hasToken === 'function' && hasToken())); }
+syncEditorAccess();
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyE') {
+    e.preventDefault();
+    if (!editorMode) editorToggle?.click();
+  }
+});
 if (editorToggle) editorToggle.addEventListener('click', () => {
   if (editorMode) return;
   if (hasToken()) { enterEditor(); checkTokenInBackground(); return; }
@@ -1230,7 +1239,8 @@ if (prevBtn) prevBtn.addEventListener('click', () => showScene(currentScene - 1,
 if (nextBtn) nextBtn.addEventListener('click', () => showScene(currentScene + 1, 'next'));
 
 document.addEventListener('keydown', e => {
-  if (editorMode && (e.ctrlKey || e.metaKey) && e.key === 'z') {
+  // по физической клавише: в русской раскладке e.key — «я», а не «z»
+  if (editorMode && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') {
     e.preventDefault();
     undo();
     return;
@@ -1628,6 +1638,14 @@ function resetCommentField() {
   if (ta.isContentEditable) ta.innerHTML = '';
   ta.style.height = '120px';
 }
+function syncCommentsBtn() {
+  const btn = document.getElementById('comments-toggle');
+  if (!btn) return;
+  btn.classList.toggle('is-on', !!commentsEnabled);
+  btn.setAttribute('aria-pressed', String(!!commentsEnabled));
+  btn.setAttribute('aria-label', commentsEnabled ? 'комментарии читателей: показаны' : 'комментарии читателей: скрыты');
+  btn.dataset.tip = commentsEnabled ? 'скрыть комментарии' : 'показать комментарии';
+}
 function setTopButtonsVisible() {
   const g = document.getElementById('editor-group');
   if (g) g.style.visibility = 'visible';
@@ -1643,9 +1661,7 @@ function saveComments(list) {
 
 document.getElementById('comments-toggle')?.addEventListener('click', () => {
   commentsEnabled = !commentsEnabled;
-  const btn = document.getElementById('comments-toggle');
-  btn.textContent = commentsEnabled ? 'с комментариями' : 'без комментариев';
-  btn.style.color = commentsEnabled ? '#d4af37' : '#888';
+  syncCommentsBtn();
   document.querySelectorAll('.comment-mark').forEach(el => {
     el.style.borderBottom = commentsEnabled ? '' : 'none';
   });
@@ -1735,9 +1751,7 @@ document.getElementById('comment-ok')?.addEventListener('click', () => {
   }
   if (!commentsEnabled) {
     commentsEnabled = true;
-    const btn = document.getElementById('comments-toggle');
-    btn.textContent = 'с комментариями';
-    btn.style.color = '#d4af37';
+    syncCommentsBtn();
   }
   const span = document.createElement('span');
   span.className = 'comment-mark';
@@ -1788,8 +1802,9 @@ document.addEventListener('click', e => {
 });
 
 function updateNav() {
-  if (prevBtn) prevBtn.style.opacity = currentScene > 0 ? 1 : 0.3;
-  if (nextBtn) nextBtn.style.opacity = currentScene < scenes.length - 1 ? 1 : 0.3;
+  // крайняя сцена: стрелка в эту сторону не нужна — прячем, место сохраняется
+  if (prevBtn) { prevBtn.disabled = currentScene <= 0; prevBtn.setAttribute('aria-label', 'предыдущая сцена'); }
+  if (nextBtn) { nextBtn.disabled = currentScene >= scenes.length - 1; nextBtn.setAttribute('aria-label', 'следующая сцена'); }
 }
 
 // Music player example — can be inserted into scenes later
@@ -2576,6 +2591,8 @@ document.addEventListener('keydown', e => {
 });
 // подсветить на панели форматирования эффекты, которые уже есть у выделенного текста
 window.fxApplyOrder = fxApplyOrder;
+// Alt+щелчок в редакторе снимает все эффекты блока (со слоями, во всех его строках)
+window.fxUnwrapAll = el => { fxGroup(el).forEach(fxUnwrap); fxSaveSoon(); };
 function markToolbarFx() {
   const sel = window.getSelection();
   const host = sel && sel.rangeCount ? fxHostFromRange(sel.getRangeAt(0)) : null;
@@ -2614,4 +2631,17 @@ function markToolbarFx() {
     }).observe(box, { childList: true, subtree: true, characterData: true });
     mark(box);
   });
+})();
+
+// ── Подсказки редактора ──────────────────────────────────
+(function () {
+  const box = document.getElementById('help-plaque');
+  const btn = document.getElementById('help-btn');
+  if (!box || !btn) return;
+  const open = () => { box.hidden = false; btn.setAttribute('aria-expanded', 'true'); document.getElementById('help-close')?.focus(); };
+  const close = () => { if (box.hidden) return; box.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.addEventListener('click', () => (box.hidden ? open() : close()));
+  document.getElementById('help-close')?.addEventListener('click', () => { close(); btn.focus(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.addEventListener('mousedown', e => { if (!box.hidden && !box.contains(e.target) && e.target !== btn) close(); });
 })();

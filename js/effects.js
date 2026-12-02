@@ -120,16 +120,18 @@ function drawGlitch(intensity) {
   }
 }
 
-(function initFxBtn() {
+function syncFxBtn() {
   const btn = document.getElementById('fx-toggle');
-  if (btn) { btn.style.color = '#d4af37'; btn.title = 'эффекты включены'; }
-})();
+  if (!btn) return;
+  btn.classList.toggle('is-on', effectsEnabled);
+  btn.setAttribute('aria-pressed', String(effectsEnabled));
+  btn.setAttribute('aria-label', effectsEnabled ? 'эффекты в тексте: включены' : 'эффекты в тексте: выключены');
+  btn.dataset.tip = effectsEnabled ? 'эффекты включены' : 'эффекты выключены';
+}
+syncFxBtn();
 document.getElementById('fx-toggle')?.addEventListener('click', () => {
   effectsEnabled = !effectsEnabled;
-  const btn = document.getElementById('fx-toggle');
-  btn.style.color = effectsEnabled ? '#d4af37' : '#555';
-  btn.title = effectsEnabled ? 'эффекты включены' : 'эффекты выключены';
-  btn.setAttribute('aria-label', btn.title);
+  syncFxBtn();
   if (!effectsEnabled && glitchCanvas) glitchCanvas.style.opacity = '0';
   if (window.ImageFx) ImageFx.refreshAll();
 });
@@ -651,6 +653,7 @@ document.addEventListener('mousedown', e => {
   if (!el || el.tagName === 'IMG' || el.classList.contains('insert-wrap') || !el.closest('#scene-container, #title-screen')) return;
   e.preventDefault();
   e.stopPropagation();
+  if (window.fxUnwrapAll) { window.fxUnwrapAll(el); return; }
   const parent = el.parentNode;
   if (!parent) return;
   while (el.firstChild) parent.insertBefore(el.firstChild, el);

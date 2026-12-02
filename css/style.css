@@ -1,3 +1,8 @@
+/* Courier Prime с кириллицей (Дмитрий Новиков), SIL Open Font License 1.1 — fonts/OFL.txt */
+@font-face { font-family: 'Courier Prime'; src: url('../fonts/courier-prime.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Courier Prime'; src: url('../fonts/courier-prime-bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Courier Prime'; src: url('../fonts/courier-prime-italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Courier Prime'; src: url('../fonts/courier-prime-bold-italic.ttf') format('truetype'); font-weight: 700; font-style: italic; font-display: swap; }
 :root {
   --bg: #0c0c0e;
   --text: #c8c4bc;
@@ -9,7 +14,7 @@
   --noise: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.35'/%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'Courier New', Courier, monospace; overflow: hidden; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: 'Courier Prime', 'Courier New', Courier, monospace; overflow: hidden; }
 body::before { content: none; }
 @keyframes filmGrain {
   0% { transform: translate(0, 0); }
@@ -1318,3 +1323,155 @@ body.np-dock-over-text .scene-page .scene-inner { padding-bottom: 110px; }
 .player.np-dock .controls { flex-shrink: 0; }
 .np-dock-title { flex: 0 1 auto; min-width: 0; max-width: 220px; }
 .np-dock-title[hidden] { display: none; }
+
+/* ══ Проход по интерфейсу (декабрь 2026) ══════════════════════════ */
+
+/* Верхний ряд справа: значки с подсказками, компактно — не заходит на текст */
+#editor-group { gap: 0.15rem; right: 1.2rem; }
+#editor-group .top-ico {
+  width: 2.2rem; height: 2.2rem; padding: 0; justify-content: center;
+  background: transparent; border: none; border-radius: 6px; cursor: pointer;
+  color: #8f8a80; position: relative;
+}
+#editor-group .top-ico:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+#editor-group .top-ico.is-on { color: var(--accent); }
+#comments-toggle .i-off { display: inline; }
+#comments-toggle.is-on .i-off { display: none; }
+#theme-toggle .i-sun { display: none; }
+html[data-theme="light"] #theme-toggle .i-sun { display: inline; }
+html[data-theme="light"] #theme-toggle .i-moon { display: none; }
+html[data-theme="light"] #editor-group .top-ico { color: #6b665c !important; }
+html[data-theme="light"] #editor-group .top-ico:hover { color: #1c1b18 !important; background: rgba(0, 0, 0, 0.05); }
+html[data-theme="light"] #editor-group .top-ico.is-on { color: #7a5f12 !important; }
+/* подсказка снизу — для значков и кнопки редактора */
+#editor-group [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute; top: calc(100% + 6px); right: 0;
+  background: #1a1a1e; color: #ddd; border: 1px solid #333; border-radius: 4px;
+  font-size: 0.75rem; letter-spacing: 0; text-transform: none; white-space: nowrap;
+  padding: 0.3rem 0.5rem; opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 80;
+}
+#editor-group [data-tip]:hover::after, #editor-group [data-tip]:focus-visible::after { opacity: 1; transition-delay: 0.35s; }
+html[data-theme="light"] #editor-group [data-tip]::after { background: #fbfaf6; color: #2a2925; border-color: #d8d3c6; }
+#fx-toggle::after { content: attr(data-tip); }
+#editor-toggle { position: relative; top: auto; }
+/* редактор: только тем, кто уже входил, и в самом редакторе */
+#editor-toggle { display: none !important; }
+html.has-editor #editor-toggle, .editor-mode #editor-toggle { display: inline-flex !important; }
+
+/* Закладка: ленточка на поле слева от текста */
+#bm-gutter { position: fixed; top: 56px; bottom: 0; z-index: 29; cursor: pointer; }
+#bookmark-btn {
+  position: fixed; z-index: 30; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 40px; padding: 0; border: none; border-radius: 6px;
+  background: transparent; color: #c0392b; cursor: pointer; opacity: 0.28;
+  transition: opacity 0.2s, color 0.2s, background 0.2s;
+}
+#bookmark-btn:hover, #bookmark-btn.is-active, #bookmark-btn:focus-visible { opacity: 1; }
+#bookmark-btn.is-active svg path, #bookmark-btn:hover svg path { fill: rgba(192, 57, 43, 0.25); }
+#bookmark-btn.is-done svg path { fill: #c0392b; }
+#bookmark-btn .bm-label {
+  position: absolute; right: calc(100% + 6px); top: 50%; transform: translateY(-50%);
+  font-size: 0.75rem; color: #e07a6e; white-space: nowrap; opacity: 0; transition: opacity 0.15s; pointer-events: none;
+}
+#bookmark-btn.is-active .bm-label, #bookmark-btn:focus-visible .bm-label { opacity: 1; }
+html[data-theme="light"] #bookmark-btn { background: transparent; border: none; color: #b0352a; }
+html[data-theme="light"] #bookmark-btn .bm-label { color: #9a2e24; }
+/* телефон и экраны без мыши: круглая кнопка внизу слева */
+#bookmark-btn.is-touch {
+  left: 12px !important; top: auto !important; bottom: 14px; width: 44px; height: 44px; border-radius: 50%;
+  opacity: 0.9; background: rgba(22, 22, 26, 0.85); border: 1px solid #333;
+}
+html[data-theme="light"] #bookmark-btn.is-touch { background: rgba(248, 246, 240, 0.92); border-color: #d6d1c4; }
+#bookmark-btn.is-touch .bm-label { display: none; }
+
+/* Стрелки сцен: крайняя прячется, а не бледнеет */
+.nav-arrows button:disabled { visibility: hidden; }
+.nav-arrows button { display: inline-flex; align-items: center; justify-content: center; }
+
+/* Телефон */
+@media (max-width: 700px) {
+  #menu-toggle, #scenes-toggle { font-size: 0.8rem; letter-spacing: 0.08em; padding: 0 0.4rem; }
+  #menu-toggle { left: 0.5rem; }
+  #scenes-toggle { left: 6.4rem; }
+  #editor-group { right: 0.4rem; }
+  #editor-group .top-ico { width: 2.4rem; height: 2.4rem; }
+  .nav-arrows { right: 0.75rem; bottom: 0.9rem; gap: 0.6rem; }
+  .nav-arrows button { width: 44px; height: 44px; background: rgba(22, 22, 26, 0.85); }
+  html[data-theme="light"] .nav-arrows button { background: rgba(248, 246, 240, 0.92); }
+  /* текст можно докрутить выше кнопок внизу */
+  .scene-page .scene-inner { padding-bottom: 84px; }
+}
+@media (max-width: 700px) { .scene-page { padding-left: 1.25rem; padding-right: 1.25rem; } }
+
+/* Фокус с клавиатуры: заметная обводка цвета акцента везде */
+:where(button, a, input, select, textarea, summary, [role="menuitem"], [tabindex]:not(.scene-page)):focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+input[type="range"]:focus-visible { outline-offset: 4px; }
+
+/* Сноски в светлой теме: тёмное золото, читаемое на светлом фоне */
+html[data-theme="light"] .footnote { color: #7a5c10; border-bottom-color: rgba(122, 92, 16, 0.5); }
+html[data-theme="light"] .footnote:hover { color: #5c440a; border-bottom-color: #5c440a; }
+
+/* Пояснения у эпизодов: крупнее и контрастнее */
+.episode-item small { font-size: 0.8rem; }
+html[data-theme="light"] .episode-item small { color: #55524b !important; }
+
+/* В редакторе зерно плёнки слабее — меньше мешает работать */
+.editor-mode #film-grain { opacity: 0.14; }
+html[data-theme="light"] .editor-mode #film-grain { opacity: 0.07; }
+
+/* Нижняя строка редактора */
+#undo-bar {
+  position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); z-index: 30;
+  display: none; align-items: center; gap: 0.25rem; padding: 0.25rem;
+  background: rgba(22, 22, 26, 0.92); border: 1px solid var(--np-line-strong); border-radius: 8px;
+  font-size: 0.82rem;
+}
+#undo-bar button {
+  display: inline-flex; align-items: center; gap: 0.4rem; min-height: 32px; padding: 0 0.65rem;
+  background: transparent; border: none; border-radius: 5px; color: var(--np-ink);
+  font: inherit; cursor: pointer;
+}
+#undo-bar button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.06); }
+#undo-bar button:disabled { color: var(--np-dim); cursor: default; opacity: 0.6; }
+#undo-btn .undo-count:not(:empty) {
+  min-width: 1.3em; padding: 0 0.3em; border-radius: 999px; background: rgba(212, 175, 55, 0.18);
+  color: var(--accent); font-size: 0.75rem; text-align: center;
+}
+#save-status { padding: 0 0.6rem; color: var(--np-dim); border-left: 1px solid var(--np-line); border-right: 1px solid var(--np-line); white-space: nowrap; }
+#save-status:empty { display: none; }
+#save-status[data-kind="ok"] { color: #7cb79a; }
+#save-status[data-kind="wait"] { color: #c9b97a; }
+#save-status[data-kind="bad"] { color: #e08a80; }
+#help-btn { width: 32px; justify-content: center; padding: 0 !important; font-weight: 700; color: var(--np-dim) !important; }
+#help-btn:hover { color: var(--np-ink) !important; }
+#logout-btn { color: var(--np-dim) !important; text-decoration: underline; text-underline-offset: 3px; }
+html[data-theme="light"] #undo-bar { background: rgba(251, 250, 246, 0.95); }
+html[data-theme="light"] #undo-bar button:hover:not(:disabled) { background: rgba(0, 0, 0, 0.05); }
+html[data-theme="light"] #save-status[data-kind="ok"] { color: #2f7a55; }
+html[data-theme="light"] #save-status[data-kind="wait"] { color: #7a6512; }
+html[data-theme="light"] #save-status[data-kind="bad"] { color: #a2392e; }
+@media (max-width: 700px) { #undo-bar { bottom: 4.2rem; max-width: calc(100vw - 16px); } #save-status { white-space: normal; } }
+
+/* Подсказки редактора */
+#help-plaque {
+  position: fixed; left: 50%; bottom: 4.4rem; transform: translateX(-50%); z-index: 140;
+  width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 140px); overflow-y: auto;
+  background: var(--note-bg); color: var(--np-ink); border: 1px solid var(--np-line-strong); border-radius: 8px;
+  padding: 0.9rem 1.1rem 1.1rem; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+#help-plaque[hidden] { display: none; }
+#help-plaque .side-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.6rem; }
+#help-plaque h3 { margin: 0; font-size: 1rem; }
+.help-list { margin: 0; display: grid; grid-template-columns: 1fr; gap: 0.15rem; font-size: 0.85rem; line-height: 1.45; }
+.help-list dt { margin-top: 0.6rem; color: var(--accent); }
+.help-list dd { margin: 0; color: var(--np-ink); }
+.help-list kbd { font: inherit; font-size: 0.8rem; padding: 0 0.35em; border: 1px solid var(--np-line-strong); border-bottom-width: 2px; border-radius: 4px; color: var(--np-ink); }
+html[data-theme="light"] #help-plaque { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12); }
+
+/* Панель форматирования: группы через разделители */
+#toolbar .tb-sep { display: inline-block; width: 1px; height: 1.2rem; background: #3a3a40; margin: 0 0.3rem; flex-shrink: 0; }
+html[data-theme="light"] #toolbar .tb-sep { background: #cfcabd; }

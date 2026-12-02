@@ -147,6 +147,31 @@
     arrows[1].style.top = (r.bottom + 13) + 'px';
     arrows.forEach(a => { a.style.left = (r.left + r.width / 2 - 5) + 'px'; });
   }
+  // Поле слева от текста: невидимая полоса, где ленточка оживает и едет за мышью.
+  // На устройствах без мыши (и на узком экране) — круглая кнопка внизу.
+  const gutter = document.getElementById('bm-gutter');
+  const touchMode = () => window.matchMedia('(hover: none), (max-width: 700px)').matches;
+  function colLeft() {
+    const inner = document.querySelector('.scene-page.current .scene-inner');
+    const r = inner && inner.getBoundingClientRect();
+    return r && r.width ? r.left : Math.max(120, window.innerWidth / 2 - 320);
+  }
+  function placeIdle() {
+    const touch = touchMode();
+    btn.classList.toggle('is-touch', touch);
+    if (touch) { btn.style.left = ''; btn.style.top = ''; if (gutter) gutter.style.display = 'none'; return; }
+    const left = colLeft();
+    btn.style.left = Math.max(8, left - 46) + 'px';
+    if (!active) btn.style.top = Math.round(window.innerHeight * 0.45) + 'px';
+    if (gutter) {
+      gutter.style.display = '';
+      gutter.style.left = Math.max(0, left - 120) + 'px';
+      gutter.style.width = Math.min(112, left) + 'px';
+    }
+  }
+  placeIdle();
+  window.addEventListener('resize', placeIdle);
+  setInterval(() => { if (!active) placeIdle(); }, 1500);
   function frame() {
     raf = 0;
     const h = btn.offsetHeight || 33;
@@ -157,8 +182,9 @@
   }
   function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
   function start(e) {
-    if (active) return;
+    if (active || btn.classList.contains('is-touch')) return;
     active = true;
+    btn.classList.add('is-active');
     lastY = e ? e.clientY : btn.getBoundingClientRect().top + btn.offsetHeight / 2;
     arrows.forEach(a => document.body.appendChild(a));
     schedule();
@@ -166,15 +192,22 @@
   function stop() {
     if (!active) return;
     active = false;
+    btn.classList.remove('is-active');
     arrows.forEach(a => a.remove());
     showBand(null);
   }
   btn.addEventListener('mouseenter', start);
+  if (gutter) {
+    gutter.addEventListener('mouseenter', start);
+    gutter.addEventListener('click', () => btn.click());
+  }
   document.addEventListener('mousemove', (e) => {
     if (!active) return;
-    const r = btn.getBoundingClientRect();
-    // увёл курсор вбок — кнопка остаётся на месте
-    if (e.clientX < r.left - 16 || e.clientX > r.right + 16) { stop(); return; }
+    const r = btn.getBoundingClientRect(), g = gutter && gutter.getBoundingClientRect();
+    const left = Math.min(r.left, g && g.width ? g.left : r.left) - 16;
+    const right = Math.max(r.right, g && g.width ? g.right : r.right) + 16;
+    // увёл курсор с поля — ленточка остаётся на месте
+    if (e.clientX < left || e.clientX > right) { stop(); return; }
     lastY = e.clientY;
     schedule();
   });
@@ -356,10 +389,11 @@
   }
 
   // ── Клик: поставить закладку ──────────────────────────────
-  btn.addEventListener('click', () => {
-    const h = btn.offsetHeight || 33;
-    const hit = rowAt(btn.getBoundingClientRect().top + h / 2);
+  // строка для закладки: напротив ленточки; кнопкой внизу или клавишей — в верхней трети экрана
+  function bookmarkAt(y, flash) {
+    const hit = rowAt(y) || rowAt(y + 30) || rowAt(y - 30);
     if (!hit) return;
+    if (flash) { showBand(hit); setTimeout(() => showBand(null), 900); }
     const mark = anchorFrom(hit);
     setMark(mark);
     drawRibbons(mark);
@@ -367,6 +401,23 @@
     setTimeout(() => btn.classList.remove('is-done'), 900);
     const plaque = document.getElementById('shortcut-plaque');
     if (plaque) plaque.style.display = 'block';
+  }
+  btn.addEventListener('click', () => {
+    if (btn.classList.contains('is-touch') || !active) { bookmarkAt(window.innerHeight * 0.38, true); return; }
+    const h = btn.offsetHeight || 33;
+    bookmarkAt(btn.getBoundingClientRect().top + h / 2, false);
+  });
+  // клавиша B (И в русской раскладке) — закладка на строку в верхней трети экрана
+  document.addEventListener('keydown', e => {
+    if (e.code !== 'KeyB' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (typeof editorMode !== 'undefined' && editorMode) return;
+    if (!document.querySelector('.scene-page.current')) return;
+    const ts = document.getElementById('title-screen'), gate = document.getElementById('gate');
+    if ((ts && !ts.classList.contains('hidden')) || (gate && !gate.hidden)) return;
+    e.preventDefault();
+    bookmarkAt(window.innerHeight * 0.38, true);
   });
 
   // ── Ярлык на компьютер ────────────────────────────────────

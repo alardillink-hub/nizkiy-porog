@@ -24,7 +24,7 @@ const store = {
 
 function draftKey(ep) { return 'nizkiy-porog-ep' + ep; }
 function getToken() { return store.ls.get(TOKEN_KEY) || ''; }
-function setToken(t) { if (t) store.ls.set(TOKEN_KEY, t); else store.ls.del(TOKEN_KEY); }
+function setToken(t) { if (t) store.ls.set(TOKEN_KEY, t); else store.ls.del(TOKEN_KEY); if (typeof syncEditorAccess === 'function') syncEditorAccess(); }
 function hasToken() { return !!getToken(); }
 
 // Ключ читателя: выдаётся сервером за пароль на заставке, без него текст не отдаётся.
@@ -160,7 +160,7 @@ function saveState() {
 
 function scheduleSave() {
   if (!hasToken()) { setSaveStatus('не сохранено: нужен вход', 'bad'); return; }
-  setSaveStatus('есть изменения…', 'wait');
+  setSaveStatus('есть несохранённые правки…', 'wait');
   clearTimeout(store.saveTimer);
   store.saveTimer = setTimeout(flushSave, SAVE_DELAY);
 }
@@ -219,7 +219,7 @@ async function flushSave() {
       }
     }
     store.forceNext = false;
-    setSaveStatus('сохранено', 'ok');
+    setSaveStatus('сохранено · гугл-док обновится через минуту', 'ok');
     scheduleDocSync();
   } catch (e) {
     console.error(e);
@@ -258,7 +258,21 @@ function episodeName(ep) {
 function scheduleDocSync() {
   clearTimeout(store.docTimer);
   store.docTimer = setTimeout(() => {
-    if (hasToken()) apiPost({ action: 'doc', token: getToken() }).catch(() => {});
+    if (!hasToken()) return;
+    const asked = Date.now();
+    // после пересборки — сказать, обновился ли гугл-док (видно в строке редактора)
+    apiPost({ action: 'doc', token: getToken() })
+      .then(() => apiGet('status'))
+      .then(st => {
+        const el = document.getElementById('save-status');
+        if (!st || !el || el.dataset.kind !== 'ok') return; // уже новые правки — не перебиваем
+        if (st.docError) setSaveStatus('сохранено · гугл-док не обновился', 'bad');
+        else if (st.docBuiltAt >= asked - 120000 && !st.docDirty) {
+          const t = new Date(st.docBuiltAt);
+          setSaveStatus('сохранено · гугл-док обновлён в ' + t.getHours() + ':' + String(t.getMinutes()).padStart(2, '0'), 'ok');
+        }
+      })
+      .catch(() => {});
   }, DOC_DELAY);
 }
 
@@ -328,7 +342,7 @@ async function uploadMedia(file) {
   }
   if (res.error === 'auth') { onAuthLost(); return { ok: false, error: 'auth', message: 'Вход истёк, войди ещё раз.' }; }
   if (res.error === 'unknown') return { ok: false, error: 'old_script', message: 'В скрипте старая версия кода без загрузки файлов. Нужно вставить новый Code.gs и выпустить новую версию развёртывания.' };
-  if (!res.ok) return { ok: false, error: res.error, message: 'Сервер не принял файл (' + (res.error || 'ошибка') + ').' };
+  if (!res.ok) return { ok: false, error: res.error, message: 'Сервер не принял файл. Попробуй ещё раз; если повторится — пересохрани файл в MP3 или MP4. Код для разбора: ' + (res.error || 'нет') + '.' };
   return Object.assign({ kind }, res);
 }
 
