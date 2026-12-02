@@ -231,6 +231,16 @@ function applyFormat(cmd) {
     if (window.Notes) Notes.openCreate(range);
     return;
   }
+  // сноска и комментарий: только жирный/курсив/зачёркнутый, без истории сцены
+  const anchor = sel.getRangeAt(0).commonAncestorContainer;
+  const richHost = (anchor.nodeType === 3 ? anchor.parentElement : anchor)?.closest?.('#fn-editor, #comment-input');
+  if (richHost) {
+    if (window.Format && Format.apply(cmd)) {
+      richHost.dispatchEvent(new Event('input', { bubbles: true }));
+      refreshToolbarState();
+    }
+    return;
+  }
   ensureHistoryTop();
   if (!window.Format || !Format.apply(cmd)) return;
   pushHistory();            // снимок после правки: Ctrl+Z вернёт как было
@@ -551,6 +561,9 @@ function placeToolbar(anchorRect) {
   const s0 = window.getSelection();
   const inGate = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#gate');
   if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
+  // в сносках и комментариях — только обычный, жирный, курсив, зачёркнутый
+  const inRich = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#fn-editor, #comment-input');
+  if (inRich) tb.querySelectorAll('button, .tb-sep').forEach(el => { el.style.display = /^(plain|bold|italic|strike)$/.test(el.dataset.cmd || '') ? '' : 'none'; });
   tb.style.display = 'flex';
   const w = tb.offsetWidth || 200;
   const h = tb.offsetHeight || 40;
@@ -569,18 +582,25 @@ function hideToolbar() {
   const im = document.getElementById('insert-menu');
   if (im) im.style.display = 'none';
 }
+// Выделение внутри поля комментария: короткая панель нужна и читателям, не только редактору.
+function selInComment() {
+  const s = window.getSelection();
+  if (!s || !s.rangeCount) return false;
+  const n = s.getRangeAt(0).commonAncestorContainer;
+  return !!(n.nodeType === 3 ? n.parentElement : n)?.closest?.('#comment-input');
+}
 document.addEventListener('selectionchange', () => {
   if (fxImage) return;
   if (window._caretMeasureAt && performance.now() - window._caretMeasureAt < 150) return;
-  if (!editorMode) { hideToolbar(); return; }
+  if (!editorMode && !selInComment()) { hideToolbar(); return; }
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount || sel.isCollapsed) hideToolbar();
 });
 document.addEventListener('mouseup', () => {
-  if (!editorMode) { if (!fxImage) hideToolbar(); return; }
+  if (!editorMode && !selInComment()) { if (!fxImage) hideToolbar(); return; }
   setTimeout(() => {
     if (fxImage) return;
-    if (!editorMode) { hideToolbar(); return; }
+    if (!editorMode && !selInComment()) { hideToolbar(); return; }
     const sel = window.getSelection();
     const toolbar = document.getElementById('toolbar');
     const insertMenu = document.getElementById('insert-menu');
@@ -589,7 +609,7 @@ document.addEventListener('mouseup', () => {
     const rect = range.getBoundingClientRect();
     const where = range.commonAncestorContainer;
     const host = (where.nodeType === 3 ? where.parentElement : where);
-    if (!host || !host.closest('#scene-container, #title-screen, #gate.editing')) {
+    if (!host || !host.closest('#scene-container, #title-screen, #gate.editing, #fn-editor, #comment-input')) {
       toolbar.style.display = 'none'; if (insertMenu) insertMenu.style.display = 'none'; return;
     }
     if (sel.isCollapsed && !host.closest('#scene-container')) {
@@ -1442,6 +1462,7 @@ function resetCommentField() {
   const ta = document.getElementById('comment-input');
   if (!ta) return;
   ta.value = '';
+  if (ta.isContentEditable) ta.innerHTML = '';
   ta.style.height = '120px';
 }
 function setTopButtonsVisible() {
@@ -1500,7 +1521,7 @@ document.getElementById('sel-menu')?.addEventListener('click', e => {
     savedSelection.deleteContents();
   } else if (act === 'comment') {
     pendingCommentRange = savedSelection;
-    document.getElementById('comment-input').value = '';
+    { const ci = document.getElementById('comment-input'); ci.value = ''; if (ci.isContentEditable) ci.innerHTML = ''; }
     const readerName = document.getElementById('reader-name')?.value.trim() || safeLS.getItem('nizkiy-reader-name') || '';
     const nameWrap = document.getElementById('comment-name-wrap');
     if (!readerName) {
@@ -1534,6 +1555,7 @@ document.querySelectorAll('#comment-insert-bar button').forEach(btn => {
 document.getElementById('comment-ok')?.addEventListener('click', () => {
   const commentEl = document.getElementById('comment-input');
   const comment = (commentEl.innerText || commentEl.value || '').trim();
+  const commentHtml = window.Format ? Format.sanitize(commentEl.innerHTML) : '';
   if (!comment || !pendingCommentRange) {
     document.getElementById('comment-input-plaque').style.display = 'none';
     return;
@@ -1557,6 +1579,7 @@ document.getElementById('comment-ok')?.addEventListener('click', () => {
   const span = document.createElement('span');
   span.className = 'comment-mark';
   span.dataset.comment = comment;
+  if (commentHtml && /<(b|i|s)>/.test(commentHtml)) span.dataset.commentHtml = commentHtml;
   span.dataset.reader = readerName;
   span.dataset.ts = new Date().toISOString();
   try {
@@ -1591,7 +1614,9 @@ document.addEventListener('click', e => {
   const mark = e.target.closest('.comment-mark');
   if (mark) {
     e.stopPropagation();
-    document.getElementById('comment-text').textContent = mark.dataset.comment || '';
+    const ct = document.getElementById('comment-text');
+    if (mark.dataset.commentHtml && window.Format) ct.innerHTML = Format.sanitize(mark.dataset.commentHtml);
+    else ct.textContent = mark.dataset.comment || '';
     document.getElementById('comment-meta').textContent = (mark.dataset.reader || '') + ' · ' + (mark.dataset.ts || '').slice(0, 16).replace('T', ' ');
     document.getElementById('comment-panel').classList.add('open'); setTopButtonsVisible(false);
   } else if (!e.target.closest('#comment-panel') && !e.target.closest('#url-plaque') && !e.target.closest('#comment-input-plaque') && !e.target.closest('#footnote-editor')) {

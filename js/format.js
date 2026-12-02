@@ -12,10 +12,12 @@
   const INLINE = {
     bold: 'b, strong',
     italic: 'i, em',
+    strike: 's, strike, del',
     dialogue: 'span.dialogue-line',
     plaque: '.plaque'
   };
-  const ALL_INLINE = 'b, strong, i, em, span.dialogue-line, u, font';
+  const ALL_INLINE = 'b, strong, i, em, s, strike, del, span.dialogue-line, u, font';
+  const RICH_HOSTS = '#fn-editor, #comment-input';
 
   // ── Выделение через маркеры: переживает любые перестройки DOM ──
   function placeMarkers(range) {
@@ -122,7 +124,7 @@
     while (guard++ < 300) {
       const range = rangeFrom(m);
       const hit = [...document.querySelectorAll(selector)].find(el =>
-        el.closest('#scene-container, #title-screen, #gate') && (!test || test(el)) && range.intersectsNode(el));
+        el.closest('#scene-container, #title-screen, #gate, ' + RICH_HOSTS) && (!test || test(el)) && range.intersectsNode(el));
       if (!hit) return;
       splitOut(hit, m);
     }
@@ -174,7 +176,7 @@
     el.appendChild(r.extractContents());
     m.a.after(el);
     // вложенные такие же обёртки не нужны
-    el.querySelectorAll(tag === 'b' ? 'b, strong' : tag === 'i' ? 'i, em' : tag + (cls ? '.' + cls : '')).forEach(unwrap);
+    el.querySelectorAll(tag === 'b' ? 'b, strong' : tag === 'i' ? 'i, em' : tag === 's' ? 's, strike, del' : tag + (cls ? '.' + cls : '')).forEach(unwrap);
     return el;
   }
   // Весь выделенный текст лежит внутри элементов selector? Возвращает первый такой элемент.
@@ -204,16 +206,16 @@
     if (!sel.rangeCount || sel.isCollapsed) return false;
     let range = sel.getRangeAt(0);
     const host = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
-    if (!host || !host.closest('#scene-container, #title-screen, #gate')) return false;
+    if (!host || !host.closest('#scene-container, #title-screen, #gate, ' + RICH_HOSTS)) return false;
 
     const lines = linesIn(range).filter(l => !isSceneHeading(l));
     const whole = coversLines(range, lines);
     const m = placeMarkers(range);
 
-    if (cmd === 'bold' || cmd === 'italic') {
+    if (cmd === 'bold' || cmd === 'italic' || cmd === 'strike') {
       const sel_ = INLINE[cmd];
       if (insideInline(rangeFrom(m), sel_)) stripInline(m, sel_);
-      else { stripInline(m, sel_); wrapInline(m, cmd === 'bold' ? 'b' : 'i'); }
+      else { stripInline(m, sel_); wrapInline(m, { bold: 'b', italic: 'i', strike: 's' }[cmd]); }
     } else if (cmd === 'plain') {
       stripInline(m, ALL_INLINE);
       stripInline(m, '.plaque', isInlinePlaque);
@@ -248,6 +250,7 @@
     const lines = linesIn(range).filter(l => !isSceneHeading(l));
     out.bold = !!insideInline(range, INLINE.bold);
     out.italic = !!insideInline(range, INLINE.italic);
+    out.strike = !!insideInline(range, INLINE.strike);
     const lineAll = (t) => lines.length > 0 && lines.every(l => lineType(l) === t);
     out.dialogue = lineAll('dialogue') || !!insideInline(range, 'span.dialogue-line');
     out.plaque = lineAll('plaque') || !!insideInline(range, '.plaque', isInlinePlaque);
@@ -256,5 +259,25 @@
     return out;
   }
 
-  window.Format = { apply, state };
+  // Разметка комментария: оставляем только жирный, курсив, зачёркнутый и переносы строк.
+  function sanitize(html) {
+    const box = document.createElement('div');
+    box.innerHTML = html || '';
+    const OK = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', S: 's', STRIKE: 's', DEL: 's', BR: 'br', DIV: 'div', P: 'div' };
+    (function walk(node) {
+      [...node.childNodes].forEach(n => {
+        if (n.nodeType === 3) return;
+        if (n.nodeType !== 1) { n.remove(); return; }
+        walk(n);
+        const tag = OK[n.tagName];
+        if (!tag) { while (n.firstChild) n.parentNode.insertBefore(n.firstChild, n); n.remove(); return; }
+        const c = document.createElement(tag);
+        while (n.firstChild) c.appendChild(n.firstChild);
+        n.replaceWith(c);
+      });
+    })(box);
+    return box.innerHTML.trim();
+  }
+
+  window.Format = { apply, state, sanitize, RICH_HOSTS };
 })();

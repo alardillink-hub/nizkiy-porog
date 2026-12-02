@@ -1204,3 +1204,6 @@ html[data-theme="light"] #gate-edit-btn { color: #333; }
 .load-fail { padding-top: 30vh; text-align: center; color: var(--text-dim); }
 /* пустая строка между абзацами — вдвое ниже (класс ставит app.js) */
 .np-blank { line-height: 0.85; }
+
+.tb-strike { text-decoration: line-through; color: #ddd; }
+s { text-decoration: line-through; text-decoration-thickness: 1px; }
