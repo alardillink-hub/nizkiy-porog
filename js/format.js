@@ -88,6 +88,20 @@
     if (!lines.length) return false;
     return clean(range.toString()) === clean(lines[0].textContent) && clean(range.toString()) !== '';
   }
+  function splitLine(m, line) {
+    const piece = (r, place) => {
+      if (!clean(r.toString())) return;
+      const d = line.cloneNode(false);
+      d.removeAttribute('data-bm-key');
+      d.appendChild(r.extractContents());
+      line[place](d);
+    };
+    const before = document.createRange(); before.setStart(line, 0); before.setEndBefore(m.a);
+    piece(before, 'before');
+    const after = document.createRange(); after.setStartAfter(m.b); after.setEnd(line, line.childNodes.length);
+    piece(after, 'after');
+    return line;
+  }
   function setLineType(line, type) {
     const cls = LINE_TYPES[type];
     if (type === 'scene-title') {
@@ -219,10 +233,14 @@
     } else if (cmd === 'plain') {
       stripInline(m, ALL_INLINE);
       stripInline(m, '.plaque', isInlinePlaque);
+      // заголовок — свойство всей строки: снимается, даже если выделено не до последней буквы
       if (whole) lines.forEach(l => setLineType(l, 'plain'));
       else if (lines.length === 1 && lineType(lines[0]) === 'dialogue') unDialoguePart(m, lines[0]);
+      else lines.forEach(l => { if (lineType(l) === 'scene-title') setLineType(l, 'plain'); });
     } else if (cmd === 'scene-title' || (whole && (cmd === 'dialogue' || cmd === 'plaque'))) {
       const all = lines.length > 0 && lines.every(l => lineType(l) === cmd);
+      // кусок одной строки → заголовок только он: текст до и после остаётся отдельными строками
+      if (cmd === 'scene-title' && !all && !whole && lines.length === 1) lines[0] = splitLine(m, lines[0]);
       lines.forEach(l => {
         if (all) { setLineType(l, 'plain'); return; }
         const nl = setLineType(l, cmd);
