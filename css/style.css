@@ -1266,7 +1266,7 @@ html[data-theme="light"] .fxs-item.is-dragging { box-shadow: 0 0 0 1px var(--acc
 .fxs-menu button:hover, .fxs-menu button:focus-visible { background: var(--np-line); outline: none; }
 html[data-theme="light"] .fxs-menu { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1); }
 /* текст, чьи эффекты сейчас правятся */
-.editor-mode .fx-editing, .fx-editing { outline: 1px dashed var(--accent); outline-offset: 2px; }
+.editor-mode .fx-editing { outline: 1px dashed var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .fxs-chev { transition: none; } }
 @media (max-width: 600px) { .fx-panel { width: 100%; } }
 

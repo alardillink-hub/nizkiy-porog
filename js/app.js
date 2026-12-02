@@ -286,6 +286,7 @@ function updateUndoUI() {
 }
 
 function exitEditor() {
+  if (typeof closeFxPanel === 'function') closeFxPanel();
   if (window.Notes && !Notes.closeEditor(false)) return;
   if (window.Gate && Gate.isEditing()) Gate.stopEdit();
   const gb = document.getElementById('gate-edit-btn'); if (gb) gb.hidden = true;
@@ -576,9 +577,10 @@ function placeToolbar(anchorRect) {
   let top = anchorRect.top - h - 8;
   // над строкой у самого верха панель залезла бы под верхние кнопки — тогда под строку
   const bar = document.getElementById('editor-group')?.getBoundingClientRect();
-  const minTop = bar && bar.height && bar.left < left + w && bar.right > left ? bar.bottom + 8 : 8;
-  if (top < minTop) top = anchorRect.bottom + 8;
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  const minTop = bar && bar.height && bar.left < left + w && bar.right > left ? bar.bottom + 8 : 8;
+  if (top < minTop) top = Math.min(anchorRect.bottom + 8, window.innerHeight - h - 8);
+  if (top < minTop) top = minTop; // выделение во весь экран — всё равно ниже кнопок
   top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
   tb.style.left = left + 'px';
   tb.style.top = top + 'px';
@@ -826,6 +828,32 @@ function normalizeScene(root) {
     outer.replaceWith(...parts);
     changed = true;
   }
+  // 1б. эффект, обернувший целые строки (старый тройной щелчок), — внутрь строк, одним блоком
+  root.querySelectorAll('span[data-scramble], span[data-glitch], span[data-censor], span[data-bloom], span[data-shake]').forEach(sp => {
+    const lines = [...sp.children].filter(c => c.matches(NORM_LINE + ', div.plaque'));
+    if (!lines.length) return;
+    const g = sp.dataset.fxGroup || 'g' + Math.random().toString(36).slice(2, 9);
+    const parts = [];
+    [...sp.childNodes].forEach(n => {
+      if (n.nodeType === 1 && n.matches(NORM_LINE + ', div.plaque')) {
+        if (!n.textContent.trim()) { parts.push(n); return; } // пустая строка-промежуток — без эффекта
+        const w = sp.cloneNode(false);
+        w.dataset.fxGroup = g;
+        w.classList.remove('fx-editing');
+        while (n.firstChild) w.appendChild(n.firstChild);
+        n.appendChild(w);
+        parts.push(n);
+      } else if (n.nodeType === 1 && n.matches('canvas')) {
+        // слой эффекта пересоздастся
+      } else if (n.nodeType !== 3 || n.data.trim()) {
+        const w = sp.cloneNode(false); w.dataset.fxGroup = g; w.appendChild(n);
+        const d = document.createElement('div'); d.className = 'action-line'; d.appendChild(w); parts.push(d);
+      }
+    });
+    window.dropCensor?.(sp); window.dropLocalGlitch?.(sp);
+    sp.replaceWith(...parts);
+    changed = true;
+  });
   // 2. чужое оформление
   root.querySelectorAll('[style]').forEach(el => {
     if (el.matches(NORM_KEEP) || el.closest(NORM_KEEP)) return;
@@ -2230,11 +2258,64 @@ function fxOrder(el) {
   FX_IDS.forEach(id => { if (fxPresent(el, id) && !saved.includes(id)) saved.push(id); });
   return saved;
 }
+// Текст с эффектами под выделением. Выделение часто начинается чуть раньше
+// (от начала строки, с края соседней) — тогда ищем обёртку внутри выделения,
+// иначе вокруг старой появилась бы новая обёртка с чужими настройками.
+// Блок с эффектами может состоять из нескольких обёрток — по одной на строку.
+// Они связаны общим data-fx-group и настраиваются вместе.
+function fxGroup(el) {
+  const g = el && el.dataset.fxGroup;
+  if (!g) return el ? [el] : [];
+  const all = [...document.querySelectorAll('[data-fx-group="' + g + '"]')];
+  return all.length ? all : [el];
+}
+// Выделение → куски внутри строк (тройной щелчок захватывает и перенос строки:
+// без этого эффект обернул бы строку целиком, а не текст в ней)
+const FX_LINE_SEL = '.action-line, div.dialogue-line, .name, .scene-title, div.plaque';
+function fxSegments(range) {
+  const root = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
+  const inLine = root.closest && root.closest(FX_LINE_SEL);
+  if (inLine) return [range];
+  const lines = [...root.querySelectorAll(FX_LINE_SEL)].filter(l => range.intersectsNode(l) && !l.parentElement.closest(FX_LINE_SEL));
+  if (!lines.length) return [range];
+  const out = [];
+  lines.forEach(l => {
+    const r = document.createRange();
+    r.selectNodeContents(l);
+    if (l.contains(range.startContainer)) r.setStart(range.startContainer, range.startOffset);
+    if (l.contains(range.endContainer)) r.setEnd(range.endContainer, range.endOffset);
+    if (r.toString().trim()) out.push(r);
+  });
+  return out;
+}
+function fxWrap(range) {
+  if (!range.toString().trim()) return null; // пустое выделение — эффекту не на чем держаться
+  const segs = fxSegments(range).reverse(); // с конца: правки не сдвигают ещё не обёрнутые куски
+  const hosts = [];
+  segs.forEach(r => {
+    const span = document.createElement('span');
+    try { span.appendChild(r.extractContents()); r.insertNode(span); hosts.unshift(span); } catch (e) { console.error(e); }
+  });
+  if (hosts.length > 1) {
+    const g = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    hosts.forEach(h => { h.dataset.fxGroup = g; });
+  }
+  return hosts[0] || null;
+}
 function fxHostFromRange(range) {
-  let node = range.startContainer;
-  if (node.nodeType === 3) node = node.parentElement;
-  const h = node?.closest?.(FX_HOST_SEL);
-  return h && h.tagName !== 'IMG' && !h.classList.contains('insert-wrap') ? h : null;
+  const pick = h => (h && h.tagName !== 'IMG' && !h.classList.contains('insert-wrap') ? h : null);
+  const elOf = n => (n && n.nodeType === 3 ? n.parentElement : n);
+  let h = pick(elOf(range.startContainer)?.closest?.(FX_HOST_SEL));
+  if (h) return h;
+  h = pick(elOf(range.commonAncestorContainer)?.closest?.(FX_HOST_SEL));
+  if (h) return h;
+  const root = elOf(range.commonAncestorContainer);
+  if (!root || !root.querySelectorAll) return null;
+  const inside = [...root.querySelectorAll(FX_HOST_SEL)]
+    .filter(x => pick(x) && range.intersectsNode(x) && !x.parentElement.closest(FX_HOST_SEL));
+  if (inside.length !== 1) return null;
+  const sel = range.toString().replace(/\s+/g, ''), own = inside[0].textContent.replace(/\s+/g, '');
+  return own.length && own.length >= sel.length * 0.8 ? inside[0] : null;
 }
 // Видимая часть эффекта по данным из dataset
 function fxRender(el, id) {
@@ -2314,13 +2395,13 @@ function fxSaveSoon() { clearTimeout(fxSaveT); fxSaveT = setTimeout(() => { save
 function openFxPanel(host, focusId) {
   const panel = document.getElementById('fx-panel');
   if (!panel || !host) return;
-  if (fxHost !== host) fxOpen = new Set();
+  if (fxHost !== host && !fxGroup(fxHost).includes(host)) fxOpen = new Set();
   fxHost = host;
   if (focusId) fxOpen = new Set([focusId]);
   renderFxStack(focusId);
   if (panel.hidden) { panel.hidden = false; void panel.offsetWidth; }
   panel.classList.add('open');
-  host.classList.add('fx-editing');
+  fxGroup(host).forEach(h => h.classList.add('fx-editing'));
 }
 function closeFxPanel() {
   const panel = document.getElementById('fx-panel');
@@ -2340,7 +2421,7 @@ function renderFxStack(scrollTo) {
   if (!box) return;
   const el = fxHost;
   if (!el || !el.isConnected) { closeFxPanel(); return; }
-  const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+  const text = fxGroup(el).map(h => h.textContent || '').join(' ').replace(/\s+/g, ' ').trim();
   document.getElementById('fxs-target').textContent = '«' + (text.length > 60 ? text.slice(0, 58) + '…' : text) + '»';
   const order = fxOrder(el);
   box.innerHTML = order.map(id => {
@@ -2380,7 +2461,8 @@ function renderFxStack(scrollTo) {
     if (!item || !fxHost) return;
     const id = item.dataset.id;
     if (e.target.closest('.fxs-del')) {
-      const host = fxRemove(fxHost, id);
+      let host = null;
+      fxGroup(fxHost).forEach(h => { const left = fxRemove(h, id); if (left) host = host || left; });
       fxOpen.delete(id);
       fxSaveSoon();
       if (!host) { fxHost = null; closeFxPanel(); } else renderFxStack();
@@ -2398,11 +2480,11 @@ function renderFxStack(scrollTo) {
     const inp = e.target.closest('input[type=range]');
     const item = e.target.closest('.fxs-item');
     if (!inp || !item || !fxHost) return;
-    fxHost.dataset[inp.dataset.k] = inp.value;
+    const group = fxGroup(fxHost);
+    group.forEach(h => { h.dataset[inp.dataset.k] = inp.value; });
     fxRemember(item.dataset.id, inp.dataset.k, inp.value);
     inp.parentElement.querySelector('output').textContent = inp.value + inp.dataset.unit;
-    fxRender(fxHost, item.dataset.id);
-    fxApplyOrder(fxHost);
+    group.forEach(h => { fxRender(h, item.dataset.id); fxApplyOrder(h); });
     fxSaveSoon();
   });
   const add = document.getElementById('fx-add'), menu = document.getElementById('fx-add-menu');
@@ -2414,7 +2496,7 @@ function renderFxStack(scrollTo) {
   menu.addEventListener('click', e => {
     const b = e.target.closest('[data-add]');
     if (!b || !fxHost) return;
-    fxAdd(fxHost, b.dataset.add);
+    fxGroup(fxHost).forEach(h => fxAdd(h, b.dataset.add));
     fxOpen.add(b.dataset.add);
     fxSaveSoon();
     renderFxStack(b.dataset.add);
@@ -2425,8 +2507,8 @@ function renderFxStack(scrollTo) {
   // перестановка: тянуть за точки (мышь, перо, палец) или стрелками с клавиатуры
   function commitOrder() {
     if (!fxHost) return;
-    fxHost.dataset.fxOrder = [...box.querySelectorAll('.fxs-item')].map(n => n.dataset.id).join(',');
-    fxApplyOrder(fxHost);
+    const order = [...box.querySelectorAll('.fxs-item')].map(n => n.dataset.id).join(',');
+    fxGroup(fxHost).forEach(h => { h.dataset.fxOrder = order; fxApplyOrder(h); });
     fxSaveSoon();
   }
   box.addEventListener('pointerdown', e => {
@@ -2481,11 +2563,9 @@ document.querySelectorAll('#toolbar [data-fx]').forEach(btn => {
     if (!fxRange || fxRange.collapsed) return;
     const id = btn.dataset.fx;
     let host = fxHostFromRange(fxRange);
-    if (!host) {
-      host = document.createElement('span');
-      try { host.appendChild(fxRange.extractContents()); fxRange.insertNode(host); } catch (err) { console.error(err); return; }
-    }
-    if (!fxPresent(host, id)) { fxAdd(host, id); fxSaveSoon(); }
+    if (!host) host = fxWrap(fxRange);
+    if (!host) return;
+    if (!fxPresent(host, id)) { fxGroup(host).forEach(h => fxAdd(h, id)); fxSaveSoon(); }
     sel.removeAllRanges();
     hideToolbar();
     openFxPanel(host, id);
