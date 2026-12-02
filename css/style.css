@@ -1269,3 +1269,43 @@ html[data-theme="light"] .fxs-menu { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1); 
 .editor-mode .fx-editing, .fx-editing { outline: 1px dashed var(--accent); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .fxs-chev { transition: none; } }
 @media (max-width: 600px) { .fx-panel { width: 100%; } }
+
+/* ── Плавающий проигрыватель ── */
+.player.np-dock {
+  position: fixed; left: 50%; bottom: 16px; z-index: 115; margin: 0;
+  max-width: min(460px, calc(100vw - 24px));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, calc(100% + 48px));
+  transition: transform 0.34s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.player.np-dock[hidden] { display: none; }
+.player.np-dock.is-shown { transform: translate(-50%, 0); }
+.np-dock-title {
+  max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.8rem; color: var(--text);
+}
+/* доиграла: короткий рывок вниз с перекосом — и прочь за край */
+.player.np-dock.is-falling { animation: np-dock-fall 0.62s cubic-bezier(0.55, 0, 0.85, 0.35) forwards; }
+@keyframes np-dock-fall {
+  0%   { transform: translate(-50%, 0) rotate(0); }
+  22%  { transform: translate(-50%, 7px) rotate(-3.5deg); }
+  34%  { transform: translate(-50%, 4px) rotate(-2.5deg); }
+  100% { transform: translate(-50%, calc(100% + 120px)) rotate(-8deg); }
+}
+html[data-theme="light"] .player.np-dock { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16); }
+@media (prefers-reduced-motion: reduce) {
+  .player.np-dock { transition: opacity 0.2s; }
+  .player.np-dock.is-falling { animation: np-dock-fade 0.25s forwards; }
+  @keyframes np-dock-fade { to { opacity: 0; } }
+}
+
+/* ── Перестановка сцен и эпизодов в редакторе ── */
+.editor-mode .scene-item, .editor-mode .episode-item { cursor: grab; user-select: none; touch-action: none; }
+.is-sorting, .is-sorting * { cursor: grabbing !important; user-select: none; }
+.scene-item.is-dragging, .episode-item.is-dragging {
+  color: var(--accent);
+  background: rgba(212, 175, 55, 0.1);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.player.np-dock .timeline { width: 110px; }
+body.np-dock-over-text .scene-page .scene-inner { padding-bottom: 110px; }

@@ -129,7 +129,8 @@ function collectTitle() {
     h1: pack(p.h1),
     sub: pack(p.sub),
     name: pack(p.name),
-    btn: pack(p.btn)
+    btn: pack(p.btn),
+    epOrder: [...document.querySelectorAll('#episodes-list .episode-item')].map(n => +n.dataset.ep).filter(Boolean)
   };
 }
 function applyTitleData(data) {
@@ -158,6 +159,7 @@ function loadTitle() {
     .then(r => (r && r.title) || null)
     .then(data => {
       if (data && data.h1) applyTitleData(data);
+      if (data && data.epOrder) applyEpisodeOrder(data.epOrder);
       show();
       if (window.rehydrateEffects) rehydrateEffects();
     })
@@ -878,6 +880,7 @@ function populateScenesList() {
   scenes.forEach((scene, idx) => {
     const item = document.createElement('div');
     item.className = 'scene-item' + (idx === currentScene ? ' active' : '');
+    item.dataset.idx = idx;
     item.textContent = scene.title.length > 48 ? scene.title.slice(0, 46) + '…' : scene.title;
     item.title = scene.title;
     item.addEventListener('click', () => {
@@ -948,6 +951,7 @@ remoteEpisodeList().then(list => {
     }
     if (r && r.name) item.querySelector('strong').textContent = r.name;
   });
+  applyEpisodeOrder();
 });
 
 function renderScenes() {
@@ -1726,6 +1730,249 @@ window.setVolume = function(input) {
 setInterval(() => {
   document.querySelectorAll('.player audio').forEach(audio => { if (!audio.paused) playerTick(audio); });
 }, 500);
+
+// ── Плавающий проигрыватель ──────────────────────────────
+// Песня играет, а её плашку прокрутили или ушли в другую сцену — такая же
+// плашка выезжает внизу, в свободном месте. Доиграла — срывается и уезжает вниз.
+const Dock = (function () {
+  let el = null, audio = null, shown = false, falling = false, raf = 0;
+  const glyph = a => (a && !a.paused ? '⏸' : '▶');
+  function build() {
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'np-dock';
+    el.className = 'player np-dock';
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', 'играет песня');
+    el.hidden = true;
+    el.innerHTML = '<div class="np-dock-title"></div><div class="controls">' +
+      '<button type="button" class="np-dock-play" aria-label="играть или пауза">▶</button>' +
+      '<input type="range" min="0" max="100" value="0" class="timeline" aria-label="перемотка">' +
+      '<span class="time">0:00</span>' +
+      '<input type="range" min="0" max="1" step="0.01" value="1" class="volume" aria-label="громкость"></div>';
+    el.querySelector('.np-dock-play').addEventListener('click', () => {
+      if (!audio) return;
+      if (audio.paused) {
+        document.querySelectorAll('.player audio').forEach(a => { if (a !== audio && !a.paused) a.pause(); });
+        audio.play().catch(() => {});
+      } else audio.pause();
+    });
+    el.querySelector('.timeline').addEventListener('input', e => {
+      if (audio && audio.duration) audio.currentTime = e.target.value / 100 * audio.duration;
+    });
+    el.querySelector('.volume').addEventListener('input', e => {
+      if (!audio) return;
+      audio.volume = e.target.value;
+      const v = audio.closest('.player')?.querySelector('.volume');
+      if (v) v.value = e.target.value;
+    });
+    el.addEventListener('animationend', () => {
+      if (!falling) return;
+      falling = false; shown = false;
+      el.classList.remove('is-falling', 'is-shown');
+      document.body.classList.remove('np-dock-over-text');
+      el.hidden = true;
+    });
+    document.body.appendChild(el);
+    return el;
+  }
+  function title(a) {
+    const pl = a.closest('.player');
+    const own = pl && [...pl.children].find(n => n.tagName === 'DIV' && !n.classList.contains('controls'));
+    let t = own && own.textContent.trim();
+    if (!t) {
+      const fig = pl && pl.closest('figure');
+      t = fig && fig.querySelector('figcaption')?.textContent.trim();
+    }
+    if (!t) {
+      const src = a.getAttribute('src') || '';
+      if (src && !src.startsWith('blob:') && !src.startsWith('data:')) {
+        try { t = decodeURIComponent(src.split(/[?#]/)[0].split('/').pop()).replace(/\.[a-z0-9]{2,4}$/i, ''); } catch (e) {}
+      }
+    }
+    return t || 'песня';
+  }
+  function inlineVisible(a) {
+    const pl = a.closest('.player');
+    if (!pl || !pl.isConnected) return false;
+    const page = pl.closest('.scene-page');
+    if (page && !page.classList.contains('current')) return false;
+    const r = pl.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  }
+  // Свободное место внизу: по центру колонки текста, выше всех закреплённых надписей и кнопок
+  function place() {
+    const col = document.querySelector('.scene-page.current .scene-inner') || document.getElementById('scene-container');
+    const cr = col ? col.getBoundingClientRect() : { left: 0, width: innerWidth };
+    const w = el.offsetWidth, h = el.offsetHeight;
+    // сначала — пустое поле сбоку от колонки текста; нет места — по центру колонки,
+    // а снизу у сцены появляется запас, чтобы текст можно было дочитать над плашкой
+    const gl = cr.width ? cr.left : 0, gr = cr.width ? innerWidth - (cr.left + cr.width) : 0;
+    let cx, over = false;
+    if (gl >= w + 32 && gl >= gr) cx = gl / 2;
+    else if (gr >= w + 32) cx = innerWidth - gr / 2;
+    else { cx = cr.width ? cr.left + cr.width / 2 : innerWidth / 2; over = true; }
+    cx = Math.max(w / 2 + 12, Math.min(innerWidth - w / 2 - 12, cx));
+    document.body.classList.toggle('np-dock-over-text', over);
+    const left = cx - w / 2, right = cx + w / 2;
+    const obstacles = [];
+    const scan = (nodes, depth) => {
+      for (const n of nodes) {
+        if (n === el || n.nodeType !== 1 || n.hidden) continue;
+        const cs = getComputedStyle(n);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        if (cs.position === 'fixed' || cs.position === 'sticky') {
+          const r = n.getBoundingClientRect();
+          // высокие панели (списки, сноски) не считаем: над ними плашку не поднять
+          if (r.width && r.height && r.height < innerHeight * 0.4 && r.top > innerHeight * 0.4 && +cs.opacity !== 0) obstacles.push(r);
+        } else if (depth < 2) scan(n.children, depth + 1);
+      }
+    };
+    scan(document.body.children, 0);
+    let bottom = 16;
+    for (let k = 0; k < 6; k++) {
+      const top = innerHeight - bottom - h, bot = innerHeight - bottom;
+      const hit = obstacles.find(r => r.left < right + 8 && r.right > left - 8 && r.top < bot + 8 && r.bottom > top - 8);
+      if (!hit) break;
+      bottom = innerHeight - hit.top + 10;
+    }
+    el.style.left = cx + 'px';
+    el.style.bottom = bottom + 'px';
+  }
+  function sync() {
+    if (!el || !audio) return;
+    const tl = el.querySelector('.timeline'), time = el.querySelector('.time');
+    if (audio.duration) tl.value = audio.currentTime / audio.duration * 100;
+    time.textContent = audio.duration ? fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration) : fmtTime(audio.currentTime);
+    el.querySelector('.np-dock-play').textContent = glyph(audio);
+    el.querySelector('.volume').value = audio.volume;
+  }
+  function show() {
+    build();
+    el.querySelector('.np-dock-title').textContent = title(audio);
+    if (!shown || falling) {
+      falling = false;
+      el.classList.remove('is-falling');
+      el.hidden = false;
+      place();
+      void el.offsetWidth;
+      el.classList.add('is-shown');
+      shown = true;
+    } else place();
+    sync();
+  }
+  function hide() {
+    if (!el || !shown || falling) return;
+    shown = false;
+    el.classList.remove('is-shown');
+    document.body.classList.remove('np-dock-over-text');
+    setTimeout(() => { if (!shown && !falling) el.hidden = true; }, 380);
+  }
+  function fall() {
+    if (!el || !shown) return;
+    sync();
+    falling = true;
+    el.classList.add('is-falling');
+  }
+  function update() {
+    if (!audio || falling) return;
+    if (!audio.isConnected || audio.ended) { hide(); return; }
+    const playing = !audio.paused;
+    if (inlineVisible(audio)) hide();
+    else if (playing || shown) show(); // на паузе плашка остаётся, чтобы можно было продолжить
+    if (shown) sync();
+  }
+  const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; update(); }); };
+  const isSong = a => a && a.tagName === 'AUDIO' && a.closest('.player') && !a.closest('#np-dock');
+  document.addEventListener('play', e => {
+    if (!isSong(e.target)) return;
+    audio = e.target;
+    update();
+  }, true);
+  document.addEventListener('pause', e => { if (e.target === audio) soon(); }, true);
+  document.addEventListener('timeupdate', e => { if (e.target === audio && shown) sync(); }, true);
+  document.addEventListener('ended', e => { if (e.target === audio) fall(); }, true);
+  document.addEventListener('scroll', soon, { capture: true, passive: true });
+  window.addEventListener('resize', soon);
+  setInterval(() => { if (audio && !audio.paused) update(); }, 400); // смена сцены, открытие панелей
+  return { update };
+})();
+
+// ── Перестановка сцен и эпизодов (только в редакторе) ────
+// Хватаешь пункт и тянешь; короткий щелчок по-прежнему открывает сцену или эпизод.
+function makeSortable(list, itemSel, onDrop) {
+  if (!list) return;
+  list.addEventListener('pointerdown', e => {
+    if (!editorMode || e.button > 0) return;
+    const item = e.target.closest(itemSel);
+    if (!item || !list.contains(item)) return;
+    const y0 = e.clientY;
+    let drag = false;
+    const move = ev => {
+      if (!drag) {
+        if (Math.abs(ev.clientY - y0) < 6) return;
+        drag = true;
+        item.classList.add('is-dragging');
+        list.classList.add('is-sorting');
+        window.getSelection()?.removeAllRanges();
+      }
+      ev.preventDefault();
+      const others = [...list.querySelectorAll(itemSel)].filter(n => n !== item);
+      const after = others.find(n => { const r = n.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+      if (after) { if (item.nextElementSibling !== after) after.before(item); }
+      else if (others.length && others[others.length - 1].nextElementSibling !== item) others[others.length - 1].after(item);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (!drag) return;
+      item.classList.remove('is-dragging');
+      list.classList.remove('is-sorting');
+      // щелчок, которым закончилось перетаскивание, не должен открыть пункт
+      const stop = ev => { ev.stopPropagation(); ev.preventDefault(); };
+      list.addEventListener('click', stop, { capture: true, once: true });
+      setTimeout(() => list.removeEventListener('click', stop, true), 50);
+      onDrop(item);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+}
+// Сцены: порядок в списке → порядок страниц и сохранение эпизода
+makeSortable(scenesList, '.scene-item', () => {
+  const order = [...scenesList.querySelectorAll('.scene-item')].map(n => +n.dataset.idx);
+  if (order.every((v, i) => v === i)) return;
+  const pages = [...sceneContainer.querySelectorAll(':scope > .scene-page')];
+  if (pages.length !== order.length) { populateScenesList(); return; }
+  const cur = pages[currentScene];
+  order.forEach(i => sceneContainer.appendChild(pages[i]));
+  scenes = order.map(i => scenes[i]);
+  episodes[currentEpisode] = scenes;
+  [...sceneContainer.querySelectorAll(':scope > .scene-page')].forEach((p, i) => {
+    p.dataset.idx = i;
+    p.querySelectorAll('.rate-btn').forEach(b => { b.dataset.scene = i; });
+  });
+  showScene(Math.max(0, pages.indexOf(cur) >= 0 ? [...sceneContainer.querySelectorAll(':scope > .scene-page')].indexOf(cur) : 0));
+  populateScenesList();
+  pushHistory(); // снимок + сохранение эпизода
+});
+// Эпизоды: порядок хранится вместе с титулом (epOrder)
+let epOrderWanted = null;
+function applyEpisodeOrder(order) {
+  if (Array.isArray(order)) epOrderWanted = order.map(Number);
+  const box = document.getElementById('episodes-list');
+  if (!box || !epOrderWanted) return;
+  epOrderWanted.forEach(n => { const it = box.querySelector('.episode-item[data-ep="' + n + '"]'); if (it) box.appendChild(it); });
+  // эпизоды, которых нет в сохранённом порядке (новые), остаются в конце
+  [...box.querySelectorAll('.episode-item')].filter(it => !epOrderWanted.includes(+it.dataset.ep)).forEach(it => box.appendChild(it));
+}
+makeSortable(document.getElementById('episodes-list'), '.episode-item', () => {
+  epOrderWanted = [...document.querySelectorAll('#episodes-list .episode-item')].map(n => +n.dataset.ep);
+  saveTitle();
+});
 
 // ── Эффекты текста: стек ─────────────────────────────────
 // У куска текста может быть сразу несколько разных эффектов (одинаковых — нет).
