@@ -208,7 +208,7 @@
     const host = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
     if (!host || !host.closest('#scene-container, #title-screen, #gate, ' + RICH_HOSTS)) return false;
 
-    const lines = linesIn(range).filter(l => !isSceneHeading(l));
+    const lines = linesIn(range);
     const whole = coversLines(range, lines);
     const m = placeMarkers(range);
 
@@ -247,7 +247,7 @@
     const out = {};
     if (!sel.rangeCount || sel.isCollapsed) return out;
     const range = sel.getRangeAt(0);
-    const lines = linesIn(range).filter(l => !isSceneHeading(l));
+    const lines = linesIn(range);
     out.bold = !!insideInline(range, INLINE.bold);
     out.italic = !!insideInline(range, INLINE.italic);
     out.strike = !!insideInline(range, INLINE.strike);

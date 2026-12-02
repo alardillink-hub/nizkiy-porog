@@ -437,7 +437,7 @@ function docHtml_(store) {
     const ep = store.episodes[String(n)];
     out.push('<h1>' + esc_(ep.name || ('Эпизод ' + n)) + '</h1>');
     (ep.scenes || []).forEach(function (scene) {
-      out.push('<h2>' + esc_(scene.title || '—') + '</h2>');
+      if (scene.title) out.push('<h2>' + esc_(scene.title) + '</h2>');
       const conv = htmlToLines_(scene.html || '');
       conv.lines.forEach(function (line) {
         const t = esc_(line.text);
@@ -461,7 +461,8 @@ function docHtml_(store) {
 function htmlToLines_(html) {
   const notes = [];
   // заголовок сцены пишется отдельно
-  html = html.replace(/<h2\b[^>]*class="[^"]*scene-title[^"]*"[^>]*>[\s\S]*?<\/h2>/gi, '');
+  // (только первый — он и есть название; остальные заголовки внутри сцены остаются строками)
+  html = html.replace(/<h2\b[^>]*class="[^"]*scene-title[^"]*"[^>]*>[\s\S]*?<\/h2>/i, '');
   html = html.replace(/<button\b[\s\S]*?<\/button>/gi, '');
   // сноски: номер ставим после слова
   // теги с кавычками внутри атрибутов (в data-note лежит HTML сноски)

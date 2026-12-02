@@ -574,7 +574,10 @@ function placeToolbar(anchorRect) {
   const h = tb.offsetHeight || 40;
   let left = anchorRect.left;
   let top = anchorRect.top - h - 8;
-  if (top < 8) top = anchorRect.bottom + 8;
+  // над строкой у самого верха панель залезла бы под верхние кнопки — тогда под строку
+  const bar = document.getElementById('editor-group')?.getBoundingClientRect();
+  const minTop = bar && bar.height && bar.left < left + w && bar.right > left ? bar.bottom + 8 : 8;
+  if (top < minTop) top = anchorRect.bottom + 8;
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
   top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
   tb.style.left = left + 'px';
@@ -787,9 +790,25 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
   pendingInsert = null;
 });
 
+// Стёртый заголовок браузер оставляет пустой строкой-заголовком с чертой.
+// Такая строка становится обычной, курсор остаётся в ней.
+function dropEmptyTitles(page) {
+  page.querySelectorAll('.scene-title').forEach(h => {
+    if (h.textContent.replace(/[\s\u200b]+/g, '') || h.querySelector('img, video, iframe, .player')) return;
+    const sel = window.getSelection();
+    const had = sel.rangeCount && h.contains(sel.getRangeAt(0).startContainer);
+    const d = document.createElement('div');
+    d.className = 'action-line';
+    while (h.firstChild) d.appendChild(h.firstChild);
+    if (!d.firstChild) d.appendChild(document.createElement('br'));
+    h.replaceWith(d);
+    if (had) { const r = document.createRange(); r.setStart(d, 0); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+  });
+}
 document.addEventListener('input', e => {
   if (!editorMode) return;
   if (e.target.closest('.scene-page')) {
+    dropEmptyTitles(e.target.closest('.scene-page'));
     clearTimeout(window._saveTimer);
     window._saveTimer = setTimeout(() => {
       pushHistory();
@@ -833,13 +852,20 @@ document.getElementById('add-scene')?.addEventListener('click', () => {
   if (!editorMode) return;
   saveState();
   const at = scenes.length ? currentScene + 1 : 0;
-  scenes.splice(at, 0, { title: 'НОВАЯ СЦЕНА', html: '<div class="scene-inner"><h2 class="scene-title">НОВАЯ СЦЕНА</h2><div class="block"><div class="action-line">Текст сцены.</div></div></div>' });
+  // новая сцена — пустая строка; заголовок, если нужен, делается кнопкой «заголовок»
+  scenes.splice(at, 0, { title: '', html: '<div class="scene-inner"><div class="block"><div class="action-line"><br></div></div></div>' });
   episodes[currentEpisode] = scenes;
   renderScenes();
   populateScenesList();
   document.querySelectorAll('.scene-page').forEach(p => { p.contentEditable = 'true'; p.spellcheck = false; });
   saveState();
   showScene(at, 'next');
+  const line = document.querySelectorAll('.scene-page')[at]?.querySelector('.action-line');
+  if (line) { // курсор — сразу в пустую строку
+    const r = document.createRange(); r.setStart(line, 0); r.collapse(true);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    line.closest('.scene-page').focus({ preventScroll: true });
+  }
 });
 document.getElementById('del-scene')?.addEventListener('click', () => {
   if (!editorMode || !scenes.length) return;
@@ -876,14 +902,27 @@ document.getElementById('confirm-no')?.addEventListener('click', () => {
   document.getElementById('confirm-plaque').style.display = 'none';
 });
 
+// Название сцены для списка: первый заголовок, иначе первая строка текста, иначе номер
+function sceneName(idx, scene) {
+  const page = document.querySelectorAll('#scene-container > .scene-page')[idx];
+  const clean = t => (t || '').replace(/\s+/g, ' ').trim();
+  if (page) {
+    const h = clean(page.querySelector('.scene-title')?.textContent);
+    if (h) return h;
+    const first = [...page.querySelectorAll('.action-line, .dialogue-line, .name, .plaque')].map(n => clean(n.textContent)).find(Boolean);
+    if (first) return first;
+  } else if (scene && clean(scene.title)) return clean(scene.title);
+  return 'Сцена ' + (idx + 1);
+}
 function populateScenesList() {
   scenesList.innerHTML = '';
   scenes.forEach((scene, idx) => {
     const item = document.createElement('div');
     item.className = 'scene-item' + (idx === currentScene ? ' active' : '');
     item.dataset.idx = idx;
-    item.textContent = scene.title.length > 48 ? scene.title.slice(0, 46) + '…' : scene.title;
-    item.title = scene.title;
+    const name = sceneName(idx, scene);
+    item.textContent = name.length > 48 ? name.slice(0, 46) + '…' : name;
+    item.title = name;
     item.addEventListener('click', () => {
       showScene(idx, idx > currentScene ? 'next' : 'prev');
       scenesPanel.classList.remove('open'); layoutSidePanels();
