@@ -144,14 +144,17 @@ function applyTitleData(data) {
 }
 function saveTitle() {
   if (window.restoreScrambles) window.restoreScrambles();
+  if (window.Gate && Gate.isEditing()) { Gate.markDirty(); return; } // правится заставка, а не титул
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
   store.ls.set('np-title-dirty', '1');
   if (editorMode) scheduleSave();
 }
 function loadTitle() {
   const show = () => document.documentElement.classList.add('title-ready');
-  remoteTitle()
-    .then(t => t || fetch('title.json?t=' + Date.now()).then(r => r.ok ? r.json() : null))
+  // титул отдаётся только с ключом читателя: ждём, пока заставка пропустит
+  setTimeout(show, 8000); // сервер молчит — показываем стандартный
+  remoteReady
+    .then(r => (r && r.title) || null)
     .then(data => {
       if (data && data.h1) applyTitleData(data);
       show();
@@ -269,6 +272,8 @@ function updateUndoUI() {
 
 function exitEditor() {
   if (window.Notes && !Notes.closeEditor(false)) return;
+  if (window.Gate && Gate.isEditing()) Gate.stopEdit();
+  const gb = document.getElementById('gate-edit-btn'); if (gb) gb.hidden = true;
   if (window.Notes) Notes.closeSceneImageFx();
   editorMode = false;
   editorToggle.classList.remove('active');
@@ -291,6 +296,7 @@ function exitEditor() {
 
 function enterEditor() {
   editorMode = true;
+  const gb = document.getElementById('gate-edit-btn'); if (gb) gb.hidden = false;
   editorToggle.classList.add('active');
   document.body.classList.add('editor-mode'); if (window.markEffectSpans) window.markEffectSpans();
   editorClose.style.display = 'block';
@@ -333,7 +339,8 @@ function updateAlignGuides() {
   let html = '';
   html += '<div style="position:absolute; left:' + cx + 'px; top:0; width:1px; height:100%; background:rgba(212,175,55,0.35);"></div>';
   html += '<div style="position:absolute; left:0; top:' + cy + 'px; width:100%; height:1px; background:rgba(212,175,55,0.35);"></div>';
-  document.querySelectorAll('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn').forEach(el => {
+  document.querySelectorAll('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn, #gate.editing .g-edit.g-on').forEach(el => {
+    if (window.Gate && Gate.isEditing() !== !!el.closest('#gate')) return; // направляющие только своего экрана
     const r = el.getBoundingClientRect();
     const mx = r.left + r.width / 2;
     const my = r.top + r.height / 2;
@@ -355,7 +362,7 @@ function updateAlignGuides() {
   host.innerHTML = html;
 }
 function selectTitleBlock(el) {
-  document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
+  document.querySelectorAll('#title-screen .t-selected, #gate .t-selected').forEach(n => n.classList.remove('t-selected'));
   titleSelected = el;
   if (el) {
     el.classList.add('t-selected');
@@ -365,8 +372,8 @@ function selectTitleBlock(el) {
 }
 document.addEventListener('click', e => {
   if (!editorMode) return;
-  const block = e.target.closest('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn');
-  if (block && e.target.closest('#title-screen')) selectTitleBlock(block);
+  const block = e.target.closest('#title-screen h1, #title-screen .sub, #title-screen #reader-name, #title-screen #enter-btn, #gate.editing .g-edit.g-on');
+  if (block && e.target.closest('#title-screen, #gate.editing')) selectTitleBlock(block);
 });
 document.addEventListener('keydown', e => {
   if (!editorMode || !titleSelected) return;
@@ -541,6 +548,9 @@ function placeToolbar(anchorRect) {
   if (!tb) return;
   const textOnly = !!fxImage;
   tb.querySelectorAll('[data-for="text"], [data-cmd], .tb-sep').forEach(el => { el.style.display = textOnly ? 'none' : ''; });
+  const s0 = window.getSelection();
+  const inGate = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#gate');
+  if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
   tb.style.display = 'flex';
   const w = tb.offsetWidth || 200;
   const h = tb.offsetHeight || 40;
@@ -579,7 +589,10 @@ document.addEventListener('mouseup', () => {
     const rect = range.getBoundingClientRect();
     const where = range.commonAncestorContainer;
     const host = (where.nodeType === 3 ? where.parentElement : where);
-    if (!host || !host.closest('#scene-container, #title-screen')) {
+    if (!host || !host.closest('#scene-container, #title-screen, #gate.editing')) {
+      toolbar.style.display = 'none'; if (insertMenu) insertMenu.style.display = 'none'; return;
+    }
+    if (sel.isCollapsed && !host.closest('#scene-container')) {
       toolbar.style.display = 'none'; if (insertMenu) insertMenu.style.display = 'none'; return;
     }
     if (sel.isCollapsed) {
@@ -878,15 +891,13 @@ async function loadEpisode(ep) {
   if (picked) {
     episodes[ep] = picked.map(s => ({ title: s.title, html: s.html }));
   } else if (ep === 2 && !episodes[2]) {
-    try {
-      const res = await fetch('data/scenes.json');
-      episodes[2] = await res.json();
-    } catch(e) {
-      episodes[2] = [];
-    }
+    episodes[2] = [];
   }
   scenes = episodes[ep] || [];
   renderScenes();
+  if (!scenes.length && ep === 2) {
+    sceneContainer.innerHTML = '<div class="scene-page current"><div class="scene-inner load-fail">Текст не загрузился. Проверьте связь и обновите страницу.</div></div>';
+  }
   populateScenesList();
   rehydrateEffects();
   if (editorMode) {
@@ -1412,6 +1423,7 @@ document.addEventListener('keydown', e => {
 });
 
 // Закладки: js/bookmark.js
+document.getElementById('gate-edit-btn')?.addEventListener('click', () => { if (editorMode && window.Gate) Gate.startEdit(); });
 
 
 

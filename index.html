@@ -4,10 +4,40 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
-<link rel="stylesheet" href="css/style.css?v=45">
+<link rel="stylesheet" href="css/style.css?v=46">
 <style>#title-screen .title-block,#title-screen .enter-block{opacity:0}html.title-ready #title-screen .title-block,html.title-ready #title-screen .enter-block{opacity:1}</style></head>
 <body>
 <div id="align-guides" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:110;"></div>
+<div id="gate">
+  <div class="g-stage">
+    <div class="g-edit g-text" data-k="t0">Здесь нет ничего интересного. Уходите</div>
+    <button type="button" class="g-edit g-btn" data-k="b0"><span>а что тут?</span></button>
+    <div class="g-edit g-text" data-k="t1">Здесь ничего нет</div>
+    <button type="button" class="g-edit g-btn" data-k="b1"><span>осмотреться</span></button>
+    <div class="g-edit g-text" data-k="t2">Настырность вас вовсе не красит</div>
+    <button type="button" class="g-edit g-btn" data-k="b2"><span>Давайте введу пароль</span></button>
+    <input class="g-edit g-input" data-k="input" type="password" autocomplete="current-password" placeholder="пароль" aria-label="пароль">
+    <div class="g-edit g-msg" data-k="msg" role="status"></div>
+    <div class="g-edit g-leave" data-k="leave">Уходите</div>
+  </div>
+  <div class="g-edit-bar" role="toolbar" aria-label="заставка">
+    <button type="button" data-g="prev" aria-label="предыдущий экран">‹</button>
+    <span class="g-page"></span>
+    <button type="button" data-g="next" aria-label="следующий экран">›</button>
+    <button type="button" data-g="panel">фразы, время, пароль</button>
+    <button type="button" data-g="play">проиграть</button>
+    <button type="button" data-g="close">готово</button>
+  </div>
+  <div class="g-panel" hidden>
+    <label>Секунд до кнопки на экранах 1, 2, 3
+      <span class="g-row"><input name="d0" type="number" min="0" max="30" step="0.5"><input name="d1" type="number" min="0" max="30" step="0.5"><input name="d2" type="number" min="0" max="30" step="0.5"></span></label>
+    <label>Подсказка в поле пароля <input name="ph" type="text"></label>
+    <label>Ответы на неверный пароль (по одному в строке)<textarea name="fails" rows="6"></textarea></label>
+    <label>Фразы после «Уходите», по клику (по одной в строке)<textarea name="leaves" rows="6"></textarea></label>
+    <label>Новый пароль для входа <span class="g-row"><input name="newpass" type="text" autocomplete="off"><button type="button" class="g-pass-save">сменить</button></span></label>
+    <p class="g-pass-msg"></p>
+  </div>
+</div>
 <div id="title-screen">
   <div class="title-block">
     <h1>Низкий Порог</h1>
@@ -24,6 +54,7 @@
   <button id="fx-toggle" title="эффекты включены" style="background:transparent; border:none; color:#d4af37; font-size:1rem; cursor:pointer; padding:0.3rem 0.4rem; position:relative;"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1L6 6H1l4 3-1.5 5L8 11l4.5 3-1.5-5 4-3H10z"/></svg></button>
   <button id="theme-toggle" title="светлая / тёмная" style="background:transparent; border:none; color:#ccc; font-size:0.85rem; cursor:pointer; padding:0.4rem 0.5rem; font-family:inherit;">светлая</button>
   <button id="comments-toggle" style="background:transparent; border:none; color:#888; font-size:0.85rem; letter-spacing:0.08em; text-transform:uppercase; cursor:pointer; padding:0.4rem 0.5rem; font-family:inherit;">без комментариев</button>
+  <button id="gate-edit-btn" hidden>заставка</button>
   <button id="editor-toggle">редактор</button>
   <button id="editor-close">×</button>
 </div>
@@ -258,11 +289,12 @@
 
 <script src="js/effects.js?v=25"></script>
 <script src="js/imagefx.js?v=1"></script>
-<script src="js/store.js?v=6"></script>
+<script src="js/store.js?v=7"></script>
 <script src="js/format.js?v=1"></script>
-<script src="js/app.js?v=95"></script>
+<script src="js/app.js?v=96"></script>
 <script src="js/notes.js?v=3"></script>
 <script src="js/bookmark.js?v=2"></script>
+<script src="js/gate.js?v=1"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>

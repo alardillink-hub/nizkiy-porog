@@ -122,7 +122,7 @@
     while (guard++ < 300) {
       const range = rangeFrom(m);
       const hit = [...document.querySelectorAll(selector)].find(el =>
-        el.closest('#scene-container, #title-screen') && (!test || test(el)) && range.intersectsNode(el));
+        el.closest('#scene-container, #title-screen, #gate') && (!test || test(el)) && range.intersectsNode(el));
       if (!hit) return;
       splitOut(hit, m);
     }
@@ -204,7 +204,7 @@
     if (!sel.rangeCount || sel.isCollapsed) return false;
     let range = sel.getRangeAt(0);
     const host = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
-    if (!host || !host.closest('#scene-container, #title-screen')) return false;
+    if (!host || !host.closest('#scene-container, #title-screen, #gate')) return false;
 
     const lines = linesIn(range).filter(l => !isSceneHeading(l));
     const whole = coversLines(range, lines);

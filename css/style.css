@@ -1127,3 +1127,78 @@ html[data-theme="light"] ::highlight(bm-3) { color: #000; text-shadow: 0 0 1px r
 ::highlight(bmd-2) { color: #f0cc55; text-shadow: 0 0 1px rgba(255, 230, 140, 0.45), 0 0 8px rgba(255, 205, 80, 0.4); }
 ::highlight(bmd-3) { color: #ffdc66; text-shadow: 0 0 1px rgba(255, 240, 170, 0.7), 0 0 9px rgba(255, 205, 80, 0.6), 0 0 18px rgba(212, 175, 55, 0.35); }
 html[data-theme="light"] ::highlight(bmd-1), html[data-theme="light"] ::highlight(bmd-2), html[data-theme="light"] ::highlight(bmd-3) { color: #4a3c0e; text-shadow: 0 0 7px rgba(212, 175, 55, 0.45); }
+
+/* ───────── Заставка с паролем (js/gate.js) ───────── */
+#gate {
+  position: fixed; inset: 0; z-index: 1000;
+  background: var(--bg); color: var(--text);
+  transition: opacity 0.9s ease;
+}
+#gate[hidden] { display: none; }
+#gate.g-done { opacity: 0; pointer-events: none; }
+#gate .g-stage {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px;
+  padding: 24px; text-align: center;
+}
+#gate .g-edit { opacity: 0; transition: opacity 0.8s ease; pointer-events: none; }
+#gate .g-edit.g-on { opacity: 1; pointer-events: auto; }
+/* место занимают только элементы текущего экрана (g-slot), поэтому появление
+   кнопки не сдвигает текст; остальные экраны лежат вне потока */
+#gate .g-edit:not(.g-slot) { position: absolute !important; visibility: hidden; }
+#gate .g-edit.g-slot:not(.g-on) { visibility: hidden; transition: opacity 0.8s ease, visibility 0s 0.8s; }
+#gate .g-edit.g-on { visibility: visible; transition: opacity 0.8s ease; }
+#gate .g-text, #gate .g-leave { font-size: clamp(1.1rem, 2.6vw, 1.6rem); line-height: 1.5; max-width: 32ch; color: var(--dialogue); letter-spacing: 0.02em; }
+#gate .g-btn {
+  font: inherit; font-size: 0.95rem; letter-spacing: 0.12em;
+  color: var(--accent); background: transparent; border: 1px solid var(--accent);
+  padding: 12px 32px; border-radius: 3px; cursor: pointer;
+}
+#gate .g-btn:hover { background: rgba(212, 175, 55, 0.08); }
+#gate .g-btn:focus-visible, #gate .g-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#gate .g-input {
+  width: min(280px, 80vw); padding: 12px 16px; text-align: center;
+  font: inherit; font-size: 1rem; letter-spacing: 0.1em;
+  color: #ccc; background: #060607; border: 1px solid #2a2a2e; border-radius: 3px;
+}
+html[data-theme="light"] #gate .g-input { background: #fff; color: #1a1a18; border-color: #ccc; }
+#gate .g-input:focus { outline: none; border-color: var(--accent); }
+#gate .g-msg { min-height: 1.5em; font-size: 0.95rem; color: var(--text-dim); transition: opacity 0.18s ease; }
+#gate.g-leaving { cursor: default; }
+@keyframes gShake { 0%,100% { translate: 0; } 20% { translate: -6px; } 40% { translate: 5px; } 60% { translate: -3px; } 80% { translate: 2px; } }
+#gate .g-input.g-shake { animation: gShake 0.35s ease; }
+
+/* правка заставки в редакторе */
+.g-edit-bar, .g-panel { display: none; }
+#gate.editing { z-index: 110; }
+#gate.editing .g-edit-bar, #gate.g-previewing .g-edit-bar {
+  display: flex; align-items: center; gap: 8px;
+  position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%);
+  padding: 8px 12px; background: rgba(18, 18, 20, 0.94); border: 1px solid #2c2c32; border-radius: 8px;
+  z-index: 5;
+}
+#gate.g-previewing .g-edit-bar > :not([data-g="close"]) { display: none; }
+.g-edit-bar button { min-height: 32px; padding: 0 12px; font: inherit; font-size: 0.8rem; color: #ddd; background: transparent; border: 1px solid #3d3d44; border-radius: 4px; cursor: pointer; }
+.g-edit-bar button:hover { border-color: var(--accent); color: var(--accent); }
+.g-edit-bar .g-page { min-width: 120px; text-align: center; font-size: 0.8rem; color: #aaa; }
+#gate.editing .g-panel:not([hidden]) {
+  display: flex; flex-direction: column; gap: 16px;
+  position: absolute; right: 16px; top: 72px; bottom: 88px; width: 320px; overflow-y: auto;
+  padding: 16px; background: var(--note-bg); border: 1px solid #2c2c32; border-radius: 8px; z-index: 5; text-align: left;
+}
+.g-panel label { display: flex; flex-direction: column; gap: 8px; font-size: 0.78rem; color: var(--text-dim); }
+.g-panel input, .g-panel textarea { font: inherit; font-size: 0.85rem; color: var(--np-ink, #ddd); background: var(--np-field, #111); border: 1px solid #3d3d44; border-radius: 4px; padding: 8px; }
+.g-panel textarea { resize: vertical; line-height: 1.5; }
+.g-panel .g-row { display: flex; gap: 8px; }
+.g-panel .g-row input { flex: 1; min-width: 0; }
+.g-panel .g-pass-save { font: inherit; font-size: 0.8rem; padding: 0 12px; color: #111; background: var(--accent); border: 0; border-radius: 4px; cursor: pointer; }
+.g-panel .g-pass-msg { margin: 0; font-size: 0.78rem; color: var(--text-dim); }
+#gate.editing .g-edit.g-on { cursor: text; }
+#gate.editing .t-selected { outline: 1px solid #d4af37; outline-offset: 4px; }
+#gate.editing .g-btn { cursor: default; }
+#gate-edit-btn[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { #gate .g-edit, #gate { transition-duration: 0.01s !important; } }
+#gate-edit-btn { background: transparent; border: none; color: #ccc; font-family: inherit; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer; padding: 0 0.5rem; }
+#gate-edit-btn:hover { color: var(--accent); }
+html[data-theme="light"] #gate-edit-btn { color: #333; }
+.load-fail { padding-top: 30vh; text-align: center; color: var(--text-dim); }

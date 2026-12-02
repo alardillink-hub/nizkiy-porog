@@ -27,7 +27,31 @@ function getToken() { return store.ls.get(TOKEN_KEY) || ''; }
 function setToken(t) { if (t) store.ls.set(TOKEN_KEY, t); else store.ls.del(TOKEN_KEY); }
 function hasToken() { return !!getToken(); }
 
+// Ключ читателя: выдаётся сервером за пароль на заставке, без него текст не отдаётся.
+const READER_KEY = 'np-reader-key';
+function getReaderKey() { return store.ls.get(READER_KEY) || ''; }
+function setReaderKey(k) { if (k) store.ls.set(READER_KEY, k); else store.ls.del(READER_KEY); }
+function accessKey() { return getReaderKey() || getToken(); }
+function hasAccess() { return !!accessKey(); }
+// Ключ больше не подходит (сменили пароль) — забываем и показываем заставку заново.
+function onKeyRejected() {
+  if (store.keyRejected) return;
+  store.keyRejected = true;
+  setReaderKey('');
+  try { location.reload(); } catch (e) {}
+}
+
+async function enterSite(password) {
+  const res = await apiPost({ action: 'enter', password, device: navigator.userAgent.slice(0, 80) });
+  if (res && res.ok && res.key) {
+    setReaderKey(res.key);
+    if (res.editor) setToken(res.editor);
+  }
+  return res || { ok: false };
+}
+
 function apiGet(action) {
+  if (/^(content|title|media)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
 }
 function apiPost(body) {
@@ -40,8 +64,12 @@ function apiPost(body) {
 
 // ── Загрузка ──────────────────────────────────────────────
 
-const remoteReady = apiGet('content')
+// Текст грузится только после заставки: startRemote() зовёт gate.js.
+let startRemote;
+const remoteReady = new Promise(res => { startRemote = res; })
+  .then(() => apiGet('content'))
   .then(data => {
+    if (data && data.error === 'key') { onKeyRejected(); return null; }
     if (data && data.ok) {
       store.remote = data;
       Object.keys(data.episodes || {}).forEach(ep => { store.rev[ep] = data.episodes[ep].rev; });
@@ -82,7 +110,7 @@ function writeDraft(ep, scenesData, dirty) {
 // Какой текст эпизода показывать: сервер, черновик редактора или запасной scenes.json.
 // Возвращает массив сцен {title, html} либо null (тогда остаётся запасной вариант).
 async function pickEpisodeData(ep) {
-  const remote = await waitRemote(hasToken() ? 8000 : 2500);
+  const remote = await waitRemote(20000); // запасного текста нет — ждём сервер
   const r = remote && remote.episodes && remote.episodes[ep];
   const draft = hasToken() ? readDraft(ep) : null;
 
@@ -156,11 +184,13 @@ async function flushSave() {
   try {
     let eps = dirtyEpisodes();
     const titleDirty = store.ls.get('np-title-dirty') === '1';
-    if (!eps.length && titleDirty) eps = [null];
+    const gateDirty = store.ls.get('np-gate-dirty') === '1';
+    if (!eps.length && (titleDirty || gateDirty)) eps = [null];
     for (const ep of eps) {
       const draft = ep ? readDraft(ep) : null;
       const body = { action: 'save', token: getToken() };
       if (titleDirty && typeof collectTitle === 'function') body.title = collectTitle();
+      if (gateDirty && window.Gate) body.gate = Gate.collect();
       if (draft) {
         Object.assign(body, {
           episode: ep, scenes: draft.scenes,
@@ -178,6 +208,7 @@ async function flushSave() {
       }
       if (!res.ok) throw new Error(res.error || 'save failed');
       store.ls.del('np-title-dirty');
+      if (gateDirty) store.ls.del('np-gate-dirty');
       if (draft) {
         store.rev[ep] = res.rev;
         const now = readDraft(ep);
@@ -317,7 +348,7 @@ async function loadDriveAudio(id) {
   let blob = null;
   try { const c = await caches.open('np-media'); const hit = await c.match(key); if (hit) blob = await hit.blob(); } catch (e) {}
   if (!blob) {
-    const r = await fetch(API_URL + '?action=media&id=' + encodeURIComponent(id)).then(x => x.json());
+    const r = await apiGet('media&id=' + encodeURIComponent(id));
     if (!r || !r.ok) throw new Error((r && r.error) || 'media');
     blob = await fetch('data:' + (r.type || 'audio/mpeg') + ';base64,' + r.data).then(x => x.blob());
     try { const c = await caches.open('np-media'); await c.put(key, new Response(blob, { headers: { 'Content-Type': blob.type } })); } catch (e) {}

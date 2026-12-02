@@ -24,6 +24,9 @@
 
 const DOC_ID = '1ybc1Bitzs7KwUvvRiN7O030IVbhMKbaZMtgnQaerlAE';
 const NEW_PASSWORD = '';            // только на время запуска «установитьПароль»
+// Пароль для читателей (вход на сайт). Если в настройках скрипта его ещё нет, берётся отсюда
+// при первом обращении. Потом его можно сменить на сайте: редактор → «заставка» → «пароль для входа».
+const READER_PASSWORD_INIT = '';
 const SESSION_DAYS = 365;           // сколько помнить браузер без входа
 const MAX_SESSIONS = 20;
 const STORE_NAME = 'Низкий порог — данные сайта.json';
@@ -37,10 +40,17 @@ const PROPS = PropertiesService.getScriptProperties();
 /* ───────────── HTTP ───────────── */
 
 function doGet(e) {
-  const action = (e && e.parameter && e.parameter.action) || 'content';
+  const prm = (e && e.parameter) || {};
+  const action = prm.action || 'content';
+  // открыто всем: только заставка и состояние сборки документа
+  if (action === 'gate') return json_({ ok: true, gate: readStore_().gate || null });
+  // текст, титул и песни — только с ключом читателя (или входом редактора)
+  if (action === 'content' || action === 'title' || action === 'media') {
+    if (!readerOk_(prm.key)) return json_({ ok: false, error: 'key' });
+  }
   if (action === 'content') return json_(publicContent_());
   if (action === 'title') return json_(readStore_().title || {});
-  if (action === 'media') return json_(media_(e.parameter.id));
+  if (action === 'media') return json_(media_(prm.id));
   if (action === 'status') return json_({
     ok: true,
     docBuiltAt: Number(PROPS.getProperty('DOC_BUILT_AT') || 0),
@@ -57,6 +67,8 @@ function doPost(e) {
   try {
     switch (b.action) {
       case 'login':  return json_(login_(b.password, b.device));
+      case 'enter':  return json_(enter_(b.password, b.device));
+      case 'set_reader_password': return json_(authed_(b, setReaderPassword_));
       case 'check':  return json_({ ok: !!checkToken_(b.token) });
       case 'logout': revokeToken_(b.token); return json_({ ok: true });
       case 'save':           return json_(authed_(b, save_));
@@ -79,7 +91,71 @@ function authed_(b, fn) {
   return fn(b);
 }
 
-/* ───────────── Вход ───────────── */
+/* ───────────── Вход читателей ───────────── */
+
+// Ввод пароля прощает раскладку, регистр, ё, пробелы и дефисы: «Лимонница 74» = «kbvjyybwf-74».
+function normalizePass_(s) {
+  const en = 'qwertyuiop[]asdfghjkl;\'zxcvbnm,.`', ru = 'йцукенгшщзхъфывапролджэячсмитьбюё';
+  s = String(s || '').toLowerCase();
+  let out = '';
+  for (let i = 0; i < s.length; i++) { const k = en.indexOf(s[i]); out += k >= 0 ? ru[k] : s[i]; }
+  return out.replace(/ё/g, 'е').replace(/[^0-9a-zа-я]/g, '');
+}
+
+function readerSecret_() {
+  let sec = PROPS.getProperty('READER_SECRET');
+  if (!sec) { sec = Utilities.getUuid() + Utilities.getUuid(); PROPS.setProperty('READER_SECRET', sec); }
+  return sec;
+}
+function readerKey_() {
+  const ver = PROPS.getProperty('READER_VER') || '1';
+  return Utilities.computeHmacSha256Signature('reader:' + ver, readerSecret_())
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function readerOk_(key) {
+  if (typeof key !== 'string' || key.length < 20) return false;
+  if (key === readerKey_()) return true;
+  return !!checkToken_(key); // вход редактора тоже открывает текст
+}
+function readerHash_() {
+  let h = PROPS.getProperty('READER_HASH');
+  if (!h && READER_PASSWORD_INIT) {
+    const salt = Utilities.getUuid();
+    PROPS.setProperty('READER_SALT', salt);
+    h = hashPassword_(normalizePass_(READER_PASSWORD_INIT), salt);
+    PROPS.setProperty('READER_HASH', h);
+  }
+  return h;
+}
+
+function enter_(password, device) {
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('enter_fails') || 0);
+  if (fails >= 60) return { ok: false, error: 'busy' }; // кто-то перебирает пароли
+  const h = readerHash_();
+  const salt = PROPS.getProperty('READER_SALT');
+  if (h && salt && typeof password === 'string' && hashPassword_(normalizePass_(password), salt) === h) {
+    return { ok: true, key: readerKey_() };
+  }
+  // пароль редактора тоже пускает, и сразу в редактор (счётчик неудач редактора не трогаем)
+  if (editorPasswordOk_(password)) return { ok: true, key: readerKey_(), editor: newSession_(device) };
+  cache.put('enter_fails', String(fails + 1), 600);
+  Utilities.sleep(600);
+  return { ok: false, error: 'wrong' };
+}
+
+function setReaderPassword_(b) {
+  const pass = normalizePass_(b.password);
+  if (pass.length < 6) return { ok: false, error: 'short' };
+  const salt = Utilities.getUuid();
+  PROPS.setProperty('READER_SALT', salt);
+  PROPS.setProperty('READER_HASH', hashPassword_(pass, salt));
+  // старые ключи читателей перестают работать — всем придётся ввести новый пароль
+  PROPS.setProperty('READER_VER', String(Number(PROPS.getProperty('READER_VER') || '1') + 1));
+  return { ok: true };
+}
+
+/* ───────────── Вход редактора ───────────── */
 
 function установитьПароль() {
   if (!NEW_PASSWORD || NEW_PASSWORD.length < 8) throw new Error('Впиши в NEW_PASSWORD пароль не короче 8 символов');
@@ -100,15 +176,22 @@ function login_(password, device) {
   const fails = Number(cache.get('login_fails') || 0);
   if (fails >= 8) return { ok: false, error: 'locked' };
 
-  const salt = PROPS.getProperty('PASS_SALT');
-  const hash = PROPS.getProperty('PASS_HASH');
-  if (!salt || !hash) return { ok: false, error: 'no_password' };
-  if (typeof password !== 'string' || hashPassword_(password, salt) !== hash) {
+  if (!PROPS.getProperty('PASS_HASH')) return { ok: false, error: 'no_password' };
+  if (!editorPasswordOk_(password)) {
     cache.put('login_fails', String(fails + 1), 900);
     Utilities.sleep(800);
     return { ok: false, error: 'wrong' };
   }
+  return { ok: true, token: newSession_(device) };
+}
 
+function editorPasswordOk_(password) {
+  const salt = PROPS.getProperty('PASS_SALT');
+  const hash = PROPS.getProperty('PASS_HASH');
+  return !!(salt && hash && typeof password === 'string' && hashPassword_(password, salt) === hash);
+}
+
+function newSession_(device) {
   const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
   const sessions = readSessions_();
   const now = Date.now();
@@ -116,7 +199,7 @@ function login_(password, device) {
   const keys = Object.keys(sessions).sort(function (a, b) { return sessions[b].u - sessions[a].u; });
   keys.slice(MAX_SESSIONS).forEach(function (k) { delete sessions[k]; });
   writeSessions_(sessions);
-  return { ok: true, token: token };
+  return token;
 }
 
 function checkToken_(token) {
@@ -223,6 +306,7 @@ function save_(b) {
       out.updatedAt = store.episodes[ep].updatedAt;
     }
     if (b.title && typeof b.title === 'object') store.title = b.title;
+    if (b.gate && typeof b.gate === 'object') store.gate = b.gate;
     writeStore_(store);
     return out;
   } finally {
