@@ -1052,8 +1052,16 @@ document.addEventListener('keydown', e => {
     undo();
     return;
   }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextBtn.click();
-  if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') prevBtn.click();
+  // Листание сцен — только ↑/↓ и только при чтении: не когда печатают, двигают титул
+  // стрелками, вводят пароль или открыта панель. ←/→ сцены не листают.
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const t = e.target;
+    const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.closest?.('[contenteditable="true"]'));
+    const busy = e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || typing || titleSelected ||
+      !titleScreen.classList.contains('hidden') || !document.getElementById('gate')?.hidden ||
+      (window.Notes && Notes.isEditing()) || document.querySelector('#pass-plaque[style*="block"], #shortcut-plaque[style*="block"]');
+    if (!busy) { e.preventDefault(); (e.key === 'ArrowDown' ? nextBtn : prevBtn).click(); }
+  }
   if (e.key === 'Escape') {
     toolbar.style.display = 'none';
     closeNote();
