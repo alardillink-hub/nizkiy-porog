@@ -1950,6 +1950,57 @@ function syncPlayerUI(a) {
   if (vol) vol.value = a.volume;
   playerTick(a);
 }
+// Одновременно звучит что-то одно: включили песню или видео (в тексте, сноске,
+// комментарии, внизу) — всё остальное со звуком встаёт на паузу. Беззвучные
+// зацикленные видео не в счёт: они не останавливают песню и сами не останавливаются.
+const isYT = f => /youtube(-nocookie)?\.com\/embed\//.test(f.src || '');
+const isVimeo = f => /player\.vimeo\.com\/video\//.test(f.src || '');
+function frameSay(f, msg) { try { f.contentWindow && f.contentWindow.postMessage(JSON.stringify(msg), '*'); } catch (e) {} }
+function pauseAllExcept(keep) {
+  document.querySelectorAll('audio, video').forEach(o => { if (o !== keep && !o.paused && !o.muted) o.pause(); });
+  document.querySelectorAll('iframe').forEach(f => {
+    if (f === keep) return;
+    if (isYT(f)) frameSay(f, { event: 'command', func: 'pauseVideo', args: '' });
+    else if (isVimeo(f)) frameSay(f, { method: 'pause' });
+  });
+}
+document.addEventListener('play', e => {
+  const m = e.target;
+  if (!(m instanceof HTMLMediaElement) || m.muted) return;
+  pauseAllExcept(m);
+}, true);
+// YouTube и Vimeo: просим сообщать о запуске и принимать паузу
+function wireFrame(f) {
+  if (!(isYT(f) || isVimeo(f)) || f._npWired) return;
+  f._npWired = true;
+  if (isYT(f) && !/[?&]enablejsapi=1/.test(f.src)) f.src += (f.src.includes('?') ? '&' : '?') + 'enablejsapi=1';
+  const hello = () => {
+    if (isYT(f)) frameSay(f, { event: 'listening', id: 'np', channel: 'widget' });
+    else frameSay(f, { method: 'addEventListener', value: 'play' });
+  };
+  f.addEventListener('load', hello);
+  hello();
+}
+window.addEventListener('message', e => {
+  const f = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === e.source);
+  if (!f) return;
+  let d = e.data;
+  if (typeof d === 'string') { try { d = JSON.parse(d); } catch (err) { return; } }
+  if (!d || typeof d !== 'object') return;
+  let state = null;
+  if (isYT(f)) {
+    if (d.event === 'onStateChange') state = d.info;
+    else if (d.event === 'infoDelivery' && d.info && d.info.playerState !== undefined) state = d.info.playerState;
+    if (state === null) return;
+    const was = f._npState; f._npState = state;
+    if (state === 1 && was !== 1) pauseAllExcept(f);
+  } else if (isVimeo(f) && d.event === 'play') pauseAllExcept(f);
+});
+document.querySelectorAll('iframe').forEach(wireFrame);
+new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+  if (n.nodeType !== 1) return;
+  if (n.tagName === 'IFRAME') wireFrame(n); else n.querySelectorAll?.('iframe').forEach(wireFrame);
+}))).observe(document.body, { childList: true, subtree: true });
 ['play', 'pause', 'ended', 'timeupdate', 'volumechange', 'loadedmetadata'].forEach(t =>
   document.addEventListener(t, e => { if (e.target.tagName === 'AUDIO') syncPlayerUI(e.target); }, true));
 
