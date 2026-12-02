@@ -398,84 +398,146 @@ function tickLocalGlitches() {
 window.attachLocalGlitch = attachLocalGlitch;
 
 
-// Censor: pixel blocks that scatter away under the cursor
+// Censor: настоящая пиксельная мозаика. Текст рисуется в скрытый холст,
+// уменьшается до сетки блоков (каждый блок — средний цвет букв и фона) и
+// растягивается без сглаживания. Возле курсора мозаика ступенчато мельчает
+// (блок → 1/2 → 1/4) и растворяется, открывая настоящий текст под ней.
 const censorState = new Map();
+function censorBg(el) {
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    const c = getComputedStyle(n).backgroundColor;
+    const m = c.match(/rgba?\(([^)]+)\)/);
+    if (m) { const v = m[1].split(',').map(parseFloat); if (v.length < 4 || v[3] > 0.5) return c; }
+  }
+  return getComputedStyle(document.body).backgroundColor || '#111';
+}
 function setupCensor(el) {
-  if (censorState.has(el)) return;
-  const size = parseInt(el.dataset.censor) || 6;
+  if (censorState.has(el) || el.tagName === 'IMG' || el.querySelector('img')) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'censor-layer';
-  canvas.style.cssText = 'position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:3;';
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; z-index:3;';
   if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
   el.style.display = 'inline-block';
   el.appendChild(canvas);
-  const blocks = [];
-  const st = { canvas, blocks, size, mx: -999, my: -999, hover: false };
+  const st = { canvas, el, size: 6, w: 0, h: 0, dpr: 1, cols: 0, rows: 0, rev: null, mips: [], mx: -1e4, my: -1e4, hover: false, raf: 0, seed: [] };
   censorState.set(el, st);
-  function layout() {
+  censorBuild(st);
+  const move = e => {
     const r = el.getBoundingClientRect();
-    const w = Math.max(2, Math.round(r.width));
-    const h = Math.max(2, Math.round(r.height));
-    canvas.width = w; canvas.height = h;
-    st.blocks = [];
-    const s = st.size;
-    for (let y = 0; y < h; y += s) {
-      for (let x = 0; x < w; x += s) {
-        st.blocks.push({
-          x, y, hx: x, hy: y,
-          ox: 0, oy: 0, tx: 0, ty: 0, op: 1,
-          c: Math.random() > 0.5 ? '#1a1a1e' : '#2a2a30'
-        });
-      }
+    st.mx = e.clientX - r.left; st.my = e.clientY - r.top; st.hover = true; censorKick(st);
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerenter', e => { censorBuild(st); move(e); });
+  el.addEventListener('pointerleave', () => { st.hover = false; censorKick(st); });
+  let t = 0;
+  const rebuild = () => { clearTimeout(t); t = setTimeout(() => censorBuild(st), 60); };
+  new ResizeObserver(rebuild).observe(el);
+  new MutationObserver(ms => { if (ms.some(m => m.target !== canvas && !(m.addedNodes[0] === canvas))) rebuild(); })
+    .observe(el, { childList: true, characterData: true, subtree: true });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(rebuild);
+}
+function censorBuild(st) {
+  const el = st.el, r = el.getBoundingClientRect();
+  const w = Math.max(2, Math.ceil(r.width)), h = Math.max(2, Math.ceil(r.height));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const size = Math.max(2, parseInt(el.dataset.censor) || 6);
+  st.w = w; st.h = h; st.dpr = dpr; st.size = size;
+  st.canvas.width = Math.round(w * dpr); st.canvas.height = Math.round(h * dpr);
+  // 1. Текст в полном разрешении: каждое слово в том месте, где оно стоит на странице
+  const src = document.createElement('canvas');
+  src.width = w; src.height = h;
+  const sx = src.getContext('2d');
+  const bg = censorBg(el);
+  sx.fillStyle = bg; sx.fillRect(0, 0, w, h);
+  sx.textBaseline = 'alphabetic';
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n; (n = walker.nextNode());) {
+    const cs = getComputedStyle(n.parentElement);
+    sx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+    sx.fillStyle = cs.color;
+    const fs = parseFloat(cs.fontSize) || 16;
+    const re = /\S+/g; let m;
+    while ((m = re.exec(n.data))) {
+      range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length);
+      const rr = range.getBoundingClientRect();
+      if (!rr.width) continue;
+      const base = rr.top - r.top + (rr.height + fs * 0.7) / 2;
+      sx.fillText(m[0], rr.left - r.left, base, rr.width + 1);
     }
   }
-  layout();
-  el.addEventListener('mousemove', e => {
-    const r = el.getBoundingClientRect();
-    st.mx = e.clientX - r.left;
-    st.my = e.clientY - r.top;
-    st.hover = true;
-    const rad = st.size * 3.5;
-    st.blocks.forEach(b => {
-      const dx = (b.hx + st.size / 2) - st.mx;
-      const dy = (b.hy + st.size / 2) - st.my;
-      const d = Math.hypot(dx, dy);
-      if (d < rad) {
-        const push = (1 - d / rad) * st.size * 4;
-        const ang = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.8;
-        b.tx = Math.cos(ang) * push;
-        b.ty = Math.sin(ang) * push;
-        b.op = d / rad * 0.3;
-      } else {
-        b.tx = 0; b.ty = 0; b.op = 1;
+  // 2. Уровни мозаики: блок, половина, четверть
+  st.mips = [size, size / 2, size / 4].map(s => {
+    const cs = Math.max(1, s);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.ceil(w / cs)); c.height = Math.max(1, Math.ceil(h / cs));
+    const cx = c.getContext('2d');
+    cx.imageSmoothingEnabled = true; cx.imageSmoothingQuality = 'high';
+    cx.drawImage(src, 0, 0, c.width * cs, c.height * cs, 0, 0, c.width, c.height);
+    return { c, s: cs };
+  });
+  st.cols = Math.ceil(w / size); st.rows = Math.ceil(h / size);
+  const n = st.cols * st.rows;
+  if (!st.rev || st.rev.length !== n) { st.rev = new Float32Array(n); st.seed = Array.from({ length: n }, () => Math.random()); }
+  st.bg = bg;
+  censorDraw(st);
+}
+function censorDraw(st) {
+  const ctx = st.canvas.getContext('2d');
+  const { size, cols, rows, rev, dpr } = st;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, st.w, st.h);
+  ctx.imageSmoothingEnabled = false;
+  const m0 = st.mips[0];
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const k = j * cols + i, v = rev[k], x = i * size, y = j * size;
+    if (v >= 0.98) continue;
+    // уровень мозаики по степени раскрытия; у каждого блока свой порог — края рваные
+    const t = Math.min(1, v + (st.seed[k] - 0.5) * 0.25 * (v > 0.02 ? 1 : 0));
+    const lv = t < 0.3 ? 0 : t < 0.6 ? 1 : 2;
+    const mp = st.mips[lv] || m0, s = mp.s;
+    ctx.globalAlpha = t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / 0.18);
+    // блок «перестраивается»: в переходе чуть сдвигается
+    const jx = lv ? (st.seed[k] - 0.5) * v * size * 0.5 : 0;
+    ctx.drawImage(mp.c, x / s, y / s, size / s, size / s, x + jx, y, size, size);
+  }
+  ctx.globalAlpha = 1;
+}
+function censorKick(st) {
+  if (st.raf) return;
+  const step = () => {
+    st.raf = 0;
+    if (!st.el.isConnected) return;
+    const { size, cols, rows, rev } = st;
+    const R = Math.max(size * 4, 36);
+    let busy = false;
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const k = j * cols + i;
+      let target = 0;
+      if (st.hover) {
+        const d = Math.hypot(i * size + size / 2 - st.mx, (j * size + size / 2 - st.my) * 1.3);
+        target = d < R * 0.45 ? 1 : d < R ? 1 - (d - R * 0.45) / (R * 0.55) : 0;
       }
-    });
-  });
-  el.addEventListener('mouseleave', () => {
-    st.hover = false;
-    st.blocks.forEach(b => { b.tx = 0; b.ty = 0; b.op = 1; });
-  });
-  new ResizeObserver(layout).observe(el);
+      const cur = rev[k];
+      const nv = cur + (target - cur) * (target > cur ? 0.28 : 0.09);
+      rev[k] = Math.abs(nv - target) < 0.004 ? target : nv;
+      if (rev[k] !== target) busy = true;
+    }
+    censorDraw(st);
+    if (busy) st.raf = requestAnimationFrame(step);
+  };
+  st.raf = requestAnimationFrame(step);
 }
 function tickCensor() {
-  censorState.forEach((st, el) => {
-    if (!el.isConnected) { st.canvas.remove(); censorState.delete(el); return; }
-    const ctx = st.canvas.getContext('2d');
-    ctx.clearRect(0, 0, st.canvas.width, st.canvas.height);
-    st.blocks.forEach(b => {
-      b.ox += (b.tx - b.ox) * 0.35;
-      b.oy += (b.ty - b.oy) * 0.35;
-      ctx.globalAlpha = b.op;
-      ctx.fillStyle = b.c;
-      ctx.fillRect(b.hx + b.ox, b.hy + b.oy, st.size - 1, st.size - 1);
-    });
-    ctx.globalAlpha = 1;
-  });
+  censorState.forEach((st, el) => { if (!el.isConnected) { st.canvas.remove(); censorState.delete(el); } });
 }
 function initCensors() {
   document.querySelectorAll('[data-censor]').forEach(setupCensor);
 }
 window.initCensors = initCensors;
+new MutationObserver(() => setTimeout(() => censorState.forEach(censorBuild), 400))
+  .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
 function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);

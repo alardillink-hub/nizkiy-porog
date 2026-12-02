@@ -256,14 +256,21 @@
     const pts = [];
     for (let i = 0; i <= segments; i++) pts.push({ x: 12, y: i * segH, px: 12, py: i * segH, pin: i === 0 });
     const path = ribbon.querySelector('path');
-    let mx = 12, my = 0, hover = false, still = 0;
-    ribbon.addEventListener('mousemove', e => {
+    let still = 0;
+    // Курсор не толкает ткань сам по себе: только лёгкий импульс, пропорциональный
+    // горизонтальной скорости пересечения, с жёстким потолком.
+    ribbon.addEventListener('pointermove', e => {
       const r = ribbon.getBoundingClientRect();
-      mx = ((e.clientX - r.left) / r.width) * 24;
-      my = ((e.clientY - r.top) / r.height) * h;
-      hover = true; still = 0; kick();
+      const my = ((e.clientY - r.top) / r.height) * h;
+      const imp = Math.max(-0.9, Math.min(0.9, (e.movementX || 0) * 0.05));
+      if (Math.abs(imp) < 0.02) return;
+      pts.forEach((p, i) => {
+        if (p.pin) return;
+        const f = Math.max(0, 1 - Math.abs(p.y - my) / 140) * Math.min(1, i / 4);
+        p.px -= imp * f;
+      });
+      still = 0; kick();
     });
-    ribbon.addEventListener('mouseleave', () => { hover = false; });
     let running = false;
     function kick() { if (!running) { running = true; requestAnimationFrame(sim); } }
     function sim() {
@@ -271,13 +278,13 @@
       let moved = 0;
       for (const p of pts) {
         if (p.pin) continue;
-        const vx = (p.x - p.px) * 0.98, vy = (p.y - p.py) * 0.98;
+        let vx = (p.x - p.px) * 0.93;
+        const vy = (p.y - p.py) * 0.93;
+        vx = Math.max(-1.2, Math.min(1.2, vx));
         p.px = p.x; p.py = p.y;
-        p.x += vx; p.y += vy + 0.12;
-        if (hover) {
-          const dx = p.x - mx, dy = p.y - my, d = Math.hypot(dx, dy);
-          if (d < 60) { p.x -= dx * 0.35; p.y -= dy * 0.2; }
-        }
+        p.x += vx + (12 - p.x) * 0.025;
+        p.y += vy + 0.12;
+        p.x = Math.max(7, Math.min(17, p.x));
         moved += Math.abs(vx) + Math.abs(vy);
       }
       for (let k = 0; k < 3; k++) {
@@ -296,7 +303,7 @@
         ' L' + (last.x + 10).toFixed(1) + ',' + (last.y + notch).toFixed(1) +
         ' L' + pts.slice().reverse().map(p => (p.x + 8).toFixed(1) + ',' + p.y.toFixed(1)).join(' L') + ' Z');
       // лента успокоилась и её не трогают — перестаём считать (не грузим процессор)
-      still = moved < 0.05 && !hover ? still + 1 : 0;
+      still = moved < 0.05 ? still + 1 : 0;
       if (still > 30) { running = false; return; }
       requestAnimationFrame(sim);
     }
