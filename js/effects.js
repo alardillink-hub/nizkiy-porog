@@ -396,6 +396,8 @@ function tickLocalGlitches() {
   });
 }
 window.attachLocalGlitch = attachLocalGlitch;
+window.dropLocalGlitch = el => { const st = localGlitches.get(el); if (st) { st.canvas.remove(); localGlitches.delete(el); } };
+window.localGlitchCanvas = el => localGlitches.get(el)?.canvas || null;
 
 
 // Censor: настоящая пиксельная мозаика. Текст рисуется в скрытый холст,
@@ -536,6 +538,9 @@ function initCensors() {
   document.querySelectorAll('[data-censor]').forEach(setupCensor);
 }
 window.initCensors = initCensors;
+window.refreshCensor = el => { const st = censorState.get(el); if (st) censorBuild(st); };
+window.dropCensor = el => { const st = censorState.get(el); if (st) { cancelAnimationFrame(st.raf); st.canvas.remove(); censorState.delete(el); } };
+window.censorCanvas = el => censorState.get(el)?.canvas || null;
 new MutationObserver(() => setTimeout(() => censorState.forEach(censorBuild), 400))
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
@@ -607,6 +612,7 @@ window.markEffectSpans = function markEffectSpans() {
     if (el.dataset.shake) parts.push('дрожание');
     el.dataset.fxTip = parts.join(', ') || 'эффект';
     el.classList.add('has-fx');
+    window.fxApplyOrder?.(el);
   });
 }
 

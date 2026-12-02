@@ -50,7 +50,7 @@
   const EDIT_KEYS = ['t0', 'b0', 't1', 'b1', 't2', 'b2', 'input', 'msg', 'leave'];
   function cleanHtml(node) {
     const c = node.cloneNode(true);
-    c.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(n => n.remove());
+    c.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(n => n.remove()); c.querySelectorAll('.fx-editing').forEach(n => n.classList.remove('fx-editing'));
     c.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
     c.querySelectorAll('[data-orig]').forEach(n => { n.textContent = n.dataset.orig; });
     c.querySelectorAll('[data-shake]').forEach(n => n.style.removeProperty('transform'));

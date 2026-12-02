@@ -121,6 +121,7 @@ function collectTitle() {
     const o = readOffset(el);
     const clone = el.cloneNode(true);
     clone.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(c => c.remove());
+    clone.querySelectorAll('.fx-editing').forEach(n => n.classList.remove('fx-editing'));
     clone.removeAttribute('contenteditable');
     return { text: (el.textContent || el.value || '').trim(), x: o.x, y: o.y, html: clone.innerHTML };
   };
@@ -556,8 +557,8 @@ function caretRect(range) {
 function placeToolbar(anchorRect) {
   const tb = document.getElementById('toolbar');
   if (!tb) return;
-  const textOnly = !!fxImage;
-  tb.querySelectorAll('[data-for="text"], [data-cmd], .tb-sep').forEach(el => { el.style.display = textOnly ? 'none' : ''; });
+  // сначала показать всё: прошлое выделение (сноска, комментарий, заставка) могло что-то спрятать
+  tb.querySelectorAll('button, .tb-sep').forEach(el => { el.style.display = fxImage ? 'none' : ''; });
   const s0 = window.getSelection();
   const inGate = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#gate');
   if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
@@ -575,6 +576,7 @@ function placeToolbar(anchorRect) {
   tb.style.left = left + 'px';
   tb.style.top = top + 'px';
   refreshToolbarState();
+  markToolbarFx();
 }
 function hideToolbar() {
   const tb = document.getElementById('toolbar');
@@ -1717,67 +1719,260 @@ setInterval(() => {
   document.querySelectorAll('.player audio').forEach(audio => { if (!audio.paused) playerTick(audio); });
 }, 500);
 
-let currentFx = null;
+// ── Эффекты текста: стек ─────────────────────────────────
+// У куска текста может быть сразу несколько разных эффектов (одинаковых — нет).
+// Они лежат в одной обёртке-span; порядок наложения — data-fx-order.
+// Кнопка эффекта на панели: если эффекта ещё нет — добавляет его, если есть —
+// открывает его настройки. Настройки применяются сразу, без «применить».
+let fxImage = null; // картинки правятся карточкой эффектов (js/notes.js)
 let fxRange = null;
-function showFxOpt(id, on) {
-  const el = document.getElementById(id);
-  if (el) el.style.display = on ? 'block' : 'none';
+let fxHost = null;
+let fxOpen = new Set();
+const FX_DEFS = {
+  scramble: { name: 'Рандомизация', flag: null, fields: [['scramble', 'интенсивность', 0, 100, 30, '%'], ['chance', 'шанс', 0, 100, 40, '%']] },
+  glitch: { name: 'Глитч', flag: 'glitch', fields: [['gAmt', 'сила', 0, 100, 14, '%'], ['gShift', 'сдвиг каналов', 0, 100, 83, '%'], ['gWave', 'волна и смаз', 0, 100, 32, '%'], ['gSlice', 'нарезка полос', 0, 100, 4, '%'], ['gSort', 'сортировка', 0, 100, 11, '%'], ['gRot', 'коррапт', 0, 100, 0, '%'], ['gRamp', 'время входа и выхода', 100, 3000, 600, ' мс']] },
+  censor: { name: 'Цензура', flag: null, fields: [['censor', 'размер пикселя', 2, 20, 6, ' px']] },
+  bloom: { name: 'Бирюза', flag: 'bloom', fields: [['bloomRadius', 'радиус свечения', 1, 30, 8, ' px'], ['bloomInt', 'сила свечения', 0, 100, 60, '%'], ['bloomBright', 'яркость', 0, 100, 70, '%']] },
+  shake: { name: 'Дрожание', flag: 'shake', fields: [['shakeAmp', 'амплитуда', 1, 12, 2, ' px'], ['shakeSpeed', 'частота', 1, 20, 8, '']] }
+};
+const FX_IDS = Object.keys(FX_DEFS);
+const FX_HOST_SEL = '.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]';
+const fxEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function fxPresent(el, id) { return !!(el && el.dataset[id] !== undefined && el.dataset[id] !== ''); }
+function fxOrder(el) {
+  if (!el) return [];
+  const saved = (el.dataset.fxOrder || '').split(',').filter(id => FX_DEFS[id] && fxPresent(el, id));
+  FX_IDS.forEach(id => { if (fxPresent(el, id) && !saved.includes(id)) saved.push(id); });
+  return saved;
+}
+function fxHostFromRange(range) {
+  let node = range.startContainer;
+  if (node.nodeType === 3) node = node.parentElement;
+  const h = node?.closest?.(FX_HOST_SEL);
+  return h && h.tagName !== 'IMG' && !h.classList.contains('insert-wrap') ? h : null;
+}
+// Видимая часть эффекта по данным из dataset
+function fxRender(el, id) {
+  const d = el.dataset;
+  if (id === 'scramble') el.classList.add('fx-scramble');
+  if (id === 'glitch') {
+    d.glitchInt = d.gAmt; el.classList.add('fx-glitch');
+    if (!window.localGlitchCanvas?.(el) && window.attachLocalGlitch) window.attachLocalGlitch(el, el);
+  }
+  if (id === 'censor') {
+    el.classList.add('fx-censor');
+    if (window.censorCanvas?.(el)) window.refreshCensor(el); else window.initCensors?.();
+  }
+  if (id === 'bloom') {
+    const b = d.bloomBright / 100, glow = d.bloomInt / 100, r = +d.bloomRadius;
+    el.classList.add('fx-bloom');
+    el.style.color = 'rgb(' + Math.round(40 + 80 * b) + ',' + Math.round(180 + 60 * b) + ',' + Math.round(170 + 70 * b) + ')';
+    el.style.textShadow = '0 0 ' + r + 'px rgba(60,220,210,' + glow + '), 0 0 ' + (r * 2) + 'px rgba(40,180,190,' + (glow * 0.6) + ')';
+    if (fxPresent(el, 'censor')) setTimeout(() => window.refreshCensor?.(el), 0); // мозаика берёт цвет букв
+  }
+  if (id === 'shake') { el.classList.add('fx-shake'); el.style.display = 'inline-block'; }
+}
+// Порядок наложения: слои-холсты (глитч, цензура) встают друг над другом по списку
+function fxApplyOrder(el) {
+  fxOrder(el).forEach((id, i) => {
+    const c = id === 'glitch' ? window.localGlitchCanvas?.(el) : id === 'censor' ? window.censorCanvas?.(el) : null;
+    if (c) c.style.zIndex = String(3 + i);
+  });
+}
+function fxAdd(el, id) {
+  const def = FX_DEFS[id];
+  def.fields.forEach(([k, , , , dflt]) => { if (el.dataset[k] === undefined) el.dataset[k] = String(dflt); });
+  if (def.flag) el.dataset[def.flag] = '1';
+  el.dataset.fxOrder = fxOrder(el).filter(x => x !== id).concat(id).join(',');
+  fxRender(el, id);
+  fxApplyOrder(el);
+  if (typeof startEffects === 'function') startEffects();
+}
+function fxRemove(el, id) {
+  const def = FX_DEFS[id];
+  def.fields.forEach(([k]) => delete el.dataset[k]);
+  if (def.flag) delete el.dataset[def.flag];
+  el.classList.remove('fx-' + id);
+  if (id === 'glitch') { delete el.dataset.glitchInt; window.dropLocalGlitch?.(el); }
+  if (id === 'censor') window.dropCensor?.(el);
+  if (id === 'bloom') { el.style.color = ''; el.style.textShadow = ''; }
+  if (id === 'shake') el.style.transform = '';
+  if (!fxOrder(el).length) { fxUnwrap(el); return null; }
+  if (!fxPresent(el, 'shake') && !fxPresent(el, 'censor')) el.style.display = '';
+  fxApplyOrder(el);
+  return el;
+}
+function fxUnwrap(el) {
+  window.dropCensor?.(el); window.dropLocalGlitch?.(el);
+  el.querySelectorAll('canvas.censor-layer, canvas.local-glitch').forEach(c => c.remove());
+  const parent = el.parentNode;
+  if (!parent) return;
+  while (el.firstChild) parent.insertBefore(el.firstChild, el);
+  el.remove();
+  parent.normalize?.();
+}
+let fxSaveT = 0;
+function fxSaveSoon() { clearTimeout(fxSaveT); fxSaveT = setTimeout(() => { saveTitle(); window.markEffectSpans?.(); }, 400); }
+
+function openFxPanel(host, focusId) {
+  const panel = document.getElementById('fx-panel');
+  if (!panel || !host) return;
+  if (fxHost !== host) fxOpen = new Set();
+  fxHost = host;
+  if (focusId) fxOpen = new Set([focusId]);
+  renderFxStack(focusId);
+  if (panel.hidden) { panel.hidden = false; void panel.offsetWidth; }
+  panel.classList.add('open');
+  host.classList.add('fx-editing');
 }
 function closeFxPanel() {
   const panel = document.getElementById('fx-panel');
-  if (panel) panel.style.display = 'none';
+  document.querySelectorAll('.fx-editing').forEach(n => n.classList.remove('fx-editing'));
+  fxHost = null; fxRange = null;
+  if (panel && !panel.hidden) {
+    panel.classList.remove('open');
+    setTimeout(() => { if (!panel.classList.contains('open')) panel.hidden = true; }, 320);
+  }
   setTopButtonsVisible(true);
-  if (window.markEffectSpans) window.markEffectSpans();
+  window.markEffectSpans?.();
 }
-
-
-let fxImage = null; // картинки теперь правятся через карточку эффектов (js/notes.js)
-
-function openImageFxPlaque(type) {
-  currentFx = type;
+const FX_GRIP = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.3"/><circle cx="7" cy="3" r="1.3"/><circle cx="3" cy="8" r="1.3"/><circle cx="7" cy="8" r="1.3"/><circle cx="3" cy="13" r="1.3"/><circle cx="7" cy="13" r="1.3"/></svg>';
+const FX_CHEV = '<svg class="fxs-chev" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 2l4 3-4 3"/></svg>';
+function renderFxStack(scrollTo) {
+  const box = document.getElementById('fx-stack');
+  if (!box) return;
+  const el = fxHost;
+  if (!el || !el.isConnected) { closeFxPanel(); return; }
+  const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+  document.getElementById('fxs-target').textContent = '«' + (text.length > 60 ? text.slice(0, 58) + '…' : text) + '»';
+  const order = fxOrder(el);
+  box.innerHTML = order.map(id => {
+    const def = FX_DEFS[id], open = fxOpen.has(id);
+    return '<section class="fxs-item' + (open ? ' is-open' : '') + '" data-id="' + id + '">' +
+      '<div class="fxs-head">' +
+        '<button type="button" class="fxs-grip" aria-label="переместить «' + def.name + '»: стрелки вверх и вниз" title="перетащите, чтобы изменить порядок">' + FX_GRIP + '</button>' +
+        '<button type="button" class="fxs-toggle" aria-expanded="' + open + '">' + FX_CHEV + '<span>' + def.name + '</span></button>' +
+        '<button type="button" class="np-icon fxs-del" aria-label="убрать эффект «' + def.name + '»" title="убрать">×</button>' +
+      '</div>' +
+      '<div class="fxs-body fx-fields"' + (open ? '' : ' hidden') + '>' +
+        def.fields.map(([k, label, min, max, dflt, unit]) => {
+          const v = el.dataset[k] ?? dflt;
+          return '<label class="fx-field"><span>' + label + '</span><output>' + fxEsc(v) + unit + '</output>' +
+            '<input type="range" min="' + min + '" max="' + max + '" value="' + fxEsc(v) + '" data-k="' + k + '" data-unit="' + unit + '"></label>';
+        }).join('') +
+      '</div></section>';
+  }).join('');
+  document.getElementById('fxs-hint').hidden = order.length < 2;
+  const missing = FX_IDS.filter(id => !order.includes(id));
+  const add = document.getElementById('fx-add'), menu = document.getElementById('fx-add-menu');
+  add.disabled = !missing.length;
+  add.textContent = missing.length ? '+ добавить эффект' : 'все эффекты уже добавлены';
+  add.setAttribute('aria-expanded', 'false');
+  menu.hidden = true;
+  menu.innerHTML = missing.map(id => '<button type="button" role="menuitem" data-add="' + id + '">' + FX_DEFS[id].name + '</button>').join('');
+  if (scrollTo) box.querySelector('[data-id="' + scrollTo + '"]')?.scrollIntoView({ block: 'nearest' });
+}
+// события панели — один раз, делегированием
+(function () {
   const panel = document.getElementById('fx-panel');
-  if (!panel) return;
-  panel.classList.add('fx-for-image');
-  panel.style.display = 'block';
-  panel.style.position = 'fixed';
-  panel.style.left = '16px';
-  panel.style.right = 'auto';
-  panel.style.top = '72px';
-  panel.style.width = '260px';
-  panel.style.height = 'auto';
-  panel.style.maxHeight = '75vh';
-  panel.style.overflow = 'auto';
-  panel.style.zIndex = '220';
-  panel.style.borderRadius = '8px';
-  panel.style.padding = '1rem';
-  const title = document.getElementById('fx-title');
-  if (title) title.textContent = {glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[type] || 'Эффект';
-  showFxOpt('fx-scramble-opts', false);
-  showFxOpt('fx-glitch-opts', type === 'glitch');
-  showFxOpt('fx-censor-opts', type === 'censor');
-  showFxOpt('fx-bloom-opts', type === 'bloom');
-  showFxOpt('fx-shake-opts', type === 'shake');
-  const stack = document.getElementById('fx-stack');
-  if (stack) stack.style.display = 'none';
-}
-function closeImageFxPlaque() {
-  const panel = document.getElementById('fx-panel');
-  if (!panel) return;
-  panel.classList.remove('fx-for-image');
-  panel.style.display = 'none';
-  panel.style.left = '';
-  panel.style.right = '0';
-  panel.style.top = '0';
-  panel.style.width = '280px';
-  panel.style.height = '100%';
-  panel.style.maxHeight = '';
-  panel.style.borderRadius = '';
-  panel.style.padding = '5rem 1.2rem 2rem';
-  const stack = document.getElementById('fx-stack');
-  if (stack) stack.style.display = '';
-}
+  const box = document.getElementById('fx-stack');
+  if (!panel || !box) return;
+  document.getElementById('fx-close').addEventListener('click', e => { e.preventDefault(); closeFxPanel(); });
+  box.addEventListener('click', e => {
+    const item = e.target.closest('.fxs-item');
+    if (!item || !fxHost) return;
+    const id = item.dataset.id;
+    if (e.target.closest('.fxs-del')) {
+      const host = fxRemove(fxHost, id);
+      fxOpen.delete(id);
+      fxSaveSoon();
+      if (!host) { fxHost = null; closeFxPanel(); } else renderFxStack();
+      return;
+    }
+    if (e.target.closest('.fxs-toggle')) {
+      const open = !item.classList.contains('is-open');
+      open ? fxOpen.add(id) : fxOpen.delete(id);
+      item.classList.toggle('is-open', open);
+      item.querySelector('.fxs-toggle').setAttribute('aria-expanded', open);
+      item.querySelector('.fxs-body').hidden = !open;
+    }
+  });
+  box.addEventListener('input', e => {
+    const inp = e.target.closest('input[type=range]');
+    const item = e.target.closest('.fxs-item');
+    if (!inp || !item || !fxHost) return;
+    fxHost.dataset[inp.dataset.k] = inp.value;
+    inp.parentElement.querySelector('output').textContent = inp.value + inp.dataset.unit;
+    fxRender(fxHost, item.dataset.id);
+    fxApplyOrder(fxHost);
+    fxSaveSoon();
+  });
+  const add = document.getElementById('fx-add'), menu = document.getElementById('fx-add-menu');
+  add.addEventListener('click', () => {
+    menu.hidden = !menu.hidden;
+    add.setAttribute('aria-expanded', String(!menu.hidden));
+    if (!menu.hidden) menu.querySelector('button')?.focus();
+  });
+  menu.addEventListener('click', e => {
+    const b = e.target.closest('[data-add]');
+    if (!b || !fxHost) return;
+    fxAdd(fxHost, b.dataset.add);
+    fxOpen.add(b.dataset.add);
+    fxSaveSoon();
+    renderFxStack(b.dataset.add);
+  });
+  document.addEventListener('click', e => {
+    if (!menu.hidden && !e.target.closest('.fxs-add')) { menu.hidden = true; add.setAttribute('aria-expanded', 'false'); }
+  });
+  // перестановка: тянуть за точки (мышь, перо, палец) или стрелками с клавиатуры
+  function commitOrder() {
+    if (!fxHost) return;
+    fxHost.dataset.fxOrder = [...box.querySelectorAll('.fxs-item')].map(n => n.dataset.id).join(',');
+    fxApplyOrder(fxHost);
+    fxSaveSoon();
+  }
+  box.addEventListener('pointerdown', e => {
+    const grip = e.target.closest('.fxs-grip');
+    if (!grip || e.button > 0) return;
+    e.preventDefault();
+    const item = grip.closest('.fxs-item');
+    item.classList.add('is-dragging');
+    box.classList.add('is-sorting');
+    const move = ev => {
+      const others = [...box.querySelectorAll('.fxs-item:not(.is-dragging)')];
+      const after = others.find(n => { const r = n.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+      if (after) { if (item.nextElementSibling !== after) box.insertBefore(item, after); }
+      else if (box.lastElementChild !== item) box.appendChild(item);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      item.classList.remove('is-dragging');
+      box.classList.remove('is-sorting');
+      commitOrder();
+    };
+    // слушаем окно: карточка переезжает в списке, и захват указателя на ней теряется
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+  box.addEventListener('keydown', e => {
+    const grip = e.target.closest('.fxs-grip');
+    if (!grip || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault(); e.stopPropagation();
+    const item = grip.closest('.fxs-item');
+    if (e.key === 'ArrowUp' && item.previousElementSibling) box.insertBefore(item, item.previousElementSibling);
+    else if (e.key === 'ArrowDown' && item.nextElementSibling) box.insertBefore(item.nextElementSibling, item);
+    else return;
+    grip.focus();
+    commitOrder();
+  });
+})();
 
-document.querySelectorAll('[data-fx]').forEach(btn => {
+// кнопки эффектов на панели форматирования
+document.querySelectorAll('#toolbar [data-fx]').forEach(btn => {
   btn.addEventListener('mousedown', e => {
     e.preventDefault();
     const sel = window.getSelection();
@@ -1785,260 +1980,34 @@ document.querySelectorAll('[data-fx]').forEach(btn => {
   });
   btn.addEventListener('click', () => {
     const sel = window.getSelection();
-    if ((!fxRange) && (!sel.rangeCount || sel.isCollapsed)) return;
     if (sel.rangeCount && !sel.isCollapsed) fxRange = sel.getRangeAt(0).cloneRange();
-    if (!fxRange) return;
-    currentFx = btn.dataset.fx;
-    try { stackEl = fxHostFromRange(fxRange); renderFxStack(stackEl); } catch (err) { console.error(err); }
-    const title = document.getElementById('fx-title');
-    if (title) title.textContent = {scramble:'Рандомизация',glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[currentFx] || 'Эффект';
-    showFxOpt('fx-scramble-opts', currentFx === 'scramble');
-    showFxOpt('fx-glitch-opts', currentFx === 'glitch');
-    showFxOpt('fx-censor-opts', currentFx === 'censor');
-    showFxOpt('fx-bloom-opts', currentFx === 'bloom');
-    showFxOpt('fx-shake-opts', currentFx === 'shake');
-    const panel = document.getElementById('fx-panel');
-    if (panel) panel.style.display = 'block';
-    setTopButtonsVisible(false);
-  });
-});
-document.getElementById('fx-close')?.addEventListener('click', (e) => {
-  e.preventDefault();
-  e.stopPropagation();
-  closeImageFxPlaque();
-  closeFxPanel();
-});
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeFxPanel();
-});
-
-function applyBloom(el) {
-  const radius = document.getElementById('fx-bloom-radius').value;
-  const intensity = document.getElementById('fx-bloom-int').value;
-  const bright = document.getElementById('fx-bloom-bright').value;
-  el.dataset.bloom = '1';
-  el.dataset.bloomRadius = radius;
-  el.dataset.bloomInt = intensity;
-  el.dataset.bloomBright = bright;
-  el.classList.add('fx-bloom');
-  const b = bright / 100;
-  const glow = intensity / 100;
-  const r = radius;
-  el.style.color = 'rgb(' + Math.round(40+80*b) + ',' + Math.round(180+60*b) + ',' + Math.round(170+70*b) + ')';
-  el.style.textShadow = '0 0 ' + r + 'px rgba(60,220,210,' + glow + '), 0 0 ' + (r*2) + 'px rgba(40,180,190,' + (glow*0.6) + ')';
-}
-function applyShake(el) {
-  const amp = document.getElementById('fx-shake-amp').value;
-  const speed = document.getElementById('fx-shake-speed').value;
-  el.dataset.shake = '1';
-  el.dataset.shakeAmp = amp;
-  el.dataset.shakeSpeed = speed;
-  el.classList.add('fx-shake');
-  el.style.display = 'inline-block';
-}
-function fxHostFromRange(range) {
-  let node = range.startContainer;
-  if (node.nodeType === 3) node = node.parentElement;
-  return node?.closest?.('.fx-scramble, .fx-glitch, .fx-censor, [data-scramble], [data-glitch], [data-censor]') || null;
-}
-let stackEl = null;
-const FX_ALL = [
-  { id: 'scramble', name: 'рандомизация' },
-  { id: 'glitch', name: 'глитч' },
-  { id: 'censor', name: 'цензура' },
-  { id: 'bloom', name: 'бирюза' },
-  { id: 'shake', name: 'дрожание' }
-];
-function fxPresent(el, id) {
-  return el && ((id === 'scramble' && el.dataset.scramble) || (id === 'glitch' && el.dataset.glitch) ||
-    (id === 'censor' && el.dataset.censor) || (id === 'bloom' && el.dataset.bloom) || (id === 'shake' && el.dataset.shake));
-}
-function removeFx(el, id) {
-  if (!el) return;
-  if (id === 'scramble') { delete el.dataset.scramble; delete el.dataset.chance; el.classList.remove('fx-scramble'); }
-  if (id === 'glitch') { delete el.dataset.glitch; el.classList.remove('fx-glitch'); el.querySelector('.local-glitch')?.remove(); }
-  if (id === 'censor') { delete el.dataset.censor; el.classList.remove('fx-censor'); el.querySelector('.censor-layer')?.remove(); }
-  if (id === 'bloom') { delete el.dataset.bloom; el.classList.remove('fx-bloom'); el.style.color = ''; el.style.textShadow = ''; }
-  if (id === 'shake') { delete el.dataset.shake; el.classList.remove('fx-shake'); el.style.transform = ''; }
-  renderFxStack(el);
-  saveTitle();
-}
-const FX_OPTS = { scramble: 'fx-scramble-opts', glitch: 'fx-glitch-opts', censor: 'fx-censor-opts', bloom: 'fx-bloom-opts', shake: 'fx-shake-opts' };
-let openAcc = null;
-function parkOpts() {
-  const park = document.getElementById('fx-panel');
-  Object.values(FX_OPTS).forEach(id => {
-    const n = document.getElementById(id);
-    if (n && park && n.parentElement !== park) park.appendChild(n);
-    if (n) n.style.display = 'none';
-  });
-}
-function renderFxStack(el) {
-  stackEl = el || stackEl;
-  const box = document.getElementById('fx-stack');
-  if (!box) return;
-  parkOpts();
-  const present = FX_ALL.filter(f => fxPresent(stackEl, f.id));
-  const missing = FX_ALL.filter(f => !fxPresent(stackEl, f.id));
-  box.innerHTML = present.map(f =>
-    '<div class="fx-acc" data-fxid="' + f.id + '" style="border-bottom:1px solid #2a2a2e;">' +
-      '<div class="fx-acc-head" style="display:flex; align-items:center; gap:0.4rem; padding:0.55rem 0; cursor:pointer; color:#ddd; font-size:0.85rem;">' +
-        '<span class="fx-acc-arrow" style="width:0.8rem; color:#888;">▸</span>' +
-        '<span style="flex:1;">' + f.name + '</span>' +
-        '<button data-del="' + f.id + '" style="background:transparent; border:none; color:#e66; cursor:pointer;">×</button>' +
-      '</div>' +
-      '<div class="fx-acc-body" style="display:none; padding:0 0 0.6rem 1.2rem;"></div>' +
-    '</div>'
-  ).join('') +
-  (missing.length ? '<button id="fx-add" style="margin-top:0.6rem; background:transparent; border:1px solid #444; color:#aaa; padding:0.3rem 0.6rem; cursor:pointer; border-radius:3px; font-size:0.8rem;">+ эффект</button>' +
-    '<div id="fx-add-menu" style="display:none; margin-top:0.3rem;">' + missing.map(f =>
-      '<button data-add="' + f.id + '" style="display:block; width:100%; text-align:left; background:transparent; border:none; color:#ccc; padding:0.35rem 0; cursor:pointer; font-size:0.8rem;">' + f.name + '</button>'
-    ).join('') + '</div>' : '');
-  box.querySelectorAll('.fx-acc-head').forEach(head => {
-    head.addEventListener('click', e => {
-      if (e.target.closest('[data-del]')) return;
-      const acc = head.parentElement;
-      const id = acc.dataset.fxid;
-      const body = acc.querySelector('.fx-acc-body');
-      const arrow = acc.querySelector('.fx-acc-arrow');
-      const wasOpen = body.style.display === 'block';
-      box.querySelectorAll('.fx-acc-body').forEach(b => b.style.display = 'none');
-      box.querySelectorAll('.fx-acc-arrow').forEach(a => a.textContent = '▸');
-      parkOpts();
-      if (!wasOpen) {
-        const opts = document.getElementById(FX_OPTS[id]);
-        if (opts) { opts.style.display = 'block'; body.appendChild(opts); }
-        body.style.display = 'block';
-        arrow.textContent = '▾';
-        openAcc = id;
-        currentFx = id;
-      } else openAcc = null;
-    });
-  });
-  box.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', e => {
-    e.stopPropagation();
-    removeFx(stackEl, b.dataset.del);
-  }));
-  box.querySelector('#fx-add')?.addEventListener('click', () => {
-    const m = document.getElementById('fx-add-menu');
-    if (m) m.style.display = m.style.display === 'none' ? 'block' : 'none';
-  });
-  box.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => openFxEditor(b.dataset.add)));
-}
-function openFxEditor(id) {
-  currentFx = id;
-  const title = document.getElementById('fx-title');
-  if (title) title.textContent = {scramble:'Рандомизация',glitch:'Глитч',censor:'Цензура',bloom:'Бирюза',shake:'Дрожание'}[id] || 'Эффект';
-  showFxOpt('fx-scramble-opts', id === 'scramble');
-  showFxOpt('fx-glitch-opts', id === 'glitch');
-  showFxOpt('fx-censor-opts', id === 'censor');
-  showFxOpt('fx-bloom-opts', id === 'bloom');
-  showFxOpt('fx-shake-opts', id === 'shake');
-  document.getElementById('fx-panel').style.display = 'block';
-  setTopButtonsVisible(false);
-}
-document.getElementById('img-fx-apply')?.addEventListener('click', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  return;
-  /* mini removed */
-});
-document.getElementById('img-fx-cancel')?.addEventListener('click', (e) => {
-  e.preventDefault(); e.stopPropagation();
-  /* mini removed */
-});
-function imgSet(img, key, val) { if (img) img.dataset[key] = val; }
-document.getElementById('fx-apply')?.addEventListener('click', () => {
-  if (!fxRange || !currentFx) return;
-  const existing = fxHostFromRange(fxRange);
-  if (existing) {
-    const has = (currentFx === 'scramble' && existing.dataset.scramble) ||
-                (currentFx === 'glitch' && existing.dataset.glitch) ||
-                (currentFx === 'censor' && existing.dataset.censor) ||
-                (currentFx === 'bloom' && existing.dataset.bloom) ||
-                (currentFx === 'shake' && existing.dataset.shake);
-    if (has) {
-      // edit existing, don't nest
-      if (currentFx === 'scramble') {
-        existing.dataset.scramble = document.getElementById('fx-scramble-val').value;
-        existing.dataset.chance = document.getElementById('fx-chance-val').value;
-      } else if (currentFx === 'glitch') {
-        existing.dataset.gAmt = document.getElementById('fx-g-amt').value;
-        existing.dataset.gShift = document.getElementById('fx-g-shift').value;
-        existing.dataset.gWave = document.getElementById('fx-g-wave').value;
-        existing.dataset.gSlice = document.getElementById('fx-g-slice').value;
-        existing.dataset.gSort = document.getElementById('fx-g-sort').value;
-        existing.dataset.gRot = document.getElementById('fx-g-rot').value;
-        existing.dataset.gRamp = document.getElementById('fx-g-ramp').value;
-      } else if (currentFx === 'censor') {
-        existing.dataset.censor = document.getElementById('fx-censor-val').value;
-      } else if (currentFx === 'bloom') {
-        applyBloom(existing);
-      } else if (currentFx === 'shake') {
-        applyShake(existing);
-      }
-      renderFxStack(existing);
-      document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
-      saveTitle();
-      return;
+    if (!fxRange || fxRange.collapsed) return;
+    const id = btn.dataset.fx;
+    let host = fxHostFromRange(fxRange);
+    if (!host) {
+      host = document.createElement('span');
+      try { host.appendChild(fxRange.extractContents()); fxRange.insertNode(host); } catch (err) { console.error(err); return; }
     }
-    // different effect: add onto same element
-    if (currentFx === 'scramble') {
-      existing.dataset.scramble = document.getElementById('fx-scramble-val').value;
-      existing.dataset.chance = document.getElementById('fx-chance-val').value;
-      existing.classList.add('fx-scramble');
-    } else if (currentFx === 'glitch') {
-      existing.dataset.glitch = '1';
-      existing.dataset.gAmt = document.getElementById('fx-g-amt').value;
-      existing.classList.add('fx-glitch');
-    } else if (currentFx === 'censor') {
-      existing.dataset.censor = document.getElementById('fx-censor-val').value;
-      existing.classList.add('fx-censor');
-    } else if (currentFx === 'bloom') {
-      applyBloom(existing);
-    } else if (currentFx === 'shake') {
-      applyShake(existing);
-    }
-    renderFxStack(existing);
-    document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
-    startEffects();
-    saveTitle();
-    return;
-  }
-  const span = document.createElement('span');
-  span.className = 'fx-' + currentFx;
-  if (currentFx === 'scramble') {
-    span.dataset.scramble = document.getElementById('fx-scramble-val').value;
-    span.dataset.chance = document.getElementById('fx-chance-val').value;
-  } else if (currentFx === 'glitch') {
-    span.dataset.glitch = '1';
-    span.dataset.gAmt = document.getElementById('fx-g-amt').value;
-    span.dataset.gShift = document.getElementById('fx-g-shift').value;
-    span.dataset.gWave = document.getElementById('fx-g-wave').value;
-    span.dataset.gSlice = document.getElementById('fx-g-slice').value;
-    span.dataset.gSort = document.getElementById('fx-g-sort').value;
-    span.dataset.gRot = document.getElementById('fx-g-rot').value;
-    span.dataset.gRamp = document.getElementById('fx-g-ramp').value;
-    span.dataset.glitchInt = span.dataset.gAmt;
-    setTimeout(() => { if (window.attachLocalGlitch) window.attachLocalGlitch(span, span); }, 0);
-  } else if (currentFx === 'bloom') {
-    applyBloom(span);
-  } else if (currentFx === 'shake') {
-    applyShake(span);
-  } else if (currentFx === 'censor') {
-    const size = parseInt(document.getElementById('fx-censor-val').value) || 6;
-    span.dataset.censor = size;
-    span.classList.add('fx-censor');
-    setTimeout(() => { if (window.initCensors) window.initCensors(); }, 0);
-  }
-  try {
-    span.appendChild(fxRange.extractContents());
-    fxRange.insertNode(span);
-  } catch(e) {}
-  renderFxStack(span); if (window.initCensors) window.initCensors();
-  document.getElementById('fx-panel').style.display = 'none'; setTopButtonsVisible(true);
-  startEffects();
-  saveTitle();
+    if (!fxPresent(host, id)) { fxAdd(host, id); fxSaveSoon(); }
+    sel.removeAllRanges();
+    hideToolbar();
+    openFxPanel(host, id);
+  });
 });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !document.getElementById('fx-panel')?.hidden) closeFxPanel();
+});
+// подсветить на панели форматирования эффекты, которые уже есть у выделенного текста
+window.fxApplyOrder = fxApplyOrder;
+function markToolbarFx() {
+  const sel = window.getSelection();
+  const host = sel && sel.rangeCount ? fxHostFromRange(sel.getRangeAt(0)) : null;
+  document.querySelectorAll('#toolbar [data-fx]').forEach(b => {
+    const on = fxPresent(host, b.dataset.fx);
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+}
 
 
 
