@@ -751,6 +751,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
       if (res.kind === 'video') pendingInsert.type = 'video';
       if (res.kind === 'audio') pendingInsert.type = 'song';
       pendingInsert.drive = res.id;
+      pendingInsert.name = selectedFile.name;
     }
   }
   if (!url) { document.getElementById('url-plaque').style.display = 'none'; return; }
@@ -761,7 +762,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
     else if (range) range.insertNode(node);
   }
   if (type === 'song') {
-    put(buildPlayer(pendingInsert.drive ? '' : url, pendingInsert.drive));
+    put(buildPlayer(pendingInsert.drive ? '' : url, pendingInsert.drive, pendingInsert.name));
   } else if (type === 'image') {
     put(makeMediaInsert('image', url));
   } else if (type === 'link') {
@@ -1778,12 +1779,14 @@ function createPlayer(src, title = "Трек") {
   </div>`;
 }
 // Жёлтый плеер. driveId — файл на Google Диске, его грузим только при первом нажатии.
-function buildPlayer(src, driveId) {
+function buildPlayer(src, driveId, name) {
   const p = document.createElement('div');
   p.className = 'player';
   p.contentEditable = 'false';
   const audio = document.createElement('audio');
   audio.preload = 'metadata';
+  // имя загруженного файла — для подписи на нижней плашке
+  if (name) audio.dataset.name = String(name).replace(/\.[a-z0-9]{2,5}$/i, '');
   if (driveId) audio.dataset.drive = driveId; else if (src) audio.src = src;
   p.innerHTML = '<div class="controls">' +
     '<button type="button" onclick="togglePlay(this)" aria-label="играть">▶</button>' +
@@ -1897,7 +1900,8 @@ const Dock = (function () {
     return el;
   }
   function title(a) {
-    if (a.dataset.npTitle) return a.dataset.npTitle;
+    if (a.dataset.npTitle !== undefined) return a.dataset.npTitle;
+    if (a.dataset.name) return a.dataset.name;
     const pl = a.closest('.player');
     const own = pl && [...pl.children].find(n => n.tagName === 'DIV' && !n.classList.contains('controls'));
     let t = own && own.textContent.trim();
@@ -1911,7 +1915,7 @@ const Dock = (function () {
         try { t = decodeURIComponent(src.split(/[?#]/)[0].split('/').pop()).replace(/\.[a-z0-9]{2,4}$/i, ''); } catch (e) {}
       }
     }
-    return t || 'песня';
+    return t || ''; // без имени — плашка без подписи, как в тексте
   }
   function inlineVisible(a) {
     const pl = a.closest('.player');
@@ -1971,7 +1975,10 @@ const Dock = (function () {
   }
   function show() {
     build();
-    el.querySelector('.np-dock-title').textContent = title(audio);
+    const t = title(audio), tEl = el.querySelector('.np-dock-title');
+    tEl.textContent = t;
+    tEl.title = t;
+    tEl.hidden = !t;
     if (!shown || falling) {
       falling = false;
       el.classList.remove('is-falling');

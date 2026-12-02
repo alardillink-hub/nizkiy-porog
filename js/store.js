@@ -382,7 +382,7 @@ function prepareDriveAudio(root) {
     if (a.getAttribute('src')) { a.removeAttribute('src'); try { a.load(); } catch (e) {} }
     a.removeAttribute('controls');
     if (!a.closest('.player') && typeof buildPlayer === 'function') {
-      const p = buildPlayer('', a.dataset.drive);
+      const p = buildPlayer('', a.dataset.drive, a.dataset.name);
       a.replaceWith(p);
     }
   });

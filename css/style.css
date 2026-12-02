@@ -1311,3 +1311,10 @@ html[data-theme="light"] .player.np-dock { box-shadow: 0 10px 28px rgba(0, 0, 0,
 body.np-dock-over-text .scene-page .scene-inner { padding-bottom: 110px; }
 /* заголовок одинаков, где бы ни стоял: интервал не наследуется от абзаца */
 .scene-title { line-height: 1.25; font-size: 2.1rem; }
+/* плашка проигрывателя: кнопка всегда круглая, время в одну строку */
+.player button { flex-shrink: 0; }
+.player .time { white-space: nowrap; }
+.player.np-dock { max-width: calc(100vw - 24px); }
+.player.np-dock .controls { flex-shrink: 0; }
+.np-dock-title { flex: 0 1 auto; min-width: 0; max-width: 220px; }
+.np-dock-title[hidden] { display: none; }

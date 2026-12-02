@@ -539,7 +539,7 @@
     if (!res.ok) { setHint(res.message, true); return; }
     let el;
     if (res.kind === 'audio') {
-      el = buildPlayer('', res.id);
+      el = buildPlayer('', res.id, file.name);
     } else {
       el = document.createElement('iframe');
       el.src = res.preview;
