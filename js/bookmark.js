@@ -55,28 +55,85 @@
     return best && bestD < 60 ? best : null;
   }
 
-  // ── Полоса подсветки ──────────────────────────────────────
-  const band = document.createElement('div');
+  // ── Подсветка строки ──────────────────────────────────────
+  // Буквы строки подсвечиваются средствами браузера (CSS Highlight API): ярче и лёгкое
+  // свечение. Страница не перестраивается. Переход между строками — три ступени яркости.
+  const HL = !!(window.CSS && CSS.highlights && window.Highlight);
+  const LEVELS = [1, 2, 3];
+  const lit = [];            // { key, range, level, target }
+  let litTimer = 0;
+  function rowRange(hit) {
+    const { row, line } = hit;
+    const y = (row.top + row.bottom) / 2;
+    const at = (x) => {
+      if (document.caretRangeFromPoint) { const c = document.caretRangeFromPoint(x, y); return c && line.contains(c.startContainer) ? [c.startContainer, c.startOffset] : null; }
+      if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(x, y); return c && line.contains(c.offsetNode) ? [c.offsetNode, c.offset] : null; }
+      return null;
+    };
+    const s0 = at(row.left + 1), e0 = at(row.right - 1);
+    const r = document.createRange();
+    if (!s0 || !e0) { r.selectNodeContents(line); return r; }
+    r.setStart(s0[0], s0[1]);
+    // конец строки: позиция у правого края указывает перед последним символом
+    let en = e0[0], eo = e0[1];
+    if (en.nodeType === 3 && eo < en.length) eo += 1;
+    try { r.setEnd(en, eo); } catch (e) { r.selectNodeContents(line); }
+    if (r.collapsed) r.selectNodeContents(line);
+    return r;
+  }
+  function paintLit() {
+    ['bm', 'bmd'].forEach(fam => LEVELS.forEach(lv => {
+      const name = fam + '-' + lv;
+      const rs = lit.filter(x => x.fam === fam && x.level === lv).map(x => x.range);
+      if (rs.length) CSS.highlights.set(name, new Highlight(...rs));
+      else CSS.highlights.delete(name);
+    }));
+  }
+  function stepLit() {
+    litTimer = 0;
+    let moving = false;
+    for (let i = lit.length - 1; i >= 0; i--) {
+      const x = lit[i];
+      if (x.level < x.target) { x.level++; moving = true; }
+      else if (x.level > x.target) { x.level--; moving = true; }
+      if (x.level === 0 && x.target === 0) lit.splice(i, 1);
+    }
+    paintLit();
+    if (moving || lit.some(x => x.level !== x.target)) litTimer = setTimeout(stepLit, 34);
+  }
+  function kickLit() { if (!litTimer) litTimer = setTimeout(stepLit, 0); }
+
+  const band = document.createElement('div');   // запасной вариант для браузеров без Highlight API
   band.id = 'bm-band';
   band.setAttribute('aria-hidden', 'true');
   band.innerHTML = '<i class="bm-lift"></i><i class="bm-glow"></i>';
-  document.body.appendChild(band);
+  if (!HL) document.body.appendChild(band);
+
   let shown = null;
   function showBand(hit) {
+    const key = hit ? hit.line.dataset.bmKey || (hit.line.dataset.bmKey = Math.random().toString(36).slice(2)) : '';
+    const rowKey = hit ? key + ':' + Math.round(hit.row.top + (hit.line.closest('.scene-page')?.scrollTop || 0)) : '';
+    if (HL) {
+      if (shown && shown.rowKey === rowKey) return;
+      lit.forEach(x => { x.target = 0; });
+      if (hit) {
+        const same = lit.find(x => x.key === rowKey);
+        if (same) same.target = 3;
+        else lit.push({ key: rowKey, range: rowRange(hit), level: 0, target: 3, fam: hit.line.matches('.dialogue-line, .name') ? 'bmd' : 'bm' });
+      }
+      shown = hit ? { rowKey } : null;
+      kickLit();
+      return;
+    }
     if (!hit) { band.classList.remove('on'); shown = null; return; }
     const { row } = hit;
     const pad = 6;
     band.style.width = (row.right - row.left + pad * 2) + 'px';
     band.style.height = (row.bottom - row.top + 4) + 'px';
     band.style.transform = 'translate(' + (row.left - pad) + 'px,' + (row.top - 2) + 'px)';
-    if (!shown) {
-      // первое появление — без проезда через весь экран
-      band.style.transition = 'none';
-      void band.offsetWidth;
-      band.style.transition = '';
-    }
+    if (!shown) { band.style.transition = 'none'; void band.offsetWidth; band.style.transition = ''; }
     band.classList.add('on');
-    shown = hit;
+    shown = { rowKey };
   }
 
   // ── Кнопка ездит за мышью ─────────────────────────────────
@@ -385,5 +442,5 @@
     rT = setTimeout(() => { if (document.querySelector('.bookmark-ribbon')) drawRibbons(getMark()); }, 200);
   });
 
-  window.Bookmark = { rowAt, resolve, getMark, drawRibbons };
+  window.Bookmark = { rowAt, resolve, getMark, drawRibbons, litState: () => lit.map(x => ({ level: x.level, text: x.range.toString() })) };
 })();

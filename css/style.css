@@ -1114,3 +1114,16 @@ html[data-theme="light"] #bm-band .bm-glow { display: none; }
 .bookmark-ribbon svg { display: block; width: 100%; height: 100%; overflow: visible; }
 #bookmark-btn { transition: background 0.2s, color 0.2s, border-color 0.2s; }
 #bookmark-btn.is-done { border-color: #c0392b; color: #e07a6e; }
+
+/* подсветка строки напротив закладки: три ступени, чтобы переход был плавным */
+::highlight(bm-1) { color: #d8d4cc; text-shadow: 0 0 6px rgba(255, 236, 190, 0.18); }
+::highlight(bm-2) { color: #ebe7df; text-shadow: 0 0 1px rgba(255, 255, 255, 0.4), 0 0 7px rgba(255, 236, 190, 0.4), 0 0 14px rgba(212, 175, 55, 0.2); }
+::highlight(bm-3) { color: #fffaf0; text-shadow: 0 0 1px rgba(255, 255, 255, 0.7), 0 0 8px rgba(255, 236, 190, 0.6), 0 0 16px rgba(212, 175, 55, 0.35); }
+html[data-theme="light"] ::highlight(bm-1) { color: #000; text-shadow: 0 0 5px rgba(212, 175, 55, 0.2); }
+html[data-theme="light"] ::highlight(bm-2) { color: #000; text-shadow: 0 0 6px rgba(212, 175, 55, 0.35); }
+html[data-theme="light"] ::highlight(bm-3) { color: #000; text-shadow: 0 0 1px rgba(0, 0, 0, 0.35), 0 0 8px rgba(212, 175, 55, 0.5); }
+/* жёлтые строки (реплики, имена) при подсветке остаются золотыми */
+::highlight(bmd-1) { color: #e2bd45; text-shadow: 0 0 6px rgba(255, 210, 90, 0.2); }
+::highlight(bmd-2) { color: #f0cc55; text-shadow: 0 0 1px rgba(255, 230, 140, 0.45), 0 0 8px rgba(255, 205, 80, 0.4); }
+::highlight(bmd-3) { color: #ffdc66; text-shadow: 0 0 1px rgba(255, 240, 170, 0.7), 0 0 9px rgba(255, 205, 80, 0.6), 0 0 18px rgba(212, 175, 55, 0.35); }
+html[data-theme="light"] ::highlight(bmd-1), html[data-theme="light"] ::highlight(bmd-2), html[data-theme="light"] ::highlight(bmd-3) { color: #4a3c0e; text-shadow: 0 0 7px rgba(212, 175, 55, 0.45); }
