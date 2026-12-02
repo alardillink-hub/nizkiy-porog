@@ -1,0 +1,389 @@
+// Закладка.
+// Навёл курсор на «сделать закладку» — кнопка ездит за мышью по вертикали, строка текста
+// напротив неё подсвечивается (полоса поверх строки: ярче и лёгкое свечение).
+// Клик — красная лента от верха экрана до этой строки. Закладка привязана к тексту
+// (эпизод, сцена, строка, символ), хранится в браузере читателя, по ней же делается ярлык.
+
+(function () {
+  const KEY = 'nizkiy-porog-bookmarks';
+  const LINE_SEL = '.scene-title, .action-line, .dialogue-line, .name, .plaque';
+  const btn = document.getElementById('bookmark-btn');
+  if (!btn) return;
+
+  const ls = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  };
+  const readerKey = () => (typeof getReaderId === 'function' ? getReaderId() : 'anon');
+  function allMarks() { try { return JSON.parse(ls.get(KEY) || '{}'); } catch (e) { return {}; } }
+  function getMark() { return allMarks()[readerKey()] || null; }
+  function setMark(m) { const all = allMarks(); if (m) all[readerKey()] = m; else delete all[readerKey()]; ls.set(KEY, JSON.stringify(all)); }
+
+  const curPage = () => document.querySelector('.scene-page.current');
+  // строки сцены верхнего уровня (вложенные «Вика:» внутри строки не считаем отдельно)
+  function linesOf(page) {
+    return [...page.querySelectorAll(LINE_SEL)].filter(el => !el.parentElement.closest(LINE_SEL) && el.textContent.trim());
+  }
+
+  // ── Экранные строки ───────────────────────────────────────
+  // Строка абзаца = прямоугольники текста с одинаковым верхом.
+  function rowsOf(el) {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const rows = [];
+    for (const q of r.getClientRects()) {
+      if (q.width < 1 || q.height < 1) continue;
+      const row = rows.find(x => Math.abs(x.top - q.top) < q.height * 0.5);
+      if (row) { row.left = Math.min(row.left, q.left); row.right = Math.max(row.right, q.right); row.bottom = Math.max(row.bottom, q.bottom); row.top = Math.min(row.top, q.top); }
+      else rows.push({ top: q.top, bottom: q.bottom, left: q.left, right: q.right });
+    }
+    return rows;
+  }
+  // Ближайшая к высоте y строка текста в текущей сцене.
+  function rowAt(y) {
+    const page = curPage();
+    if (!page) return null;
+    let best = null, bestD = Infinity;
+    for (const el of linesOf(page)) {
+      const b = el.getBoundingClientRect();
+      if (b.bottom < y - 80 || b.top > y + 80) continue;
+      for (const row of rowsOf(el)) {
+        const d = Math.abs((row.top + row.bottom) / 2 - y);
+        if (d < bestD) { bestD = d; best = { row, line: el, page }; }
+      }
+    }
+    return best && bestD < 60 ? best : null;
+  }
+
+  // ── Полоса подсветки ──────────────────────────────────────
+  const band = document.createElement('div');
+  band.id = 'bm-band';
+  band.setAttribute('aria-hidden', 'true');
+  band.innerHTML = '<i class="bm-lift"></i><i class="bm-glow"></i>';
+  document.body.appendChild(band);
+  let shown = null;
+  function showBand(hit) {
+    if (!hit) { band.classList.remove('on'); shown = null; return; }
+    const { row } = hit;
+    const pad = 6;
+    band.style.width = (row.right - row.left + pad * 2) + 'px';
+    band.style.height = (row.bottom - row.top + 4) + 'px';
+    band.style.transform = 'translate(' + (row.left - pad) + 'px,' + (row.top - 2) + 'px)';
+    if (!shown) {
+      // первое появление — без проезда через весь экран
+      band.style.transition = 'none';
+      void band.offsetWidth;
+      band.style.transition = '';
+    }
+    band.classList.add('on');
+    shown = hit;
+  }
+
+  // ── Кнопка ездит за мышью ─────────────────────────────────
+  let active = false, raf = 0, lastY = 0;
+  const arrows = [document.createElement('div'), document.createElement('div')];
+  arrows[0].className = 'bookmark-arrow up';
+  arrows[1].className = 'bookmark-arrow down';
+  function placeArrows() {
+    const r = btn.getBoundingClientRect();
+    arrows[0].style.top = (r.top - 20) + 'px';
+    arrows[1].style.top = (r.bottom + 13) + 'px';
+    arrows.forEach(a => { a.style.left = (r.left + r.width / 2 - 5) + 'px'; });
+  }
+  function frame() {
+    raf = 0;
+    const h = btn.offsetHeight || 33;
+    const top = Math.max(56, Math.min(window.innerHeight - h - 16, lastY - h / 2));
+    btn.style.top = top + 'px';
+    placeArrows();
+    showBand(rowAt(top + h / 2));
+  }
+  function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
+  function start(e) {
+    if (active) return;
+    active = true;
+    lastY = e ? e.clientY : btn.getBoundingClientRect().top + btn.offsetHeight / 2;
+    arrows.forEach(a => document.body.appendChild(a));
+    schedule();
+  }
+  function stop() {
+    if (!active) return;
+    active = false;
+    arrows.forEach(a => a.remove());
+    showBand(null);
+  }
+  btn.addEventListener('mouseenter', start);
+  document.addEventListener('mousemove', (e) => {
+    if (!active) return;
+    const r = btn.getBoundingClientRect();
+    // увёл курсор вбок — кнопка остаётся на месте
+    if (e.clientX < r.left - 16 || e.clientX > r.right + 16) { stop(); return; }
+    lastY = e.clientY;
+    schedule();
+  });
+  document.addEventListener('mouseleave', stop);
+  window.addEventListener('blur', stop);
+  // прокрутка сцены под неподвижной кнопкой — строка напротив меняется
+  document.addEventListener('scroll', () => { if (active) schedule(); }, true);
+
+  // ── Якорь в тексте ────────────────────────────────────────
+  function textOffset(line, node, off) {
+    const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let n, pos = 0;
+    while ((n = w.nextNode())) { if (n === node) return pos + off; pos += n.length; }
+    return 0;
+  }
+  function pointAt(line, off) {
+    const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let n, pos = 0, last = null;
+    while ((n = w.nextNode())) {
+      if (off < pos + n.length) return { node: n, off: off - pos };
+      pos += n.length; last = n;
+    }
+    return last ? { node: last, off: Math.max(0, last.length - 1) } : null;
+  }
+  function anchorFrom(hit) {
+    const { row, line, page } = hit;
+    const y = (row.top + row.bottom) / 2;
+    let node = null, off = 0;
+    if (document.caretRangeFromPoint) {
+      const c = document.caretRangeFromPoint(row.left + 2, y);
+      if (c && line.contains(c.startContainer)) { node = c.startContainer; off = c.startOffset; }
+    } else if (document.caretPositionFromPoint) {
+      const c = document.caretPositionFromPoint(row.left + 2, y);
+      if (c && line.contains(c.offsetNode)) { node = c.offsetNode; off = c.offset; }
+    }
+    const pages = [...document.querySelectorAll('.scene-page')];
+    const lines = linesOf(page);
+    const charOff = node && node.nodeType === 3 ? textOffset(line, node, off) : 0;
+    return {
+      episode: typeof currentEpisode !== 'undefined' ? currentEpisode : 2,
+      scene: pages.indexOf(page),
+      line: lines.indexOf(line),
+      off: charOff,
+      snippet: line.textContent.slice(charOff, charOff + 40),
+      ratio: page.scrollTop / Math.max(1, page.scrollHeight - page.clientHeight),
+      ts: Date.now()
+    };
+  }
+  // Где сейчас на странице строка закладки: { page, line, y } — y от верха содержимого сцены.
+  function resolve(mark) {
+    const page = document.querySelectorAll('.scene-page')[mark.scene];
+    if (!page) return null;
+    const lines = linesOf(page);
+    let line = lines[mark.line];
+    let off = mark.off || 0;
+    // текст могли поправить — ищем по кусочку строки
+    if (mark.snippet && (!line || line.textContent.slice(off, off + mark.snippet.length) !== mark.snippet)) {
+      const found = lines.find(l => l.textContent.includes(mark.snippet));
+      if (found) { line = found; off = found.textContent.indexOf(mark.snippet); }
+    }
+    const pr = page.getBoundingClientRect();
+    if (!line) return { page, line: null, y: (page.scrollHeight - page.clientHeight) * (mark.ratio ?? mark.scroll ?? 0) + page.clientHeight * 0.4 };
+    const pt = pointAt(line, off);
+    let rect = null;
+    if (pt) {
+      const r = document.createRange();
+      r.setStart(pt.node, pt.off);
+      r.setEnd(pt.node, Math.min(pt.node.length, pt.off + 1));
+      rect = [...r.getClientRects()].find(q => q.height > 0) || null;
+    }
+    rect = rect || line.getBoundingClientRect();
+    return { page, line, y: rect.top - pr.top + page.scrollTop + rect.height / 2 };
+  }
+
+  // ── Лента ─────────────────────────────────────────────────
+  function clothPhysics(ribbon, h) {
+    const segments = Math.max(16, Math.min(48, Math.round(h / 28)));
+    const segH = h / segments;
+    const pts = [];
+    for (let i = 0; i <= segments; i++) pts.push({ x: 12, y: i * segH, px: 12, py: i * segH, pin: i === 0 });
+    const path = ribbon.querySelector('path');
+    let mx = 12, my = 0, hover = false, still = 0;
+    ribbon.addEventListener('mousemove', e => {
+      const r = ribbon.getBoundingClientRect();
+      mx = ((e.clientX - r.left) / r.width) * 24;
+      my = ((e.clientY - r.top) / r.height) * h;
+      hover = true; still = 0; kick();
+    });
+    ribbon.addEventListener('mouseleave', () => { hover = false; });
+    let running = false;
+    function kick() { if (!running) { running = true; requestAnimationFrame(sim); } }
+    function sim() {
+      if (!ribbon.isConnected) { running = false; return; }
+      let moved = 0;
+      for (const p of pts) {
+        if (p.pin) continue;
+        const vx = (p.x - p.px) * 0.98, vy = (p.y - p.py) * 0.98;
+        p.px = p.x; p.py = p.y;
+        p.x += vx; p.y += vy + 0.12;
+        if (hover) {
+          const dx = p.x - mx, dy = p.y - my, d = Math.hypot(dx, dy);
+          if (d < 60) { p.x -= dx * 0.35; p.y -= dy * 0.2; }
+        }
+        moved += Math.abs(vx) + Math.abs(vy);
+      }
+      for (let k = 0; k < 3; k++) {
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const dx = b.x - a.x, dy = b.y - a.y, dist = Math.hypot(dx, dy) || 1;
+          const diff = (segH - dist) / dist * 0.5;
+          if (!a.pin) { a.x -= dx * diff; a.y -= dy * diff; }
+          if (!b.pin) { b.x += dx * diff; b.y += dy * diff; }
+        }
+      }
+      const last = pts[pts.length - 1], notch = 18;
+      path.setAttribute('d', 'M' + pts.map(p => (p.x - 8).toFixed(1) + ',' + p.y.toFixed(1)).join(' L') +
+        ' L' + (last.x - 10).toFixed(1) + ',' + (last.y + notch).toFixed(1) +
+        ' L' + last.x.toFixed(1) + ',' + (last.y + 4).toFixed(1) +
+        ' L' + (last.x + 10).toFixed(1) + ',' + (last.y + notch).toFixed(1) +
+        ' L' + pts.slice().reverse().map(p => (p.x + 8).toFixed(1) + ',' + p.y.toFixed(1)).join(' L') + ' Z');
+      // лента успокоилась и её не трогают — перестаём считать (не грузим процессор)
+      still = moved < 0.05 && !hover ? still + 1 : 0;
+      if (still > 30) { running = false; return; }
+      requestAnimationFrame(sim);
+    }
+    kick();
+  }
+
+  function ribbonPath(h) {
+    const N = Math.max(24, Math.min(400, Math.round(h / 12)));
+    const L = [], R = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, y = t * h;
+      const wave = Math.sin(t * Math.PI * 1.6) * 1.8 * Math.sin(t * Math.PI);
+      const hw = 7.5 - t * 1.2;
+      L.push([12 - hw + wave, y]); R.push([12 + hw + wave, y]);
+    }
+    const notch = 16;
+    return 'M' + L.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L') +
+      ' L' + (L[N][0] - 1).toFixed(1) + ',' + (h + notch) + ' L12,' + (h + 2) +
+      ' L' + (R[N][0] + 1).toFixed(1) + ',' + (h + notch) +
+      ' L' + R.reverse().map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L') + ' Z';
+  }
+
+  function clearRibbons() { document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove()); }
+
+  function drawRibbons(mark) {
+    clearRibbons();
+    if (!mark || (typeof currentEpisode !== 'undefined' && mark.episode !== currentEpisode)) return;
+    const at = resolve(mark);
+    if (!at) return;
+    const pages = [...document.querySelectorAll('.scene-page')];
+    const bmIdx = pages.indexOf(at.page);
+    pages.forEach((p, idx) => {
+      if (idx > bmIdx) return;
+      const inner = p.querySelector('.scene-inner') || p;
+      const offset = inner.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop;
+      // в сценах выше — во всю высоту, в сцене закладки — до строки
+      const h = idx < bmIdx ? Math.max(p.scrollHeight, p.clientHeight) : Math.max(24, at.y);
+      const notch = 16;
+      const ribbon = document.createElement('div');
+      ribbon.className = 'bookmark-ribbon';
+      ribbon.contentEditable = 'false';
+      ribbon.setAttribute('aria-label', 'закладка; двойной клик — снять');
+      ribbon.innerHTML = '<svg viewBox="0 0 24 ' + (h + notch + 4) + '" preserveAspectRatio="none"><path d="' + ribbonPath(h) + '"/></svg>';
+      ribbon.style.height = (h + notch) + 'px';
+      ribbon.style.top = (-offset) + 'px';
+      ribbon.addEventListener('dblclick', (e) => { e.stopPropagation(); clearRibbons(); setMark(null); });
+      inner.appendChild(ribbon);
+      if (idx === bmIdx) clothPhysics(ribbon, h);
+    });
+  }
+
+  // ── Клик: поставить закладку ──────────────────────────────
+  btn.addEventListener('click', () => {
+    const h = btn.offsetHeight || 33;
+    const hit = rowAt(btn.getBoundingClientRect().top + h / 2);
+    if (!hit) return;
+    const mark = anchorFrom(hit);
+    setMark(mark);
+    drawRibbons(mark);
+    btn.classList.add('is-done');
+    setTimeout(() => btn.classList.remove('is-done'), 900);
+    const plaque = document.getElementById('shortcut-plaque');
+    if (plaque) plaque.style.display = 'block';
+  });
+
+  // ── Ярлык на компьютер ────────────────────────────────────
+  function markUrl(m) {
+    return location.origin + location.pathname + '#bm=' + [m.episode, m.scene, m.line, m.off].join('-');
+  }
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  document.getElementById('shortcut-yes')?.addEventListener('click', () => {
+    const m = getMark();
+    const plaque = document.getElementById('shortcut-plaque');
+    if (plaque) plaque.style.display = 'none';
+    if (!m) return;
+    const url = markUrl(m);
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    if (mac) {
+      download('Низкий порог — дочитать.webloc',
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>URL</key><string>' + url.replace(/&/g, '&amp;') + '</string></dict></plist>\n',
+        'application/x-apple-plist');
+    } else {
+      download('Низкий порог — дочитать.url', '[InternetShortcut]\r\nURL=' + url + '\r\n', 'application/octet-stream');
+    }
+    if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
+  });
+  document.getElementById('shortcut-no')?.addEventListener('click', () => {
+    document.getElementById('shortcut-plaque').style.display = 'none';
+  });
+
+  // ── Возврат к закладке ────────────────────────────────────
+  function fromHash() {
+    const m = location.hash.match(/^#bm=(\d+)-(\d+)-(\d+)-(\d+)/);
+    if (m) return { episode: +m[1], scene: +m[2], line: +m[3], off: +m[4] };
+    const old = location.hash.match(/^#bm=(\d+)_(\d+)_([\d.]+)/); // ярлыки старой версии
+    if (old) return { episode: +old[1], scene: +old[2], line: -1, off: 0, ratio: +old[3] };
+    return null;
+  }
+  function jumpTo(mark) {
+    if (!mark || (typeof currentEpisode !== 'undefined' && mark.episode !== currentEpisode)) return;
+    const pages = document.querySelectorAll('.scene-page');
+    if (!pages[mark.scene]) return;
+    if (typeof showScene === 'function' && mark.scene !== currentScene) showScene(mark.scene, 'next');
+    setTimeout(() => {
+      const at = resolve(mark);
+      if (!at) return;
+      at.page.scrollTop = Math.max(0, at.y - at.page.clientHeight * 0.4);
+      drawRibbons(mark);
+    }, 120);
+  }
+  // loadEpisode зовёт обе функции; ссылка из ярлыка главнее сохранённой закладки
+  window.restoreBookmark = function () {
+    const h = fromHash();
+    if (h) {
+      const saved = getMark();
+      // ярлык со своим местом: показываем его и запоминаем как закладку
+      if (!saved || saved.scene !== h.scene || saved.line !== h.line || saved.off !== h.off) {
+        if (h.line >= 0) {
+          const page = document.querySelectorAll('.scene-page')[h.scene];
+          const line = page && linesOf(page)[h.line];
+          if (line) h.snippet = line.textContent.slice(h.off, h.off + 40);
+        }
+        h.ts = Date.now();
+        setMark(h);
+      }
+      jumpTo(getMark());
+      return;
+    }
+    jumpTo(getMark());
+  };
+  window.restoreFromHash = function () {};
+
+  let rT = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(rT);
+    rT = setTimeout(() => { if (document.querySelector('.bookmark-ribbon')) drawRibbons(getMark()); }, 200);
+  });
+
+  window.Bookmark = { rowAt, resolve, getMark, drawRibbons };
+})();
