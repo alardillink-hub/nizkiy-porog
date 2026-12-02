@@ -796,21 +796,20 @@ document.addEventListener('input', e => {
 });
 
 document.getElementById('add-episode')?.addEventListener('click', () => {
-  const num = document.querySelectorAll('.episode-item').length + 1;
-  const title = 'Эпизод ' + num;
   const list = document.getElementById('episodes-list');
+  const items = [...list.querySelectorAll('.episode-item')];
+  // номер — следующий свободный (после удалений номера идут не подряд)
+  const num = items.reduce((m, it) => Math.max(m, +it.dataset.ep || 0), 0) + 1;
   const item = document.createElement('div');
   item.className = 'episode-item';
   item.dataset.ep = num;
-  item.innerHTML = `<strong>${title}</strong><small>Новый</small>`;
-  item.addEventListener('click', () => {
-    document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
-    item.classList.add('active');
-    menu.classList.remove('open'); layoutSidePanels();
-    loadEpisode(num);
-  });
-  list.appendChild(item);
+  item.innerHTML = '<strong>Эпизод ' + num + '</strong><small>Новый</small>';
+  // встаёт сразу после открытого эпизода; дальше его можно перетащить куда угодно
+  const cur = list.querySelector('.episode-item[data-ep="' + currentEpisode + '"]') || list.querySelector('.episode-item.active');
+  if (cur) cur.after(item); else list.appendChild(item);
   episodes[num] = [];
+  epOrderWanted = [...list.querySelectorAll('.episode-item')].map(n => +n.dataset.ep);
+  saveTitle();
 });
 
 document.getElementById('del-episode')?.addEventListener('click', () => {
@@ -919,6 +918,7 @@ async function loadEpisode(ep) {
     episodes[2] = [];
   }
   scenes = episodes[ep] || [];
+  keepPlayingSong(); // играющая песня не должна обрываться вместе со старыми сценами
   renderScenes();
   if (!scenes.length && ep === 2) {
     sceneContainer.innerHTML = '<div class="scene-page current"><div class="scene-inner load-fail">Текст не загрузился. Проверьте связь и обновите страницу.</div></div>';
@@ -1777,6 +1777,7 @@ const Dock = (function () {
     return el;
   }
   function title(a) {
+    if (a.dataset.npTitle) return a.dataset.npTitle;
     const pl = a.closest('.player');
     const own = pl && [...pl.children].find(n => n.tagName === 'DIV' && !n.classList.contains('controls'));
     let t = own && own.textContent.trim();
@@ -1896,8 +1897,29 @@ const Dock = (function () {
   document.addEventListener('scroll', soon, { capture: true, passive: true });
   window.addEventListener('resize', soon);
   setInterval(() => { if (audio && !audio.paused) update(); }, 400); // смена сцены, открытие панелей
-  return { update };
+  return { update, title };
 })();
+// Играющая песня переносится в невидимый держатель до того, как старые сцены
+// удалят: перенос в том же шаге браузер не считает удалением, звук не прерывается.
+function keepPlayingSong() {
+  document.querySelectorAll('#scene-container .player audio').forEach(a => {
+    if (a.paused || a.ended) return;
+    let keep = document.getElementById('np-keep');
+    if (!keep) {
+      keep = document.createElement('div');
+      keep.id = 'np-keep';
+      keep.className = 'player';
+      keep.hidden = true;
+      document.body.appendChild(keep);
+    }
+    a.dataset.npTitle = Dock.title(a);
+    keep.appendChild(a);
+  });
+}
+document.addEventListener('ended', e => {
+  const a = e.target;
+  if (a.parentElement && a.parentElement.id === 'np-keep') setTimeout(() => a.remove(), 1500);
+}, true);
 
 // ── Перестановка сцен и эпизодов (только в редакторе) ────
 // Хватаешь пункт и тянешь; короткий щелчок по-прежнему открывает сцену или эпизод.
