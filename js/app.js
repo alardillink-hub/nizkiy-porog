@@ -222,109 +222,38 @@ function undo() {
 function applyFormat(cmd) {
   const sel = window.getSelection();
   if (!sel.rangeCount || sel.isCollapsed) return;
-  const range = sel.getRangeAt(0).cloneRange();
-  pushHistory();
-
-  const getCommonAncestor = () => {
-    let node = range.commonAncestorContainer;
-    return node.nodeType === 3 ? node.parentElement : node;
-  };
-
-  const findAncestor = (selector) => {
-    let el = getCommonAncestor();
-    while (el && el !== document.body) {
-      if (el.matches && el.matches(selector)) return el;
-      el = el.parentElement;
-    }
-    return null;
-  };
-
-  const unwrap = (el) => {
-    const parent = el.parentNode;
-    while (el.firstChild) parent.insertBefore(el.firstChild, el);
-    parent.removeChild(el);
-  };
-
-  const wrap = (tag, className) => {
-    const el = document.createElement(tag);
-    if (className) el.className = className;
-    try {
-      el.appendChild(range.extractContents());
-      range.insertNode(el);
-    } catch (e) {
-      const frag = range.extractContents();
-      el.appendChild(frag);
-      range.insertNode(el);
-    }
-    sel.removeAllRanges();
-    const newRange = document.createRange();
-    newRange.selectNodeContents(el);
-    sel.addRange(newRange);
-  };
-
-  // Conflicts: dialogue and scene-title are mutually exclusive
-  // plaque is exclusive with both
-  const dialogue = findAncestor('.dialogue-line');
-  const title = findAncestor('.scene-title, h2.scene-title');
-  const plaque = findAncestor('.plaque');
-  const footnote = findAncestor('.footnote');
-  const strong = findAncestor('strong');
-  const em = findAncestor('em');
-
-  if (cmd === 'plain') {
-    const text = range.toString();
-    const wrappers = [dialogue, title, plaque, footnote, strong, em].filter(Boolean);
-    const covered = wrappers.filter(el => el.textContent === text);
-    if (covered.length) {
-      covered.forEach(el => { if (el.isConnected) unwrap(el); });
-    } else {
-      range.deleteContents();
-      const node = document.createTextNode(text);
-      range.insertNode(node);
-      const wrap = node.parentElement && node.parentElement.closest('.dialogue-line, .scene-title, .plaque, .footnote, strong, em');
-      if (wrap && wrap.contains(node)) wrap.parentNode.insertBefore(node, wrap.nextSibling);
-    }
-  } else if (cmd === 'bold') {
-    if (strong) unwrap(strong);
-    else wrap('strong');
-  } else if (cmd === 'italic') {
-    if (em) unwrap(em);
-    else wrap('em');
-  } else if (cmd === 'dialogue') {
-    if (dialogue) {
-      unwrap(dialogue);
-    } else {
-      if (title) unwrap(title);
-      if (plaque) unwrap(plaque);
-      wrap('span', 'dialogue-line');
-    }
-  } else if (cmd === 'scene-title') {
-    if (title) {
-      unwrap(title);
-    } else {
-      if (dialogue) unwrap(dialogue);
-      if (plaque) unwrap(plaque);
-      wrap('h2', 'scene-title');
-    }
-  } else if (cmd === 'plaque') {
-    if (plaque) {
-      unwrap(plaque);
-    } else {
-      const text = range.toString();
-      range.deleteContents();
-      const div = document.createElement('div');
-      div.className = 'plaque';
-      div.textContent = text || ' ';
-      range.insertNode(div);
-    }
-  } else if (cmd === 'footnote') {
+  if (cmd === 'footnote') {
+    const range = sel.getRangeAt(0).cloneRange();
     toolbar.style.display = 'none';
     if (window.Notes) Notes.openCreate(range);
     return;
   }
+  ensureHistoryTop();
+  if (!window.Format || !Format.apply(cmd)) return;
+  pushHistory();            // снимок после правки: Ctrl+Z вернёт как было
+  refreshToolbarState();    // выделение остаётся, кнопки показывают, что включено
+}
 
-  toolbar.style.display = 'none';
-  saveState();
+// Вершина истории должна совпадать с текущим текстом, иначе Ctrl+Z перескочит шаг.
+function ensureHistoryTop() {
+  const now = Array.from(document.querySelectorAll('.scene-page')).map(p => p.innerHTML);
+  const top = undoStack[undoStack.length - 1];
+  const calm = (h) => h.replace(/transform: translate\([^)]*\);?/g, '');
+  if (!top || top.length !== now.length || top.some((h, i) => calm(h) !== calm(now[i]))) {
+    undoStack.push(now);
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+  }
+}
+
+function refreshToolbarState() {
+  const tb = document.getElementById('toolbar');
+  if (!tb || !window.Format) return;
+  const st = Format.state();
+  tb.querySelectorAll('[data-cmd]').forEach(b => {
+    const on = !!st[b.dataset.cmd];
+    b.classList.toggle('is-active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 
 const editorClose = document.getElementById('editor-close');
@@ -622,6 +551,7 @@ function placeToolbar(anchorRect) {
   top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
   tb.style.left = left + 'px';
   tb.style.top = top + 'px';
+  refreshToolbarState();
 }
 function hideToolbar() {
   const tb = document.getElementById('toolbar');
@@ -1201,6 +1131,9 @@ function serializeEpisode(ep) {
     return pages.map(page => {
       const clone = page.cloneNode(true);
       clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      // дрожание каждый кадр двигает слова — в текст это не сохраняем
+      clone.querySelectorAll('[data-shake]').forEach(el => { el.style.removeProperty('transform'); });
+      if (window.ImageFx) ImageFx.cleanHtml(clone);
       const title = clone.querySelector('.scene-title')?.textContent?.trim() || '';
       return {
         title,

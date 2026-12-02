@@ -1078,3 +1078,11 @@ html[data-theme="light"] .enter-block input:-webkit-autofill:focus {
   -webkit-box-shadow: 0 0 0 100px #fff inset;
   -webkit-text-fill-color: #1a1a18;
 }
+
+/* форматирование: b/i ведут себя как strong/em */
+b { font-weight: 700; color: #fff; }
+html[data-theme="light"] b { color: #000; }
+i { font-style: italic; }
+/* включённый формат на панели */
+#toolbar button.is-active { outline: 1px solid var(--accent); outline-offset: -1px; }
+#toolbar button[data-cmd="plain"].is-active { outline: none; }
