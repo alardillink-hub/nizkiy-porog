@@ -220,7 +220,9 @@ function undo() {
   redoStack.push(current);
   const prev = undoStack[undoStack.length - 1];
   const pages = document.querySelectorAll('.scene-page');
+  keepPlayingSong();
   prev.forEach((html, i) => { if (pages[i]) pages[i].innerHTML = html; });
+  rebindSongs();
   saveState();
   updateUndoUI();
 }
@@ -920,6 +922,7 @@ async function loadEpisode(ep) {
   scenes = episodes[ep] || [];
   keepPlayingSong(); // играющая песня не должна обрываться вместе со старыми сценами
   renderScenes();
+  rebindSongs(); // та же песня в новых сценах — показать её состояние на плашке в тексте
   if (!scenes.length && ep === 2) {
     sceneContainer.innerHTML = '<div class="scene-page current"><div class="scene-inner load-fail">Текст не загрузился. Проверьте связь и обновите страницу.</div></div>';
   }
@@ -1897,13 +1900,13 @@ const Dock = (function () {
   document.addEventListener('scroll', soon, { capture: true, passive: true });
   window.addEventListener('resize', soon);
   setInterval(() => { if (audio && !audio.paused) update(); }, 400); // смена сцены, открытие панелей
-  return { update, title };
+  return { update, title, current: () => audio };
 })();
 // Играющая песня переносится в невидимый держатель до того, как старые сцены
 // удалят: перенос в том же шаге браузер не считает удалением, звук не прерывается.
 function keepPlayingSong() {
   document.querySelectorAll('#scene-container .player audio').forEach(a => {
-    if (a.paused || a.ended) return;
+    if (a.ended || (a.paused && a !== Dock.current())) return;
     let keep = document.getElementById('np-keep');
     if (!keep) {
       keep = document.createElement('div');
@@ -1920,6 +1923,35 @@ document.addEventListener('ended', e => {
   const a = e.target;
   if (a.parentElement && a.parentElement.id === 'np-keep') setTimeout(() => a.remove(), 1500);
 }, true);
+// Одна песня — один звук. Плашка в тексте и нижняя плашка — два вида одного проигрывателя.
+// Если в новых сценах есть плашка той же песни, играющий звук переезжает в неё
+// (вместо её собственного, пустого), и она сразу показывает время, громкость и паузу.
+const songKey = a => (a && (a.dataset.drive || a.getAttribute('src'))) || '';
+function rebindSongs() {
+  const keep = document.getElementById('np-keep');
+  if (!keep) return;
+  keep.querySelectorAll('audio').forEach(a => {
+    const k = songKey(a);
+    if (!k) return;
+    const twin = [...document.querySelectorAll('#scene-container .player audio, #note-content .player audio')]
+      .find(x => x !== a && songKey(x) === k);
+    if (!twin) return;
+    twin.replaceWith(a); // перенос в том же шаге — звук не прерывается
+    syncPlayerUI(a);
+  });
+  Dock.update();
+}
+function syncPlayerUI(a) {
+  const pl = a.closest('.player');
+  if (!pl || pl.id === 'np-keep' || pl.id === 'np-dock') return;
+  const btn = pl.querySelector('.controls button');
+  if (btn && !btn.dataset.loading) btn.textContent = a.paused ? '▶' : '⏸';
+  const vol = pl.querySelector('.volume');
+  if (vol) vol.value = a.volume;
+  playerTick(a);
+}
+['play', 'pause', 'ended', 'timeupdate', 'volumechange', 'loadedmetadata'].forEach(t =>
+  document.addEventListener(t, e => { if (e.target.tagName === 'AUDIO') syncPlayerUI(e.target); }, true));
 
 // ── Перестановка сцен и эпизодов (только в редакторе) ────
 // Хватаешь пункт и тянешь; короткий щелчок по-прежнему открывает сцену или эпизод.
