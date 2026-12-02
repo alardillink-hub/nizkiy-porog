@@ -1150,6 +1150,7 @@ function serializeEpisode(ep) {
     return pages.map(page => {
       const clone = page.cloneNode(true);
       clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      clone.querySelectorAll('.np-blank').forEach(el => { el.classList.remove('np-blank'); if (!el.className) el.removeAttribute('class'); });
       // дрожание каждый кадр двигает слова — в текст это не сохраняем
       clone.querySelectorAll('[data-shake]').forEach(el => { el.style.removeProperty('transform'); });
       if (window.ImageFx) ImageFx.cleanHtml(clone);
@@ -2014,3 +2015,27 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
   saveTitle();
 });
 
+
+
+// Пустые строки между абзацами — вдвое ниже обычной. Как только в строке появляется
+// текст, пометка снимается (следим за изменениями текста сцены).
+(function () {
+  const box = document.getElementById('scene-container');
+  if (!box) return;
+  const RICH = 'img, figure, .player, iframe, video, audio, .insert-wrap, .footnote, .technique, hr';
+  function mark(root) {
+    (root || box).querySelectorAll('.block > div, .block > p, .scene-inner > div:not(.block):not(.rate-wrap)').forEach(el => {
+      const blank = !el.textContent.replace(/[\s\u200b]+/g, '') && !el.querySelector(RICH);
+      el.classList.toggle('np-blank', blank);
+    });
+  }
+  let pending;
+  new MutationObserver((list) => {
+    for (const m of list) {
+      const root = (m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.scene-page') || box;
+      pending = pending === undefined || pending === root ? root : box;
+    }
+    requestAnimationFrame(() => { if (pending !== undefined) { const r = pending; pending = undefined; mark(r); } });
+  }).observe(box, { childList: true, subtree: true, characterData: true });
+  mark();
+})();

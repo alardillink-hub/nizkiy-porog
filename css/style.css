@@ -1202,3 +1202,5 @@ html[data-theme="light"] #gate .g-input { background: #fff; color: #1a1a18; bord
 #gate-edit-btn:hover { color: var(--accent); }
 html[data-theme="light"] #gate-edit-btn { color: #333; }
 .load-fail { padding-top: 30vh; text-align: center; color: var(--text-dim); }
+/* пустая строка между абзацами — вдвое ниже (класс ставит app.js) */
+.np-blank { line-height: 0.85; }
