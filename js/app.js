@@ -799,7 +799,7 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
 const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title';
 const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, ' +
   '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]';
-const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background|background-color|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
+const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background(-[a-z-]+)?|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
 function normalizeScene(root) {
   if (!root) return false;
   const sel = window.getSelection();
