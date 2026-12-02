@@ -85,6 +85,7 @@
     box.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
     box.querySelectorAll('[class=""]').forEach(n => n.removeAttribute('class'));
     box.querySelectorAll('[style=""]').forEach(n => n.removeAttribute('style'));
+    box.querySelectorAll('.np-blank').forEach(n => { n.classList.remove('np-blank'); if (!n.className) n.removeAttribute('class'); });
     // пустые строки в конце
     while (box.lastChild && isBlank(box.lastChild)) box.lastChild.remove();
     return box.innerHTML.trim();

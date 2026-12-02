@@ -2017,25 +2017,30 @@ document.getElementById('fx-apply')?.addEventListener('click', () => {
 
 
 
-// Пустые строки между абзацами — вдвое ниже обычной. Как только в строке появляется
-// текст, пометка снимается (следим за изменениями текста сцены).
+// Пустые строки между абзацами — вдвое ниже обычной: в тексте сцены, в сносках
+// (чтение и правка) и в комментариях. Как только в строке появляется текст, пометка снимается.
 (function () {
-  const box = document.getElementById('scene-container');
-  if (!box) return;
+  const HOSTS = ['#scene-container', '#note-content', '#fn-editor', '#comment-input', '#comment-text'];
+  const PARENTS = '.block, .scene-inner, .note-body, #comment-input, #comment-text';
   const RICH = 'img, figure, .player, iframe, video, audio, .insert-wrap, .footnote, .technique, hr';
   function mark(root) {
-    (root || box).querySelectorAll('.block > div, .block > p, .scene-inner > div:not(.block):not(.rate-wrap)').forEach(el => {
+    root.querySelectorAll('div, p').forEach(el => {
+      if (!el.parentElement || !el.parentElement.matches(PARENTS) || el.matches('.rate-wrap, .block, .scene-inner')) return;
       const blank = !el.textContent.replace(/[\s\u200b]+/g, '') && !el.querySelector(RICH);
-      el.classList.toggle('np-blank', blank);
+      if (el.classList.contains('np-blank') !== blank) el.classList.toggle('np-blank', blank);
     });
   }
-  let pending;
-  new MutationObserver((list) => {
-    for (const m of list) {
-      const root = (m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.scene-page') || box;
-      pending = pending === undefined || pending === root ? root : box;
-    }
-    requestAnimationFrame(() => { if (pending !== undefined) { const r = pending; pending = undefined; mark(r); } });
-  }).observe(box, { childList: true, subtree: true, characterData: true });
-  mark();
+  HOSTS.forEach(sel => {
+    const box = document.querySelector(sel);
+    if (!box) return;
+    let pending;
+    new MutationObserver((list) => {
+      for (const m of list) {
+        const root = sel === '#scene-container' ? ((m.target.nodeType === 3 ? m.target.parentElement : m.target)?.closest?.('.scene-page') || box) : box;
+        pending = pending === undefined || pending === root ? root : box;
+      }
+      requestAnimationFrame(() => { if (pending !== undefined) { const r = pending; pending = undefined; mark(r); } });
+    }).observe(box, { childList: true, subtree: true, characterData: true });
+    mark(box);
+  });
 })();
