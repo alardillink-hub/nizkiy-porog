@@ -790,6 +790,80 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
   pendingInsert = null;
 });
 
+
+// ── Порядок в тексте сцены ───────────────────────────────
+// Вставка из других мест приносит строки внутри строк и чужое оформление
+// (размер, цвет, фон, интервалы). Сайт раскладывает строки по одной и убирает
+// чужое оформление; жирный, курсив и зачёркнутый из вставки становятся своими.
+// Эффекты, картинки, видео и проигрыватели не трогаются.
+const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title';
+const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, ' +
+  '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]';
+const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background|background-color|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
+function normalizeScene(root) {
+  if (!root) return false;
+  const sel = window.getSelection();
+  const keepCaret = sel.rangeCount && root.contains(sel.anchorNode) ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
+  let changed = false;
+  // 1. строка внутри строки → строки по одной
+  for (let guard = 0; guard < 500; guard++) {
+    const outer = [...root.querySelectorAll(NORM_LINE)].find(el => !el.closest(NORM_KEEP) && el.querySelector(NORM_LINE));
+    if (!outer) break;
+    const parts = [];
+    let loose = null;
+    [...outer.childNodes].forEach(n => {
+      if (n.nodeType === 1 && n.matches(NORM_LINE)) { loose = null; parts.push(n); return; }
+      if (n.nodeType === 3 && !n.data.trim() && !loose) return;
+      if (!loose) {
+        loose = document.createElement(outer.tagName === 'H2' ? 'h2' : 'div');
+        loose.className = outer.tagName === 'H2' ? 'scene-title' : (outer.className || 'action-line');
+        loose.removeAttribute('data-bm-key');
+        parts.push(loose);
+      }
+      loose.appendChild(n);
+    });
+    outer.replaceWith(...parts);
+    changed = true;
+  }
+  // 2. чужое оформление
+  root.querySelectorAll('[style]').forEach(el => {
+    if (el.matches(NORM_KEEP) || el.closest(NORM_KEEP)) return;
+    const st = el.style;
+    const bold = /^(bold|bolder|[6-9]00)$/.test(st.fontWeight);
+    const italic = st.fontStyle === 'italic';
+    const strike = /line-through/.test(st.textDecoration || st.textDecorationLine || '');
+    const drop = [];
+    for (let i = 0; i < st.length; i++) if (NORM_DROP.test(st[i])) drop.push(st[i]);
+    if (!drop.length) return;
+    drop.forEach(k => st.removeProperty(k));
+    if (!st.length) el.removeAttribute('style');
+    changed = true;
+    if (el.tagName !== 'SPAN' || el.attributes.length) return;
+    // голый span: свои теги вместо стилей, сам span убрать
+    const inTitle = !!el.closest('.scene-title');
+    let host = el;
+    [[bold && !inTitle, 'b'], [italic, 'i'], [strike, 's']].forEach(([on, tag]) => {
+      if (!on || host.closest(tag)) return;
+      const w = document.createElement(tag);
+      while (host.firstChild) w.appendChild(host.firstChild);
+      host.appendChild(w);
+    });
+    const parent = el.parentNode;
+    while (el.firstChild) parent.insertBefore(el.firstChild, el);
+    el.remove();
+  });
+  // 3. заголовок, попавший первым в абзац, — на своё место (иначе другой интервал)
+  root.querySelectorAll('.block > .scene-title:first-child').forEach(h => {
+    const block = h.parentElement;
+    block.before(h);
+    if (!block.textContent.trim() && !block.querySelector('img, video, iframe, .player, figure, .insert-wrap')) block.remove();
+    changed = true;
+  });
+  if (changed && keepCaret && keepCaret[0].isConnected && keepCaret[2].isConnected) {
+    try { sel.setBaseAndExtent(keepCaret[0], Math.min(keepCaret[1], keepCaret[0].length ?? keepCaret[0].childNodes.length), keepCaret[2], Math.min(keepCaret[3], keepCaret[2].length ?? keepCaret[2].childNodes.length)); } catch (e) {}
+  }
+  return changed;
+}
 // Стёртый заголовок браузер оставляет пустой строкой-заголовком с чертой.
 // Такая строка становится обычной, курсор остаётся в ней.
 function dropEmptyTitles(page) {
@@ -809,8 +883,11 @@ document.addEventListener('input', e => {
   if (!editorMode) return;
   if (e.target.closest('.scene-page')) {
     dropEmptyTitles(e.target.closest('.scene-page'));
+    if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') normalizeScene(e.target.closest('.scene-page'));
     clearTimeout(window._saveTimer);
+    const page = e.target.closest('.scene-page');
     window._saveTimer = setTimeout(() => {
+      normalizeScene(page);
       pushHistory();
     }, 800);
   }
@@ -1023,6 +1100,7 @@ function renderScenes() {
         while (page.firstChild) inner.appendChild(page.firstChild);
         page.appendChild(inner);
       }
+      normalizeScene(inner);
       inner.insertAdjacentHTML('beforeend', rate);
     } else {
       page.innerHTML = `<div class="scene-inner"><h2 class="scene-title">${escapeHtml(scene.title)}</h2>` + renderBlocks(scene.blocks || []) + rate + `</div>`;
