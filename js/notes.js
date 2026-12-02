@@ -566,11 +566,20 @@
 
   function fxOn(img, fx) { return ImageFx.has(img, fx.id); }
 
+  // Последние настройки каждого эффекта картинки: новый эффект того же типа начинается с них
+  const LAST_KEY = 'np-fx-last-img';
+  function lastFx() { try { return JSON.parse(localStorage.getItem(LAST_KEY) || '{}'); } catch (e) { return {}; } }
+  function rememberFx(id, k, v) {
+    const all = lastFx();
+    (all[id] = all[id] || {})[k] = v;
+    try { localStorage.setItem(LAST_KEY, JSON.stringify(all)); } catch (e) {}
+  }
   function enableFx(img, fx) {
-    const p = ImageFx.paramsEl(img);
-    if (fx.id === 'censor') p.dataset.censor = p.dataset.censor || String(ImageFx.DEFAULTS.censor);
-    else p.dataset[fx.flag] = '1';
-    fx.fields.forEach(([k]) => { if (p.dataset[k] === undefined || p.dataset[k] === '') p.dataset[k] = String(ImageFx.DEFAULTS[k]); });
+    const p = ImageFx.paramsEl(img), last = lastFx()[fx.id] || {};
+    const start = (k, min, max) => last[k] !== undefined && !isNaN(+last[k])
+      ? String(Math.min(max, Math.max(min, +last[k]))) : String(ImageFx.DEFAULTS[k]);
+    if (fx.id !== 'censor') p.dataset[fx.flag] = '1';
+    fx.fields.forEach(([k, , min, max]) => { if (p.dataset[k] === undefined || p.dataset[k] === '') p.dataset[k] = start(k, min, max); });
   }
   function disableFx(img, fx) {
     const p = ImageFx.paramsEl(img);
@@ -609,6 +618,7 @@
     }));
     host.querySelectorAll('input[type=range]').forEach(r => r.addEventListener('input', () => {
       ImageFx.paramsEl(img).dataset[r.dataset.k] = r.value;
+      rememberFx(r.closest('.fx-row').dataset.fxId, r.dataset.k, r.value);
       r.previousElementSibling.textContent = r.value;
       ImageFx.sync(img);
       onChange();

@@ -962,6 +962,14 @@ function renderScenes() {
     if (scene.html != null) {
       page.innerHTML = scene.html;
       page.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      // проигрыватель без трека (заглушка «демо» из первой версии) — убрать вместе с пустой рамкой
+      page.querySelectorAll('.player').forEach(pl => {
+        const a = pl.querySelector('audio');
+        if (!a || a.getAttribute('src') || a.dataset.drive || pl.querySelector('source[src]')) return;
+        const w = pl.parentElement;
+        pl.remove();
+        if (w && w !== page && !w.classList.contains('scene-inner') && !w.textContent.trim() && !w.querySelector('img, video, iframe, audio')) w.remove();
+      });
       let inner = page.querySelector(':scope > .scene-inner');
       if (!inner) {
         inner = document.createElement('div');
@@ -1780,9 +1788,21 @@ function fxApplyOrder(el) {
     if (c) c.style.zIndex = String(3 + i);
   });
 }
+// Последние настройки каждого эффекта: новый эффект того же типа начинается с них
+const FX_LAST_KEY = 'np-fx-last-text';
+function fxLast() { try { return JSON.parse(localStorage.getItem(FX_LAST_KEY) || '{}'); } catch (e) { return {}; } }
+function fxRemember(id, k, v) {
+  const all = fxLast();
+  (all[id] = all[id] || {})[k] = v;
+  try { localStorage.setItem(FX_LAST_KEY, JSON.stringify(all)); } catch (e) {}
+}
 function fxAdd(el, id) {
-  const def = FX_DEFS[id];
-  def.fields.forEach(([k, , , , dflt]) => { if (el.dataset[k] === undefined) el.dataset[k] = String(dflt); });
+  const def = FX_DEFS[id], last = fxLast()[id] || {};
+  def.fields.forEach(([k, , min, max, dflt]) => {
+    if (el.dataset[k] !== undefined) return;
+    const v = last[k] !== undefined && !isNaN(+last[k]) ? Math.min(max, Math.max(min, +last[k])) : dflt;
+    el.dataset[k] = String(v);
+  });
   if (def.flag) el.dataset[def.flag] = '1';
   el.dataset.fxOrder = fxOrder(el).filter(x => x !== id).concat(id).join(',');
   fxRender(el, id);
@@ -1903,6 +1923,7 @@ function renderFxStack(scrollTo) {
     const item = e.target.closest('.fxs-item');
     if (!inp || !item || !fxHost) return;
     fxHost.dataset[inp.dataset.k] = inp.value;
+    fxRemember(item.dataset.id, inp.dataset.k, inp.value);
     inp.parentElement.querySelector('output').textContent = inp.value + inp.dataset.unit;
     fxRender(fxHost, item.dataset.id);
     fxApplyOrder(fxHost);
