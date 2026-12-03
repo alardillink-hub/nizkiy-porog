@@ -190,6 +190,26 @@ function publishTitle() {
   flushSave();
 }
 window.publishTitle = publishTitle;
+// Свечение текста: «Бирюза» и «Жёлтый» — один эффект в двух цветах.
+// Насыщенность снижена на 30%: каждый цвет смешан с серым той же яркости в пропорции 0.7.
+const GLOW_SAT = 0.7;
+const GLOW_KINDS = {
+  bloom: { core: b => [40 + 80 * b, 180 + 60 * b, 170 + 70 * b], s1: [60, 220, 210], s2: [40, 180, 190], keys: ['bloomRadius', 'bloomInt', 'bloomBright'] },
+  amber: { core: b => [185 + 60 * b, 160 + 70 * b, 40 + 50 * b], s1: [235, 196, 60], s2: [200, 150, 30], keys: ['amberRadius', 'amberInt', 'amberBright'] }
+};
+function glowDesat(c) {
+  const g = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+  return c.map(v => Math.round(g + (v - g) * GLOW_SAT));
+}
+function applyGlow(el, kind) {
+  const K = GLOW_KINDS[kind], d = el.dataset;
+  const r = +(d[K.keys[0]] || 8), glow = (+(d[K.keys[1]] || 60)) / 100, b = (+(d[K.keys[2]] || 70)) / 100;
+  const c = glowDesat(K.core(b)), s1 = glowDesat(K.s1), s2 = glowDesat(K.s2);
+  el.classList.add('fx-' + kind);
+  el.style.color = 'rgb(' + c.join(',') + ')';
+  el.style.textShadow = '0 0 ' + r + 'px rgba(' + s1.join(',') + ',' + glow + '), 0 0 ' + (r * 2) + 'px rgba(' + s2.join(',') + ',' + (glow * 0.6).toFixed(3) + ')';
+}
+window.applyGlow = applyGlow;
 function rehydrateEffects() {
   document.querySelectorAll('img[data-bloom]').forEach(img => {
     const r = img.dataset.bloomRadius || 8, glow = (img.dataset.bloomInt || 60) / 100, bright = img.dataset.bloomBright || 70;
@@ -198,16 +218,8 @@ function rehydrateEffects() {
   document.querySelectorAll('img[data-censor]').forEach(img => {
     img.style.filter = 'blur(' + (parseInt(img.dataset.censor) / 2) + 'px)';
   });
-  document.querySelectorAll('[data-bloom]').forEach(el => {
-    if (el.tagName === 'IMG') return;
-    const radius = el.dataset.bloomRadius || 8;
-    const intensity = el.dataset.bloomInt || 60;
-    const bright = el.dataset.bloomBright || 70;
-    const b = bright / 100, glow = intensity / 100, r = radius;
-    el.classList.add('fx-bloom');
-    el.style.color = 'rgb(' + Math.round(40+80*b) + ',' + Math.round(180+60*b) + ',' + Math.round(170+70*b) + ')';
-    el.style.textShadow = '0 0 ' + r + 'px rgba(60,220,210,' + glow + '), 0 0 ' + (r*2) + 'px rgba(40,180,190,' + (glow*0.6) + ')';
-  });
+  document.querySelectorAll('[data-bloom]').forEach(el => { if (el.tagName !== 'IMG') applyGlow(el, 'bloom'); });
+  document.querySelectorAll('[data-amber]').forEach(el => { if (el.tagName !== 'IMG') applyGlow(el, 'amber'); });
   document.querySelectorAll('[data-shake]').forEach(el => {
     el.classList.add('fx-shake');
     el.style.display = 'inline-block';
@@ -829,7 +841,7 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
 // Эффекты, картинки, видео и проигрыватели не трогаются.
 const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title';
 const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, ' +
-  '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]';
+  '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]';
 const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background(-[a-z-]+)?|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
 function normalizeScene(root) {
   if (!root) return false;
@@ -871,7 +883,7 @@ function normalizeScene(root) {
   // обёртка гугл-дока <b style="font-weight:normal" id="docs-internal-guid…"> — не жирный, убрать
   root.querySelectorAll('b[id^="docs-internal-guid"], span[id^="docs-internal-guid"]').forEach(el => { el.replaceWith(...el.childNodes); changed = true; });
   // 1б. эффект, обернувший целые строки (старый тройной щелчок), — внутрь строк, одним блоком
-  root.querySelectorAll('span[data-scramble], span[data-glitch], span[data-censor], span[data-bloom], span[data-shake]').forEach(sp => {
+  root.querySelectorAll('span[data-scramble], span[data-glitch], span[data-censor], span[data-bloom], span[data-amber], span[data-shake]').forEach(sp => {
     const lines = [...sp.children].filter(c => c.matches(NORM_LINE + ', div.plaque'));
     if (!lines.length) return;
     const g = sp.dataset.fxGroup || 'g' + Math.random().toString(36).slice(2, 9);
@@ -1220,8 +1232,8 @@ function renderScenes() {
     const page = document.createElement('div');
     page.className = 'scene-page' + (idx === 0 ? ' current' : ' next');
     page.dataset.idx = idx;
-    const rate = `<div class="rate-wrap" style="margin-top:3rem; text-align:center;">
-        <button class="rate-btn" data-scene="${idx}" style="background:transparent; border:1px solid #444; color:#aaa; padding:0.6rem 1.4rem; font-family:inherit; cursor:pointer; border-radius:4px; letter-spacing:0.05em;">оценить</button>
+    const rate = `<div class="rate-wrap">
+        <button type="button" class="rate-btn" data-scene="${idx}">оценить сцену</button>
       </div>`;
     if (scene.html != null) {
       page.innerHTML = scene.html;
@@ -1554,45 +1566,73 @@ function saveRating(stars, comment) {
   }
 }
 
-document.addEventListener('click', e => {
-  if (e.target.classList.contains('rate-btn')) {
-    ratingSceneIdx = parseInt(e.target.dataset.scene);
-    currentRating = 0;
-    document.getElementById('stars').querySelectorAll('span').forEach(s => s.style.color = '#444');
-    document.getElementById('rate-comment').innerHTML = '';
-    document.getElementById('rate-plaque').style.display = 'block';
-  }
-});
-
+// ── Окно оценки ──────────────────────────────────────────
+const RATE_WORDS = ['поставьте оценку', 'мимо', 'так себе', 'нормально', 'хорошо', 'зашло'];
+const ratePlaque = document.getElementById('rate-plaque');
 const starsEl = document.getElementById('stars');
-let hoverRating = 0;
-function paintStars(n, solid) {
+let hoverRating = 0, rateOpener = null;
+function paintStars(n, preview) {
   if (!starsEl) return;
   starsEl.querySelectorAll('span').forEach(s => {
-    const v = parseInt(s.dataset.v);
-    if (v <= n) {
-      s.style.color = solid ? '#d4af37' : 'rgba(212,175,55,0.45)';
-    } else {
-      s.style.color = '#444';
-    }
+    const v = +s.dataset.v;
+    s.classList.toggle('is-on', !preview && v <= n);
+    s.classList.toggle('is-hover', !!preview && v <= n);
+    s.setAttribute('aria-checked', String(v === currentRating));
+    s.tabIndex = v === (currentRating || 1) ? 0 : -1;
   });
+  const lab = document.getElementById('rate-label');
+  if (lab) { lab.textContent = RATE_WORDS[n] || RATE_WORDS[0]; lab.classList.toggle('is-set', !!n); lab.classList.remove('is-bad'); }
 }
+function openRate(btn) {
+  ratingSceneIdx = parseInt(btn.dataset.scene);
+  rateOpener = btn;
+  currentRating = 0;
+  paintStars(0);
+  document.getElementById('rate-comment').innerHTML = '';
+  const t = document.getElementById('rate-scene');
+  if (t) t.textContent = scenes[ratingSceneIdx]?.title || '';
+  ratePlaque.querySelector('.rate-done')?.remove();
+  ratePlaque.querySelectorAll(':scope > :not(.rate-done)').forEach(n => { n.hidden = false; });
+  ratePlaque.style.display = 'block';
+  setTimeout(() => starsEl?.querySelector('span[tabindex="0"]')?.focus(), 30);
+}
+function closeRate() {
+  if (ratePlaque.style.display !== 'block') return;
+  ratePlaque.style.display = 'none';
+  if (rateOpener && rateOpener.isConnected && !rateOpener.disabled) rateOpener.focus();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.rate-btn');
+  if (b) { openRate(b); return; }
+  // щелчок мимо окна (по затемнению) — закрыть; вставка ссылки/картинки живёт в своём окне
+  if (ratePlaque.style.display === 'block' && !ratePlaque.contains(e.target) && !e.target.closest('#url-plaque')) closeRate();
+});
 if (starsEl) {
   starsEl.addEventListener('mouseover', e => {
     const s = e.target.closest('span');
     if (!s) return;
-    hoverRating = parseInt(s.dataset.v);
-    paintStars(hoverRating, false);
+    hoverRating = +s.dataset.v;
+    paintStars(hoverRating, true);
   });
-  starsEl.addEventListener('mouseleave', () => {
-    hoverRating = 0;
-    paintStars(currentRating, true);
-  });
+  starsEl.addEventListener('mouseleave', () => { hoverRating = 0; paintStars(currentRating); });
   starsEl.addEventListener('click', e => {
     const s = e.target.closest('span');
     if (!s) return;
-    currentRating = parseInt(s.dataset.v);
-    paintStars(currentRating, true);
+    currentRating = +s.dataset.v;
+    paintStars(currentRating);
+  });
+  starsEl.addEventListener('keydown', e => {
+    const k = e.key;
+    let v = currentRating || 0;
+    if (k === 'ArrowRight' || k === 'ArrowUp') v = Math.min(5, v + 1);
+    else if (k === 'ArrowLeft' || k === 'ArrowDown') v = Math.max(1, v - 1);
+    else if (/^[1-5]$/.test(k)) v = +k;
+    else if (k === ' ' || k === 'Enter') v = +(e.target.dataset.v || v || 1);
+    else return;
+    e.preventDefault();
+    currentRating = v;
+    paintStars(v);
+    starsEl.querySelector(`span[data-v="${v}"]`)?.focus();
   });
 }
 
@@ -1712,14 +1752,11 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
 const rateSend = document.getElementById('rate-send');
 if (rateSend) rateSend.addEventListener('click', () => {
   if (!currentRating) {
-    const warn = document.getElementById('rate-warn') || document.createElement('div');
-    warn.id = 'rate-warn';
-    warn.textContent = 'а оценить?';
-    warn.style.cssText = 'color:#d4af37; font-size:0.85rem; margin-top:0.4rem;';
-    if (!document.getElementById('rate-warn')) document.getElementById('rate-plaque').appendChild(warn);
+    const lab = document.getElementById('rate-label');
+    if (lab) { lab.textContent = 'сначала звёзды'; lab.classList.add('is-bad'); }
+    starsEl?.querySelector('span[tabindex="0"]')?.focus();
     return;
   }
-  document.getElementById('rate-warn')?.remove();
   let hasName = false;
   try { hasName = !!safeLS.getItem('nizkiy-reader-name'); } catch(e) {}
   if (!hasName) {
@@ -1727,20 +1764,21 @@ if (rateSend) rateSend.addEventListener('click', () => {
     if (name && name.trim()) setReaderName(name);
   }
   saveRating(currentRating, document.getElementById('rate-comment').innerHTML.trim());
-  document.getElementById('rate-plaque').style.display = 'none';
-  // visual feedback
   const btn = document.querySelector(`.rate-btn[data-scene="${ratingSceneIdx}"]`);
-  if (btn) { btn.textContent = 'спасибо'; btn.disabled = true; btn.style.opacity = '0.5'; }
+  if (btn) { btn.textContent = 'спасибо за оценку'; btn.disabled = true; }
+  // короткое подтверждение прямо в окне, потом оно закрывается само
+  ratePlaque.querySelectorAll(':scope > *').forEach(n => { n.hidden = true; });
+  const done = document.createElement('div');
+  done.className = 'rate-done';
+  done.setAttribute('role', 'status');
+  done.innerHTML = '<strong>Спасибо!</strong><span>Оценка отправлена</span>';
+  ratePlaque.appendChild(done);
+  setTimeout(closeRate, 1300);
 });
-
-document.getElementById('rate-close')?.addEventListener('click', e => {
-  e.stopPropagation();
-  document.getElementById('rate-plaque').style.display = 'none';
-});
+document.getElementById('rate-close')?.addEventListener('click', e => { e.stopPropagation(); closeRate(); });
+document.getElementById('rate-cancel')?.addEventListener('click', e => { e.stopPropagation(); closeRate(); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.getElementById('rate-plaque').style.display === 'block') {
-    document.getElementById('rate-plaque').style.display = 'none';
-  }
+  if (e.key === 'Escape' && ratePlaque.style.display === 'block' && document.getElementById('url-plaque')?.style.display !== 'block') closeRate();
 });
 
 // Закладки: js/bookmark.js
@@ -2381,10 +2419,11 @@ const FX_DEFS = {
   glitch: { name: 'Глитч', flag: 'glitch', fields: [['gAmt', 'сила', 0, 100, 40, '%'], ['gShift', 'сдвиг каналов', 0, 100, 83, '%'], ['gWave', 'волна и смаз', 0, 100, 32, '%'], ['gSlice', 'нарезка полос', 0, 100, 20, '%'], ['gSort', 'сортировка', 0, 100, 11, '%'], ['gRot', 'коррапт', 0, 100, 0, '%'], ['gRamp', 'время входа и выхода', 100, 3000, 600, ' мс']] },
   censor: { name: 'Цензура', flag: null, fields: [['censor', 'размер пикселя', 2, 20, 6, ' px']] },
   bloom: { name: 'Бирюза', flag: 'bloom', fields: [['bloomRadius', 'радиус свечения', 1, 30, 8, ' px'], ['bloomInt', 'сила свечения', 0, 100, 60, '%'], ['bloomBright', 'яркость', 0, 100, 70, '%']] },
+  amber: { name: 'Жёлтый', flag: 'amber', fields: [['amberRadius', 'радиус свечения', 1, 30, 8, ' px'], ['amberInt', 'сила свечения', 0, 100, 60, '%'], ['amberBright', 'яркость', 0, 100, 70, '%']] },
   shake: { name: 'Дрожание', flag: 'shake', fields: [['shakeAmp', 'амплитуда', 1, 12, 2, ' px'], ['shakeSpeed', 'частота', 1, 20, 8, '']] }
 };
 const FX_IDS = Object.keys(FX_DEFS);
-const FX_HOST_SEL = '.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]';
+const FX_HOST_SEL = '.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-amber, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]';
 const fxEsc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function fxPresent(el, id) { return !!(el && el.dataset[id] !== undefined && el.dataset[id] !== ''); }
@@ -2478,11 +2517,8 @@ function fxRender(el, id) {
     el.classList.add('fx-censor');
     if (window.censorCanvas?.(el)) window.refreshCensor(el); else window.initCensors?.();
   }
-  if (id === 'bloom') {
-    const b = d.bloomBright / 100, glow = d.bloomInt / 100, r = +d.bloomRadius;
-    el.classList.add('fx-bloom');
-    el.style.color = 'rgb(' + Math.round(40 + 80 * b) + ',' + Math.round(180 + 60 * b) + ',' + Math.round(170 + 70 * b) + ')';
-    el.style.textShadow = '0 0 ' + r + 'px rgba(60,220,210,' + glow + '), 0 0 ' + (r * 2) + 'px rgba(40,180,190,' + (glow * 0.6) + ')';
+  if (id === 'bloom' || id === 'amber') {
+    applyGlow(el, id);
     if (fxPresent(el, 'censor')) setTimeout(() => window.refreshCensor?.(el), 0); // мозаика берёт цвет букв
   }
   if (id === 'shake') { el.classList.add('fx-shake'); el.style.display = 'inline-block'; }
@@ -2522,7 +2558,7 @@ function fxRemove(el, id) {
   el.classList.remove('fx-' + id);
   if (id === 'glitch') { delete el.dataset.glitchInt; window.dropLocalGlitch?.(el); }
   if (id === 'censor') window.dropCensor?.(el);
-  if (id === 'bloom') { el.style.color = ''; el.style.textShadow = ''; }
+  if (id === 'bloom' || id === 'amber') { el.style.color = ''; el.style.textShadow = ''; const other = id === 'bloom' ? 'amber' : 'bloom'; if (fxPresent(el, other)) applyGlow(el, other); }
   if (id === 'shake') el.style.transform = '';
   if (!fxOrder(el).length) { fxUnwrap(el); return null; }
   if (!fxPresent(el, 'shake') && !fxPresent(el, 'censor')) el.style.display = '';

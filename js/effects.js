@@ -752,13 +752,14 @@ function startEffects() {
 
 // Editor-mode marking for effect spans
 window.markEffectSpans = function markEffectSpans() {
-  document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-shake]').forEach(el => {
+  document.querySelectorAll('.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-amber, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]').forEach(el => {
     if (el.tagName === 'IMG' || el.classList.contains('insert-wrap')) return; // у картинок своя карточка эффектов
     const parts = [];
     if (el.dataset.scramble) parts.push('рандомизация ' + el.dataset.scramble + '%');
     if (el.dataset.glitch) parts.push('глитч ' + (el.dataset.glitchInt || '') + '%');
     if (el.dataset.censor) parts.push('цензура ' + el.dataset.censor + 'px');
     if (el.dataset.bloom) parts.push('бирюза');
+    if (el.dataset.amber) parts.push('жёлтый');
     if (el.dataset.shake) parts.push('дрожание');
     el.dataset.fxTip = parts.join(', ') || 'эффект';
     el.classList.add('has-fx');
@@ -797,7 +798,7 @@ markEffectSpans();
 document.addEventListener('mousedown', e => {
   if (!document.body.classList.contains('editor-mode')) return;
   if (!e.altKey) return;
-  const el = e.target.closest('.has-fx, .fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-shake, [data-glitch], [data-bloom], [data-shake], [data-scramble], [data-censor]');
+  const el = e.target.closest('.has-fx, .fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-amber, .fx-shake, [data-glitch], [data-bloom], [data-amber], [data-shake], [data-scramble], [data-censor]');
   if (!el || el.tagName === 'IMG' || el.classList.contains('insert-wrap') || !el.closest('#scene-container, #title-screen')) return;
   e.preventDefault();
   e.stopPropagation();
