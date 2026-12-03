@@ -42,6 +42,40 @@
   // фигуры — без цвета, серые и темнее, чтобы не спорить с текстом; оттенки чуть различаются
   const COLORS = { I: '#5d6068', O: '#55575e', T: '#62646c', S: '#595b62', Z: '#515359', J: '#64666e', L: '#5a5c63' };
   const KEYS = Object.keys(PIECES);
+  // Чудны́е фигуры: со временем к тетрамино примешиваются всё более нелепые формы из тех же кубиков.
+  // at — с какой секунды игры фигура может выпасть; дальше её доля плавно растёт ~25 с.
+  // Рисунок: # — кубик, строки сверху вниз.
+  const WEIRD = [
+    { k: 'U', at: 20, rows: ['#.#', '###'] },
+    { k: 'X', at: 40, rows: ['.#.', '###', '.#.'] },
+    { k: 'W', at: 62, rows: ['#..', '##.', '.##'] },
+    { k: 'R', at: 85, rows: ['###', '#.#', '###'] },          // рамка с дыркой
+    { k: 'F', at: 110, rows: ['#.#.#', '#####'] },            // вилы
+    { k: 'Y', at: 138, rows: ['#...', '##..', '.##.', '..##', '...#'] }, // лестница
+    { k: 'M', at: 165, rows: ['#...#', '.###.', '#####', '#.#.#'] },     // каракатица
+  ];
+  WEIRD.forEach((w, i) => {
+    PIECES[w.k] = [];
+    w.rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch === '#') PIECES[w.k].push([x, y]); }));
+    COLORS[w.k] = ['#5e6169', '#585a61', '#61636b', '#56585f', '#5f6168', '#5b5d64', '#606269'][i];
+  });
+  // Разгон: за три минуты падение ускоряется с FALL до FALL_MAX, а доля чудны́х фигур растёт до WEIRD_MAX.
+  const RAMP = 180, FALL_MAX = 0.24, WEIRD_MAX = 0.7;
+  let gameT = 0; // секунды игры; при обвале стопки откатывается на 45 с назад
+  const ramp = () => { const q = Math.min(1, gameT / RAMP); return q * q * (3 - 2 * q); };
+  const fallInterval = () => FALL - (FALL - FALL_MAX) * ramp();
+  function pickKey() {
+    const open = WEIRD.filter(w => gameT >= w.at);
+    const share = open.length ? WEIRD_MAX * Math.min(1, (gameT - WEIRD[0].at) / (RAMP - WEIRD[0].at)) : 0;
+    if (Math.random() < share) {
+      // свежие фигуры набирают вес постепенно, старые — полный вес
+      const ws = open.map(w => Math.min(1, 0.15 + (gameT - w.at) / 25));
+      let r = Math.random() * ws.reduce((a, b) => a + b, 0);
+      for (let i = 0; i < open.length; i++) { r -= ws[i]; if (r <= 0) return open[i].k; }
+      return open[open.length - 1].k;
+    }
+    return KEYS[Math.random() * KEYS.length | 0];
+  }
   // грузы: доллар (2×3 клетки) и чёрная дыра (шар 3×3 без углов)
   const DOLLAR_CELLS = [[0, 0], [0, 1]]; // 1×2 клетки
   const HOLE_CELLS = [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]];
@@ -266,7 +300,7 @@
     canvas.width = W; canvas.height = H;
     canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
     if (!shipX) shipX = shipTX = cols * C / 2;
-    if (piece && piece.x + 4 > cols) piece.x = Math.max(0, cols - 4);
+    if (piece) { const w = Math.max(...piece.cells.map(c => c[0])) + 1; if (piece.x + w > cols) piece.x = Math.max(0, cols - w); }
   }
 
   function spawn() {
@@ -274,9 +308,11 @@
     let p;
     if (r < 0.09) p = { kind: 'dollar', k: '$', cells: DOLLAR_CELLS.map(c => c.slice()), color: '#a8ebe3' };
     else if (r < 0.15) p = { kind: 'hole', k: 'hole', cells: HOLE_CELLS.map(c => c.slice()), color: '#14101c' };
-    else { const k = KEYS[Math.random() * KEYS.length | 0]; p = { kind: 'tetro', k, cells: PIECES[k].map(c => c.slice()), color: COLORS[k] }; }
-    p.x = Math.floor(Math.random() * Math.max(1, cols - 3));
-    p.y = -3;
+    else { const k = pickKey(); p = { kind: 'tetro', k, cells: PIECES[k].map(c => c.slice()), color: COLORS[k] }; }
+    const w = Math.max(...p.cells.map(c => c[0])) + 1, h = Math.max(...p.cells.map(c => c[1])) + 1;
+    p.x = Math.floor(Math.random() * Math.max(1, cols - w + 1));
+    p.y = -Math.max(3, h);
+    if (!KEYS.includes(p.k) && p.kind === 'tetro') hint('weird', 'ФИГУРЫ ВСЁ СТРАННЕЕ: ОТСТРЕЛИВАЙ ЛИШНЕЕ');
     piece = p;
     spawned++;
     if (p.kind === 'dollar') hint('dollar', 'ДОЛЛАР ЛОВИ ВОЛКОМ: ПРАВАЯ КНОПКА');
@@ -360,6 +396,7 @@
   }
   function collapse() {
     sfx('collapse');
+    gameT = Math.max(0, gameT - 45); // передышка: обвал отбрасывает разгон назад
     clearing = null;
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (board[y][x]) {
       falling.push({ x: x * C, y: y * C, vy: 40 + Math.random() * 120, vx: (Math.random() - 0.5) * 30, c: board[y][x] });
@@ -753,9 +790,10 @@
     if (clearing) { clearing.t += dt; if (clearing.t >= CLEAR_STEP * CLEAR_STEPS) finishClear(); }
     if (areT > 0) areT -= dt;
     if (!piece && !falling.length && !clearing && areT <= 0 && !sucks.length) spawn();
+    gameT += dt;
     if (piece) {
       fallT += dt;
-      if (fallT >= FALL) { fallT = 0; if (!collides(piece, 0, 1)) { piece.y++; lockT = 0; } }
+      if (fallT >= fallInterval()) { fallT = 0; if (!collides(piece, 0, 1)) { piece.y++; lockT = 0; } }
       if (piece && collides(piece, 0, 1)) { lockT += dt; if (lockT > 0.45) { lockT = 0; lock(false); } }
     }
     falling.forEach(f => { f.vy += 900 * dt; f.y += f.vy * dt; f.x += f.vx * dt; });
@@ -1014,7 +1052,7 @@
       active = true;
       resize(false);
       offset = 0; extra = 0; bullets = []; sparks = []; falling = []; sucks = []; rings = []; piece = null; wolf = null; areT = 0;
-      clock = 0; lastAct = 0; lastShip = -99; firstHint = false; nextHint = 0; spawned = 0; fly = null;
+      clock = 0; gameT = 0; lastAct = 0; lastShip = -99; firstHint = false; nextHint = 0; spawned = 0; fly = null;
       score = 0; lines = 0; pops = []; hintNow = null; hintsShown = {}; hintQueue = []; hintGap = 0;
       Object.keys(used).forEach(k => { used[k] = false; });
       last = 0;
@@ -1045,9 +1083,10 @@
     sync, isCreditsPage,
     // игрок сейчас управляет корабликом — нижняя плашка песни уезжает, чтобы не закрывать его
     shipBusy: () => active && clock - lastShip < 3,
-    _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
+    _pick: pickKey,
+    _state: () => ({ gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
-    _set: o => { if ('piece' in o) piece = o.piece; },
+    _set: o => { if ('piece' in o) piece = o.piece; if ('gameT' in o) gameT = o.gameT; },
     _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m }; },
     _sfx: n => sfx(n),
     _lock: () => lock(false),
