@@ -340,7 +340,11 @@
     .then(r => { if (r && r.ok && r.gate) apply(r.gate); })
     .catch(() => {});
 
-  if (typeof hasAccess === 'function' && hasAccess()) {
+  // ?guest в адресе — показать вход так, как его видит посторонний, даже если этот браузер уже впущен.
+  // Сохранённый пароль при этом не стирается; после входа метка из адреса убирается.
+  const guest = /[?&]guest(?:=|&|$)/.test(location.search);
+  if (guest) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
+  if (!guest && typeof hasAccess === 'function' && hasAccess()) {
     gate.hidden = true;
     if (typeof startRemote === 'function') startRemote();
   } else {
