@@ -45,6 +45,7 @@ if (enterBtn) enterBtn.addEventListener('click', (e) => {
   const nameInput = document.getElementById('reader-name');
   if (nameInput && nameInput.value.trim()) setReaderName(nameInput.value);
   titleScreen.classList.add('hidden');
+  setTimeout(() => window.Credits?.sync(), 0);
   loadEpisode(2);
 });
 
@@ -309,6 +310,7 @@ function exitEditor() {
   document.querySelectorAll('#title-screen .t-selected').forEach(n => n.classList.remove('t-selected'));
   if (typeof updateAlignGuides === 'function') updateAlignGuides();
   pushTitleToSite();
+  window.Credits?.sync();
 }
 
 function enterEditor() {
@@ -341,6 +343,7 @@ function enterEditor() {
   document.getElementById('del-scene').style.display = 'block';
   if (undoStack.length === 0) undoStack.push(Array.from(document.querySelectorAll('.scene-page')).map(p => p.innerHTML));
   updateUndoUI();
+  window.Credits?.sync();
 }
 
 
@@ -1317,6 +1320,7 @@ function showScene(idx, direction) {
   pages[idx].scrollTop = 0;
   updateNav();
   if (scenesPanel.classList.contains('open')) populateScenesList();
+  window.Credits?.sync(); // сцена «Титры» — свой экран
 }
 
 if (prevBtn) prevBtn.addEventListener('click', () => showScene(currentScene - 1, 'prev'));
