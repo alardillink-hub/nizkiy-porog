@@ -156,6 +156,7 @@
     const r = inner && inner.getBoundingClientRect();
     return r && r.width ? r.left : Math.max(120, window.innerWidth / 2 - 320);
   }
+  let minTop = 56;
   function placeIdle() {
     const touch = touchMode();
     btn.classList.toggle('is-touch', touch);
@@ -164,17 +165,27 @@
     // центр значка — ровно над центром настоящей ленты (лента: left −56px, ширина 18px от колонки)
     const rib = document.querySelector('.scene-page.current .bookmark-ribbon');
     const rr = rib && rib.getBoundingClientRect();
+    // там, где уже висит лента, места для новой нет: значок и поле — только ниже её конца,
+    // чтобы по самой ленте можно было щёлкать (двойной щелчок её снимает)
+    minTop = Math.max(56, rr && rr.height && rr.top < window.innerHeight ? rr.bottom + 10 : 0);
+    const blocked = minTop > window.innerHeight - 60;
+    btn.classList.toggle('is-blocked', blocked);
+    if (blocked && active) stop();
     const cx = rr && rr.width ? rr.left + rr.width / 2 : left - 56 + 9;
     btn.style.left = Math.max(4, Math.round(cx - (btn.offsetWidth || 34) / 2)) + 'px';
-    if (!active) btn.style.top = Math.round(window.innerHeight * 0.45) + 'px';
+    if (!active) btn.style.top = Math.round(Math.max(minTop, window.innerHeight * 0.45)) + 'px';
+    else if (parseFloat(btn.style.top) < minTop) btn.style.top = minTop + 'px';
     if (gutter) {
-      gutter.style.display = '';
+      gutter.style.display = blocked ? 'none' : '';
+      gutter.style.top = minTop + 'px';
       gutter.style.left = Math.max(0, left - 120) + 'px';
       gutter.style.width = Math.min(112, left) + 'px';
     }
   }
   placeIdle();
   window.addEventListener('resize', placeIdle);
+  let scrollRaf = 0;
+  document.addEventListener('scroll', () => { if (!scrollRaf) scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; placeIdle(); }); }, { capture: true, passive: true });
   // колонка текста сдвигается, когда открываются боковые панели: ленточка — следом, сразу
   const sc = document.getElementById('scene-container');
   if (sc && window.ResizeObserver) new ResizeObserver(placeIdle).observe(sc);
@@ -191,7 +202,7 @@
   function frame() {
     raf = 0;
     const h = btn.offsetHeight || 33;
-    const top = Math.max(56, Math.min(window.innerHeight - h - 16, lastY - h / 2));
+    const top = Math.max(minTop, Math.min(window.innerHeight - h - 16, lastY - h / 2));
     btn.style.top = top + 'px';
     placeIdle();
     placeArrows();

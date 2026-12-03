@@ -1475,3 +1475,4 @@ html[data-theme="light"] #help-plaque { box-shadow: 0 12px 32px rgba(0, 0, 0, 0.
 /* Панель форматирования: группы через разделители */
 #toolbar .tb-sep { display: inline-block; width: 1px; height: 1.2rem; background: #3a3a40; margin: 0 0.3rem; flex-shrink: 0; }
 html[data-theme="light"] #toolbar .tb-sep { background: #cfcabd; }
+#bookmark-btn.is-blocked:not(.is-touch) { display: none; }
