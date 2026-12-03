@@ -39,7 +39,8 @@
     I: [[0, 1], [1, 1], [2, 1], [3, 1]], O: [[1, 0], [2, 0], [1, 1], [2, 1]], T: [[0, 1], [1, 1], [2, 1], [1, 0]],
     S: [[1, 0], [2, 0], [0, 1], [1, 1]], Z: [[0, 0], [1, 0], [1, 1], [2, 1]], J: [[0, 0], [0, 1], [1, 1], [2, 1]], L: [[2, 0], [0, 1], [1, 1], [2, 1]],
   };
-  const COLORS = { I: '#3cbcfc', O: '#f8b800', T: '#b853f8', S: '#58d854', Z: '#f83800', J: '#4462fc', L: '#fc7460' };
+  // фигуры — без цвета, серые и темнее, чтобы не спорить с текстом; оттенки чуть различаются
+  const COLORS = { I: '#5d6068', O: '#55575e', T: '#62646c', S: '#595b62', Z: '#515359', J: '#64666e', L: '#5a5c63' };
   const KEYS = Object.keys(PIECES);
   // грузы: доллар (2×3 клетки) и чёрная дыра (шар 3×3 без углов)
   const DOLLAR_CELLS = [[0, 0], [0, 1]]; // 1×2 клетки
@@ -258,7 +259,7 @@
   function spawn() {
     const r = Math.random();
     let p;
-    if (r < 0.09) p = { kind: 'dollar', k: '$', cells: DOLLAR_CELLS.map(c => c.slice()), color: '#ffd84a' };
+    if (r < 0.09) p = { kind: 'dollar', k: '$', cells: DOLLAR_CELLS.map(c => c.slice()), color: '#a8ebe3' };
     else if (r < 0.15) p = { kind: 'hole', k: 'hole', cells: HOLE_CELLS.map(c => c.slice()), color: '#14101c' };
     else { const k = KEYS[Math.random() * KEYS.length | 0]; p = { kind: 'tetro', k, cells: PIECES[k].map(c => c.slice()), color: COLORS[k] }; }
     p.x = Math.floor(Math.random() * Math.max(1, cols - 3));
@@ -307,7 +308,7 @@
     piece = null;
     const floor = floorImpact(p, hard);
     if (p.kind === 'dollar') { // доллар не ложится — рассыпается искрами
-      p.cells.forEach(([cx, cy]) => burst((p.x + cx + 0.5) * C, (p.y + cy + 0.5) * C, '#ffe066', 4));
+      p.cells.forEach(([cx, cy]) => burst((p.x + cx + 0.5) * C, (p.y + cy + 0.5) * C, '#a8ebe3', 4));
       sfx('poof'); are(lowRow); return;
     }
     if (p.kind === 'hole') { blackHole(p); are(lowRow); return; }
@@ -379,7 +380,7 @@
     if (i < 0) return false;
     if (piece.kind === 'hole') { burst((gx + 0.5) * C, (gy + 0.5) * C, '#6a3cff', 5, 120); return true; } // пули тонут в дыре
     if (piece.kind === 'dollar') {
-      piece.cells.forEach(([cx, cy]) => burst((piece.x + cx + 0.5) * C, (piece.y + cy + 0.5) * C, '#ffe066', 5));
+      piece.cells.forEach(([cx, cy]) => burst((piece.x + cx + 0.5) * C, (piece.y + cy + 0.5) * C, '#a8ebe3', 5));
       piece = null; sfx('poof'); return true;
     }
     const xs = piece.cells.map(c => c[0]), minX = Math.min(...xs), maxX = Math.max(...xs);
@@ -552,6 +553,8 @@
     'е': ['.....', '.....', '.###.', '#...#', '#####', '#....', '.###.', '.....'],
     'л': ['.....', '.....', '..###', '.#..#', '.#..#', '.#..#', '#...#', '.....'],
     'ь': ['.....', '.....', '#....', '#....', '####.', '#...#', '####.', '.....'],
+    'у': ['.....', '.....', '#...#', '#...#', '#...#', '.####', '....#', '.###.'],
+    'ф': ['..#..', '..#..', '.###.', '#.#.#', '#.#.#', '.###.', '..#..', '..#..'],
     '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..', '.....'],
     ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....', '.....'],
   };
@@ -645,15 +648,15 @@
     ctx.drawImage(t, X, y, w, h);
     return w;
   }
-  function drawBubble(g) {
-    const txt = pixelText('Надо что-то делать!'), sc = Math.max(2, Math.round(C / 9));
+  function drawBubble(g, text, t0) {
+    const txt = pixelText(text || 'Надо что-то делать!'), sc = Math.max(2, Math.round(C / 9));
     const tw = txt.width * sc, th = txt.height * sc, pad = sc * 3;
     const bw = tw + pad * 2, bh = th + pad * 2;
     const headX = g.left ? g.x0 + 12 * g.p : g.x0 - 12 * g.p;
     let bx = g.left ? headX : headX - bw;
     bx = Math.max(6, Math.min(window.innerWidth - bw - 6, bx));
     const by = g.top - bh - g.p * 3;
-    const pop = Math.min(1, (wolf.t - 0.3) / 0.12);
+    const pop = Math.min(1, ((t0 === undefined ? wolf.t - 0.3 : t0)) / 0.12);
     if (pop <= 0 || wolf.t > wolf.stay) return;
     ctx.save(); ctx.globalAlpha = pop;
     // тень, рамка со «ступенчатыми» углами, хвостик к голове
@@ -689,6 +692,8 @@
     piece = null;
     sfx(wolf.caught.kind === 'dollar' ? 'coin' : 'catch');
     addScore(wolf.caught.kind === 'dollar' ? 100 : 20);
+    // иногда, поймав доллар, волк радуется вслух
+    if (wolf.caught.kind === 'dollar' && Math.random() < 0.55) { wolf.say = 'Ауф!'; wolf.sayT = 0; wolf.stay = Math.max(wolf.stay, wolf.t + 1.5); }
   }
 
   function onKey(e) {
@@ -748,6 +753,7 @@
       wolf.t += dt;
       if (!wolf.talk && wolf.t > 0.3 && wolf.t < wolf.stay) wolfCatch();
       if (wolf.caught) wolf.caught.t += dt;
+      if (wolf.say) wolf.sayT += dt;
       if (!wolf.talk && wolf.t > wolf.stay - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); hint('edge', 'ВОЛК ЛОВИТ ТОЛЬКО У КРАЯ ПОЛЯ'); }
       if (wolf.t > wolf.stay + 0.4) wolf = null;
     }
@@ -788,8 +794,8 @@
     ctx.fillStyle = 'rgba(255,30,70,0.38)'; ctx.fillRect(x - 2, y, s, s);
     ctx.fillStyle = 'rgba(30,150,255,0.38)'; ctx.fillRect(x + 2, y, s, s);
     ctx.fillStyle = c; ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = glow ? 'rgba(170,120,255,0.55)' : 'rgba(255,255,255,0.55)'; ctx.fillRect(x + 2, y + 2, Math.max(2, s / 5), Math.max(2, s / 5));
-    ctx.fillStyle = glow ? 'rgba(120,80,255,0.3)' : 'rgba(255,255,255,0.18)'; ctx.fillRect(x + 2, y + 2, s - 4, 2);
+    ctx.fillStyle = glow ? 'rgba(170,120,255,0.55)' : 'rgba(255,255,255,0.32)'; ctx.fillRect(x + 2, y + 2, Math.max(2, s / 5), Math.max(2, s / 5));
+    ctx.fillStyle = glow ? 'rgba(120,80,255,0.3)' : 'rgba(255,255,255,0.12)'; ctx.fillRect(x + 2, y + 2, s - 4, 2);
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(x, y + s - 2, s, 2); ctx.fillRect(x + s - 2, y, 2, s);
   }
   function sprite(rows_, x, y, p, color, plain) {
@@ -806,10 +812,10 @@
     const p = C / 8 * (scale || 1);
     const pulse = 0.6 + 0.4 * Math.sin(clock * 7);
     // свечение — ступенчатыми пиксельными ореолами
-    ctx.fillStyle = 'rgba(255,214,60,' + (0.10 * pulse) + ')'; ctx.fillRect(x - p * 3, y - p * 2, p * 14, p * 16);
-    ctx.fillStyle = 'rgba(255,214,60,' + (0.16 * pulse) + ')'; ctx.fillRect(x - p * 1.5, y - p, p * 11, p * 14);
-    sprite(DOLLAR, x, y, p, '#ffe066');
-    ctx.fillStyle = '#fffbe0'; ctx.fillRect(Math.round(x + 3 * p), Math.round(y + p), Math.ceil(p), Math.ceil(p));
+    ctx.fillStyle = 'rgba(140,230,220,' + (0.10 * pulse) + ')'; ctx.fillRect(x - p * 3, y - p * 2, p * 14, p * 16);
+    ctx.fillStyle = 'rgba(140,230,220,' + (0.16 * pulse) + ')'; ctx.fillRect(x - p * 1.5, y - p, p * 11, p * 14);
+    sprite(DOLLAR, x, y, p, '#a8ebe3');
+    ctx.fillStyle = '#eafffb'; ctx.fillRect(Math.round(x + 3 * p), Math.round(y + p), Math.ceil(p), Math.ceil(p));
   }
   function drawHole(x, y) {
     HOLE_CELLS.forEach(([cx, cy]) => block(x + cx * C, y + cy * C, cx === 1 && cy === 1 ? '#05040a' : '#191226', C, true));
@@ -924,6 +930,7 @@
       }
       spriteMulti(BASKET, g.bx, g.by, g.p, WOLF_PAL);
       if (wolf.talk) drawBubble(g);
+      else if (wolf.say) drawBubble(g, wolf.say, wolf.sayT - 0.15);
     }
     drawFly();
     ctx.setTransform(1, 0, 0, 1, 0, 0);

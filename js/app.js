@@ -2106,6 +2106,7 @@ const Dock = (function () {
     if (audio.duration) tl.value = audio.currentTime / audio.duration * 100;
     time.textContent = audio.duration ? fmtTime(audio.currentTime) + ' / ' + fmtTime(audio.duration) : fmtTime(audio.currentTime);
     el.querySelector('.np-dock-play').textContent = glyph(audio);
+    el.querySelector('.np-dock-play').dataset.state = audio.paused ? 'play' : 'pause';
     el.querySelector('.volume').value = audio.volume;
   }
   function show() {
