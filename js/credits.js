@@ -43,6 +43,68 @@
   let wolf = null; // { side, t, caught }
   const FALL = 0.62;               // секунд на ряд — неспешно
 
+
+  // ── звук: синтез в духе 8-битных приставок и электронных игрушек (Web Audio, без файлов) ──
+  const SOUND_KEY = 'np-credits-sound';
+  let actx = null, master = null, muted = false;
+  try { muted = localStorage.getItem(SOUND_KEY) === 'off'; } catch (e) {}
+  function audio() {
+    if (!actx) {
+      const A = window.AudioContext || window.webkitAudioContext;
+      if (!A) return null;
+      actx = new A();
+      master = actx.createGain(); master.gain.value = 0.22; master.connect(actx.destination);
+    }
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    return actx;
+  }
+  function tone(type, f0, f1, dur, vol, delay) {
+    const a = audio(); if (!a) return;
+    const t = a.currentTime + (delay || 0);
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = type; o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.02);
+  }
+  let noiseBuf = null;
+  function noise(dur, vol, fFrom, fTo, delay) {
+    const a = audio(); if (!a) return;
+    if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const t = a.currentTime + (delay || 0);
+    const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+    src.buffer = noiseBuf; f.type = 'lowpass';
+    f.frequency.setValueAtTime(fFrom, t); f.frequency.exponentialRampToValueAtTime(fTo, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    src.connect(f); f.connect(g); g.connect(master); src.start(t); src.stop(t + dur + 0.02);
+  }
+  function sfx(name) {
+    if (muted || !active) return;
+    switch (name) {
+      case 'move': tone('square', 330, 330, 0.035, 0.18); break;
+      case 'rotate': tone('square', 520, 700, 0.05, 0.18); break;
+      case 'lock': tone('square', 140, 90, 0.08, 0.25); noise(0.06, 0.25, 1800, 300); break;
+      case 'drop': tone('triangle', 220, 60, 0.14, 0.4); noise(0.1, 0.3, 2500, 200); break;
+      case 'line': [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.07, 0.2, i * 0.06)); break;
+      case 'shoot': tone('square', 1500, 260, 0.12, 0.16); break;
+      case 'hit': noise(0.18, 0.45, 3200, 150); tone('square', 180, 60, 0.12, 0.18); break;
+      case 'wolf': tone('square', 1800, 1800, 0.04, 0.12); tone('square', 1800, 1800, 0.04, 0.12, 0.09); break;
+      case 'catch': tone('square', 2300, 2300, 0.05, 0.14); tone('square', 3000, 3000, 0.07, 0.14, 0.07); break;
+      case 'miss': tone('square', 400, 200, 0.18, 0.14); break;
+      case 'collapse': noise(1.1, 0.5, 1600, 60); tone('sawtooth', 300, 40, 1.0, 0.16); break;
+    }
+  }
+  function setMuted(m) {
+    muted = m;
+    try { localStorage.setItem(SOUND_KEY, m ? 'off' : 'on'); } catch (e) {}
+    const b = root && root.querySelector('.credits-sound');
+    if (b) {
+      b.classList.toggle('is-off', m);
+      b.setAttribute('aria-pressed', String(!m));
+      b.setAttribute('aria-label', m ? 'звук игры выключен' : 'звук игры включён');
+      b.title = m ? 'включить звук игры' : 'выключить звук игры';
+    }
+  }
   function build() {
     root = document.createElement('div');
     root.id = 'credits';
@@ -52,11 +114,15 @@
     root.innerHTML =
 '<div class="crt"><canvas class="crt-game"></canvas><div class="crt-scan"></div><div class="crt-vignette"></div></div>' +
       '<div class="credits-roll" aria-live="off"></div>' +
+      '<button type="button" class="credits-sound" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l4-3v10l-4-3H3z"/><path class="w1" d="M12.5 6.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M14.5 4.5a6.3 6.3 0 0 1 0 9"/><path class="x" d="M12.5 6.5l4 5M16.5 6.5l-4 5"/></svg></button>' +
       '<p class="credits-help">колёсико — листать · ← → ↑ ↓ пробел — фигуры · левая кнопка — выстрел · правая — волк</p>';
     document.body.appendChild(root);
     canvas = root.querySelector('canvas');
     ctx = canvas.getContext('2d');
     roll = root.querySelector('.credits-roll');
+    root.querySelector('.credits-sound').addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); if (!muted) { audio(); sfx('rotate'); } });
+    root.querySelector('.credits-sound').addEventListener('mousedown', e => e.stopPropagation());
+    setMuted(muted);
 
     root.addEventListener('wheel', e => {
       e.preventDefault();
@@ -64,6 +130,7 @@
       extra = Math.max(-1400, Math.min(1400, extra + d * 2.2));
     }, { passive: false });
     root.addEventListener('mousemove', e => { shipTX = e.clientX; });
+    root.addEventListener('pointerdown', () => { if (!muted) audio(); }, true);
     root.addEventListener('mousedown', e => {
       if (e.target.closest('a, button')) return;
       if (e.button === 0) { fireHeld = true; fire(); fireT = 0; }
@@ -122,12 +189,13 @@
     const xs = piece.cells.map(c => c[0]), ys = piece.cells.map(c => c[1]);
     const px = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), py = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
     const rot = piece.cells.map(([x, y]) => [px - (y - py), py + (x - px)]);
-    for (const kick of [0, -1, 1, -2, 2]) if (!collides(piece, kick, 0, rot)) { piece.cells = rot; piece.x += kick; lockT = 0; return; }
+    for (const kick of [0, -1, 1, -2, 2]) if (!collides(piece, kick, 0, rot)) { piece.cells = rot; piece.x += kick; lockT = 0; sfx('rotate'); return; }
   }
-  function move(dx) { if (piece && !collides(piece, dx, 0)) { piece.x += dx; lockT = 0; } }
-  function hardDrop() { if (!piece) return; while (!collides(piece, 0, 1)) piece.y++; lock(); }
-  function lock() {
+  function move(dx) { if (piece && !collides(piece, dx, 0)) { piece.x += dx; lockT = 0; sfx('move'); } }
+  function hardDrop() { if (!piece) return; while (!collides(piece, 0, 1)) piece.y++; sfx('drop'); lock(true); }
+  function lock(quiet) {
     if (!piece) return;
+    if (!quiet) sfx('lock');
     let over = false;
     piece.cells.forEach(([cx, cy]) => {
       const x = piece.x + cx, y = piece.y + cy;
@@ -138,6 +206,7 @@
     for (let y = rows - 1; y >= 0; y--) {
       if (board[y].every(Boolean)) {
         board[y].forEach((c, x) => burst((x + 0.5) * C, (y + 0.5) * C, c, 2));
+        sfx('line');
         board.splice(y, 1); board.unshift(Array(cols).fill(null)); y++;
       }
     }
@@ -145,6 +214,7 @@
   }
   // нагромождение до верха: всё, что лежит, проваливается вниз за край экрана
   function collapse() {
+    sfx('collapse');
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (board[y][x]) {
       falling.push({ x: x * C, y: y * C, vy: 40 + Math.random() * 120, vx: (Math.random() - 0.5) * 30, c: board[y][x] });
       board[y][x] = null;
@@ -153,7 +223,7 @@
   }
 
   // ── кораблик и выстрелы ──
-  function fire() { bullets.push({ x: shipX, y: window.innerHeight - C * 2.1 }); }
+  function fire() { bullets.push({ x: shipX, y: window.innerHeight - C * 2.1 }); sfx('shoot'); }
   function burst(x, y, c, n) { for (let i = 0; i < (n || 6); i++) sparks.push({ x, y, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.8) * 260, t: 0.5, c }); }
   function hitPiece(b) {
     if (!piece) return false;
@@ -162,22 +232,37 @@
     if (i < 0) return false;
     piece.cells.splice(i, 1);
     burst((gx + 0.5) * C, (gy + 0.5) * C, piece.color, 10);
+    sfx('hit');
     if (!piece.cells.length) piece = null;
     return true;
   }
 
   // ── волк с корзинкой ──
   function callWolf(side) {
-    if (wolf && wolf.t < 0.9) return;
+    if (wolf && wolf.t < WOLF_STAY) return;
     wolf = { side, t: 0, caught: null };
+    sfx('wolf');
   }
+  const WOLF_STAY = 1.5;
+  // ловит фигуру, которая падает над корзинкой (у края экрана)
   function wolfCatch() {
     if (!piece || wolf.caught) return;
-    const edge = wolf.side === 'left' ? [0, 1] : [cols - 2, cols - 1];
-    const along = piece.cells.some(([cx, cy]) => edge.includes(piece.x + cx) && piece.y + cy >= 0);
-    if (!along) return;
-    wolf.caught = { cells: piece.cells.map(([cx, cy]) => [(piece.x + cx) * C, (piece.y + cy) * C]), c: piece.color, t: 0 };
+    const g = wolfGeom();
+    // полоса у края: от кромки экрана до дальнего края корзинки; фигура уже невысоко
+    const band = g.left ? [0, Math.floor((g.bx + g.bw - 1) / C)] : [Math.floor(g.bx / C), cols - 1];
+    const over = piece.cells.some(([cx]) => piece.x + cx >= band[0] && piece.x + cx <= band[1]);
+    const low = Math.max(...piece.cells.map(([, cy]) => piece.y + cy));
+    const bottom = (low + 1) * C;
+    if (!over || bottom < g.by - 6 * C || bottom > g.by + g.p * 3) return;
+    const xs = piece.cells.map(([cx]) => cx), ys = piece.cells.map(([, cy]) => cy);
+    const mx = Math.min(...xs), my = Math.min(...ys);
+    wolf.caught = {
+      cells: piece.cells.map(([cx, cy]) => [(piece.x + cx) * C, (piece.y + cy) * C]),
+      rel: piece.cells.map(([cx, cy]) => [cx - mx, cy - my]),
+      w: Math.max(...xs) - mx + 1, h: Math.max(...ys) - my + 1, c: piece.color, t: 0,
+    };
     piece = null;
+    sfx('catch');
   }
 
   function onKey(e) {
@@ -186,6 +271,7 @@
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(k)) return;
     if (e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
     e.preventDefault(); e.stopImmediatePropagation(); // стрелки — фигурам, а не листанию сцен
+    if (!muted) audio();
     if (!piece) return;
     if (k === 'ArrowLeft') move(-1);
     else if (k === 'ArrowRight') move(1);
@@ -230,9 +316,10 @@
     // волк
     if (wolf) {
       wolf.t += dt;
-      if (wolf.t > 0.25 && wolf.t < 0.95) wolfCatch();
+      if (wolf.t > 0.3 && wolf.t < WOLF_STAY) wolfCatch();
       if (wolf.caught) wolf.caught.t += dt;
-      if (wolf.t > 1.35) wolf = null;
+      if (wolf.t > WOLF_STAY - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); }
+      if (wolf.t > WOLF_STAY + 0.4) wolf = null;
     }
   }
 
@@ -253,13 +340,70 @@
     rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); });
   }
   const SHIP = ['.....##.....', '....####....', '.##########.', '############', '############'];
-  // свой волк в духе ЖК-игрушек: силуэт, уши, морда, лапа с корзинкой
+  // свой пиксельный волк (не мультяшный персонаж): уши, морда, светлая грудь, хвост;
+  // # мех, + тень, o глаз и нос, w грудь. Корзинка: b прутья, d переплетение.
   const WOLF = [
-    '...#....#...', '...##..##...', '...######...', '..########..', '..##.##.###.', '..#########.',
-    '...######...', '....####....', '...######...', '..########..', '.##########.', '.####..####.',
-    '.###....###.', '.##......##.', '.##......##.', '.###....###.',
+    "......#......#..........",
+    "......##....##..........",
+    "......#+#..#+#..........",
+    "......#++##++#..........",
+    ".....##########.........",
+    ".....####o######........",
+    ".....############.......",
+    ".....##############.....",
+    ".....###############oo..",
+    "......######++++++++....",
+    "......########+.........",
+    ".......######...........",
+    ".......#wwww##..........",
+    "......##wwwww##.........",
+    ".....###wwwww######.....",
+    "....####wwwww########...",
+    "..+.####wwwww##.....##..",
+    ".++.###wwwwww##.........",
+    "++..###wwwwww##.........",
+    "+...###wwwwww##.........",
+    ".....###wwww###.........",
+    ".....##########.........",
+    ".....####..####.........",
+    ".....###....###.........",
+    ".....###....###.........",
+    ".....###....###.........",
+    ".....##......##.........",
+    ".....##......##.........",
+    "....###......###........",
+    "...####.....#####.......",
   ];
-  const BASKET = ['##########', '#.#.#.#.##', '.########.', '..######..'];
+  const BASKET = [
+    "bbbbbbbbbbbbbbbbbb",
+    "bdbdbdbdbdbdbdbdbd",
+    ".bbbbbbbbbbbbbbbb.",
+    ".bdbdbdbdbdbdbdbd.",
+    "..bbbbbbbbbbbbbb..",
+    "..bdbdbdbdbdbdbd..",
+    "...bbbbbbbbbbbb...",
+  ];
+  const WOLF_PAL = { '#': '#c9d4b8', '+': '#8f9a80', 'o': '#2a2e26', 'w': '#e4e8d6', 'b': '#d8b070', 'd': '#9c7a40' };
+  function spriteMulti(rows_, x, y, p, pal) {
+    // ореолы каналов по силуэту
+    sprite(rows_.map(r => r.replace(/[^.]/g, '#')), x - 2, y, p, 'rgba(255,30,70,0.35)', true);
+    sprite(rows_.map(r => r.replace(/[^.]/g, '#')), x + 2, y, p, 'rgba(30,150,255,0.35)', true);
+    rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const c = pal[r[i]]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); } });
+  }
+  // где сейчас волк и корзинка (в пикселях экрана); волк стоит на нижней кромке
+  function wolfGeom() {
+    const p = C / 4, ww = WOLF[0].length * p, wh = WOLF.length * p, H = window.innerHeight, Wd = canvas.width;
+    const t = wolf.t, inK = Math.min(1, t / 0.3), outK = t > WOLF_STAY ? Math.min(1, (t - WOLF_STAY) / 0.35) : 0;
+    const k = (1 - Math.pow(1 - inK, 3)) * (1 - outK);
+    const left = wolf.side === 'left';
+    const bw = BASKET[0].length * p, bh = BASKET.length * p;
+    const reach = ww - 3 * p + bw; // от края экрана до дальнего края корзинки
+    const x0 = left ? -reach + k * (reach + C * 0.2) : Wd + reach - k * (reach + C * 0.2); // внешний край волка
+    const top = H - wh;
+    const bx = left ? x0 + ww - 3 * p : x0 - (ww - 3 * p) - bw;
+    const by = top + 14 * p;
+    return { p, ww, wh, top, x0, left, bx, by, bw, bh };
+  }
   function draw() {
     const W = canvas.width, H = canvas.height;
     ctx.clearRect(0, 0, W, H);
@@ -279,28 +423,25 @@
     bullets.forEach(b => ctx.fillRect(Math.round(b.x - 1.5), Math.round(b.y), 3, Math.round(C * 0.6)));
     sparks.forEach(s => { ctx.globalAlpha = Math.max(0, s.t * 2); ctx.fillStyle = s.c; ctx.fillRect(Math.round(s.x), Math.round(s.y), 4, 4); });
     ctx.globalAlpha = 1;
-    // волк
+    // волк: выходит из-за края, стоит на нижней кромке, корзинка — перед ним
     if (wolf) {
-      const t = wolf.t, inK = Math.min(1, t / 0.22), outK = t > 1.05 ? Math.min(1, (t - 1.05) / 0.3) : 0;
-      const k = inK * (1 - outK), wp = C / 4, ww = 12 * wp, wh = 16 * wp;
-      const left = wolf.side === 'left';
-      const bx = left ? -ww + k * (ww + C * 0.3) : W - k * (ww + C * 0.3);
-      const by = H * 0.5 - wh / 2;
+      const g = wolfGeom();
       ctx.save();
-      if (!left) { ctx.translate(bx + ww, 0); ctx.scale(-1, 1); ctx.translate(-bx, 0); }
-      sprite(WOLF, bx, by, wp, '#c9d4b8');
-      // лапа и корзинка — к краю поля, где падает фигура
-      ctx.fillStyle = '#c9d4b8';
-      ctx.fillRect(bx + ww - wp, by + 9 * wp, C * 0.9, wp);
-      sprite(BASKET, bx + ww + C * 0.5, by + 8 * wp, wp * 0.9, '#d8b070');
+      if (g.left) spriteMulti(WOLF, g.x0, g.top, g.p, WOLF_PAL);
+      else { ctx.translate(2 * g.x0, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, WOLF_PAL); }
       ctx.restore();
+      // пойманная фигура летит в корзинку и лежит в ней
       if (wolf.caught) {
-        const q = Math.min(1, wolf.caught.t / 0.35), tx = left ? C * 1.3 : W - C * 1.3, ty = by + 9 * wp;
-        wolf.caught.cells.forEach(([x, y]) => {
-          const s = C * (1 - q * 0.7);
-          block(x + (tx - x) * q, y + (ty - y) * q, wolf.caught.c, s);
+        const q = Math.min(1, wolf.caught.t / 0.3), cg = wolf.caught;
+        const sc = Math.min(1, (g.bw - g.p * 2) / (cg.w * C));
+        const ox = g.bx + (g.bw - cg.w * C * sc) / 2, oy = g.by - cg.h * C * sc + g.p * 2;
+        cg.cells.forEach(([x, y], i) => {
+          const [rx, ry] = cg.rel[i];
+          const tx = ox + rx * C * sc, ty = oy + ry * C * sc;
+          block(x + (tx - x) * q, y + (ty - y) * q, cg.c, C * (1 - (1 - sc) * q));
         });
       }
+      spriteMulti(BASKET, g.bx, g.by, g.p, WOLF_PAL);
     }
   }
 

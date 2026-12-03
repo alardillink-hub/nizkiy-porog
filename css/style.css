@@ -1516,3 +1516,13 @@ body.credits-on #bookmark-btn, body.credits-on #bm-gutter, body.credits-on .book
 @media (prefers-reduced-motion: reduce) { #credits .crt-scan { animation: none; } }
 /* поверх экрана титров остаются навигация и стрелки — чтобы уйти из сцены */
 body.credits-on .nav-arrows, body.credits-on #menu-toggle, body.credits-on #scenes-toggle { z-index: 45; }
+#credits .credits-sound {
+  position: absolute; left: 50%; top: 0.75rem; transform: translateX(-50%); width: 40px; height: 40px; z-index: 2;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  background: rgba(22, 22, 26, 0.8); border: 1px solid #333; border-radius: 50%; color: #cfc9bb;
+}
+#credits .credits-sound:hover { color: #fff; }
+#credits .credits-sound .x { display: none; }
+#credits .credits-sound.is-off { color: #777; }
+#credits .credits-sound.is-off .x { display: inline; }
+#credits .credits-sound.is-off .w1, #credits .credits-sound.is-off .w2 { display: none; }
