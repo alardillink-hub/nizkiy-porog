@@ -715,7 +715,7 @@ html[data-theme="light"] .enter-block button {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 500;
+  z-index: 1001; /* выше заставки с вопросами (1000): шум виден и на ней */
   background-repeat: repeat;
   background-size: 166px 166px;
   opacity: 0.31;

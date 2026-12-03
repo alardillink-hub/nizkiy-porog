@@ -146,20 +146,36 @@ function applyTitleData(data) {
   }
 }
 function saveTitle() {
+  try { const d = collectTitle(); if (d && d.h1) localStorage.setItem(TITLE_CACHE, JSON.stringify(d)); } catch (e) {}
   if (window.restoreScrambles) window.restoreScrambles();
   if (window.Gate && Gate.isEditing()) { Gate.markDirty(); return; } // правится заставка, а не титул
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
   store.ls.set('np-title-dirty', '1');
   if (editorMode) scheduleSave();
 }
+// Оформление титула запоминается в браузере: при следующих входах он сразу встаёт как надо,
+// а не в стандартной заготовке, которая потом перескакивает, когда придёт ответ сервера.
+const TITLE_CACHE = 'np-title-cache';
 function loadTitle() {
-  const show = () => document.documentElement.classList.add('title-ready');
-  // титул отдаётся только с ключом читателя: ждём, пока заставка пропустит
-  setTimeout(show, 8000); // сервер молчит — показываем стандартный
+  let shown = false;
+  const show = () => { if (!shown) { shown = true; document.documentElement.classList.add('title-ready'); } };
+  try {
+    const cached = JSON.parse(localStorage.getItem(TITLE_CACHE) || 'null');
+    if (cached && cached.h1) { applyTitleData(cached); show(); }
+  } catch (e) {}
+  // страховка, если сервер молчит, — отсчёт только после заставки (пока она открыта, титула не видно)
+  (function waitGate() {
+    const g = document.getElementById('gate');
+    if (g && !g.hidden) { setTimeout(waitGate, 300); return; }
+    setTimeout(show, 6000);
+  })();
   remoteReady
     .then(r => (r && r.title) || null)
     .then(data => {
-      if (data && data.h1) applyTitleData(data);
+      if (data && data.h1) {
+        applyTitleData(data);
+        try { localStorage.setItem(TITLE_CACHE, JSON.stringify(data)); } catch (e) {}
+      }
       if (data && data.epOrder) applyEpisodeOrder(data.epOrder);
       show();
       if (window.rehydrateEffects) rehydrateEffects();
