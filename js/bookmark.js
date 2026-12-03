@@ -173,8 +173,11 @@
     if (blocked && active) stop();
     const cx = rr && rr.width ? rr.left + rr.width / 2 : left - 56 + 9;
     btn.style.left = Math.max(4, Math.round(cx - (btn.offsetWidth || 34) / 2)) + 'px';
-    if (!active) btn.style.top = Math.round(Math.max(minTop, window.innerHeight * 0.45)) + 'px';
-    else if (parseFloat(btn.style.top) < minTop) btn.style.top = minTop + 'px';
+    // в покое значок остаётся там, где его оставили (сначала — чуть выше середины экрана)
+    const cur = parseFloat(btn.style.top);
+    const want = isNaN(cur) ? window.innerHeight * 0.45 : cur;
+    const maxTop = window.innerHeight - (btn.offsetHeight || 40) - 16;
+    btn.style.top = Math.round(Math.max(minTop, Math.min(maxTop, want))) + 'px';
     if (gutter) {
       gutter.style.display = blocked ? 'none' : '';
       gutter.style.top = minTop + 'px';
