@@ -103,6 +103,7 @@
     ImageFx.cleanHtml(box);
     box.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
     stripStyles(box);
+    box.querySelectorAll('[draggable]').forEach(n => n.removeAttribute('draggable'));
     box.querySelectorAll('[class=""]').forEach(n => n.removeAttribute('class'));
     box.querySelectorAll('[style=""]').forEach(n => n.removeAttribute('style'));
     box.querySelectorAll('.np-blank').forEach(n => { n.classList.remove('np-blank'); if (!n.className) n.removeAttribute('class'); });
@@ -407,10 +408,172 @@
     fig.querySelector('.media-tools')?.remove();
     const tools = document.createElement('span');
     tools.className = 'media-tools';
-    tools.innerHTML = (fig.dataset.kind === 'img' ? '<button type="button" class="np-chip" data-media="fx">эффекты</button>' : '') +
+    tools.innerHTML = '<button type="button" class="np-chip media-move" data-media="move" aria-label="перенести: тяните в нужное место">перенести</button>' +
+      (fig.dataset.kind === 'img' ? '<button type="button" class="np-chip" data-media="fx">эффекты</button>' : '') +
       '<button type="button" class="np-chip np-chip--danger" data-media="del" aria-label="удалить">удалить</button>';
     fig.appendChild(tools);
+    fig.querySelectorAll('img').forEach(i => { i.draggable = false; });
   }
+
+  // ── Перенос картинки (и любого медиа) внутри сноски ──────
+  // Мышью — прямо за картинку; на любом устройстве — за кнопку «перенести».
+  // Бросить можно между абзацами или внутрь абзаца — после любой его строки: абзац делится там надвое.
+  const dropLine = document.createElement('div');
+  dropLine.className = 'fn-drop-line';
+  dropLine.hidden = true;
+  document.body.appendChild(dropLine);
+  let drag = null;
+
+  function topNodes(skip) {
+    return [...body.childNodes].filter(n => n !== skip && !(n.nodeType === 3 && !n.textContent.trim()) && n.nodeType !== 8);
+  }
+  function nodeRects(n) {
+    const r = document.createRange();
+    r.selectNodeContents(n);
+    const rs = [...r.getClientRects()].filter(q => q.width || q.height);
+    return rs.length ? rs : (n.nodeType === 1 ? [n.getBoundingClientRect()] : []);
+  }
+  // строки абзаца: прямоугольники, сгруппированные по вертикали
+  function lineBoxes(n) {
+    const out = [];
+    nodeRects(n).forEach(q => {
+      const l = out.find(o => Math.abs(o.top - q.top) < 4 || (q.top < o.bottom - 2 && q.bottom > o.top + 2));
+      if (l) { l.top = Math.min(l.top, q.top); l.bottom = Math.max(l.bottom, q.bottom); l.left = Math.min(l.left, q.left); l.right = Math.max(l.right, q.right); }
+      else out.push({ top: q.top, bottom: q.bottom, left: q.left, right: q.right });
+    });
+    return out.sort((a, b) => a.top - b.top);
+  }
+  // куда упадёт: {before: узел | null (в конец)} или {split: узел, line: номер строки, после которой делим}
+  function dropTarget(y) {
+    const nodes = topNodes(drag.fig);
+    const box = body.getBoundingClientRect();
+    if (!nodes.length) return { before: null, y: box.top + 12 };
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const isMedia = n.nodeType === 1 && n.matches('figure');
+      const lines = isMedia ? [n.getBoundingClientRect()] : lineBoxes(n);
+      if (!lines.length) continue;
+      const top = lines[0].top, bottom = lines[lines.length - 1].bottom;
+      if (y < (isMedia || lines.length === 1 ? (top + bottom) / 2 : (lines[0].top + lines[0].bottom) / 2)) return { before: n, y: top - 4 };
+      if (y > bottom) continue;
+      if (isMedia || lines.length === 1 || y > (lines[lines.length - 1].top + bottom) / 2) return { before: nodes[i + 1] || null, y: bottom + 4 };
+      // внутри абзаца: делим после той строки, к нижней границе которой ближе
+      let k = 0, best = Infinity;
+      for (let j = 0; j < lines.length - 1; j++) { const d = Math.abs(y - lines[j].bottom); if (d < best) { best = d; k = j; } }
+      return { split: n, line: k, lines, y: (lines[k].bottom + lines[k + 1].top) / 2 };
+    }
+    const last = nodes[nodes.length - 1], lr = nodeRects(last);
+    return { before: null, y: (lr.length ? lr[lr.length - 1].bottom : box.bottom - 12) + 4 };
+  }
+  // точка в тексте — начало строки line+1 абзаца n
+  function splitPoint(n, t) {
+    const next = t.lines[t.line + 1];
+    const yy = (next.top + next.bottom) / 2;
+    let r = null;
+    if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(next.left + 1, yy);
+    else if (document.caretPositionFromPoint) { const c = document.caretPositionFromPoint(next.left + 1, yy); if (c) { r = document.createRange(); r.setStart(c.offsetNode, c.offset); } }
+    return r && n.contains(r.startContainer) || (r && r.startContainer === n) ? r : null;
+  }
+  function placeFigure(t) {
+    const fig = drag.fig;
+    if (t.split) {
+      const n = t.split, at = splitPoint(n, t);
+      if (!at) return false;
+      // строка оборвалась на дефисе — не режем слово, переносим его целиком вниз
+      const tc = at.startContainer;
+      if (tc.nodeType === 3 && at.startOffset > 0 && !/\s/.test(tc.data[at.startOffset - 1])) {
+        const k = tc.data.slice(0, at.startOffset).search(/\s\S*$/);
+        if (k >= 0) at.setStart(tc, k + 1);
+      }
+      const tail = document.createRange();
+      tail.setStart(at.startContainer, at.startOffset);
+      tail.setEnd(n, n.nodeType === 3 ? n.length : n.childNodes.length);
+      const rest = tail.extractContents();
+      const holder = document.createElement('div');
+      holder.appendChild(rest);
+      // концы разрезанных строк — без висящих пробелов и переносов
+      const first = document.createTreeWalker(holder, NodeFilter.SHOW_TEXT).nextNode();
+      if (first) first.textContent = first.textContent.replace(/^\s+/, '');
+      while (holder.firstChild && holder.firstChild.nodeName === 'BR') holder.firstChild.remove();
+      if (n.nodeType === 3) n.textContent = n.textContent.replace(/\s+$/, '');
+      else { while (n.lastChild && n.lastChild.nodeName === 'BR') n.lastChild.remove(); const tw = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let l = null, x; while ((x = tw.nextNode())) l = x; if (l) l.textContent = l.textContent.replace(/\s+$/, ''); }
+      n.after(fig);
+      if (holder.textContent.trim() || holder.querySelector('img, figure, a')) fig.after(holder);
+    } else if (t.before) t.before.before(fig);
+    else body.appendChild(fig);
+    return true;
+  }
+  function scrollHost() {
+    let el = body.parentElement;
+    while (el && el !== document.body) { const o = getComputedStyle(el).overflowY; if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight) return el; el = el.parentElement; }
+    return document.scrollingElement;
+  }
+  function dragMove(e) {
+    if (!drag) return;
+    if (!drag.on) {
+      if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 6) return;
+      drag.on = true;
+      drag.fig.classList.add('is-dragging');
+      document.documentElement.classList.add('fn-dragging');
+    }
+    e.preventDefault();
+    drag.y = e.clientY;
+    const host = drag.host, hr = host === document.scrollingElement ? { top: 0, bottom: innerHeight } : host.getBoundingClientRect();
+    if (e.clientY < hr.top + 40) host.scrollTop -= 14; else if (e.clientY > hr.bottom - 40) host.scrollTop += 14;
+    showDrop();
+  }
+  function showDrop() {
+    const t = drag.target = dropTarget(drag.y);
+    const br = body.getBoundingClientRect();
+    dropLine.hidden = false;
+    dropLine.style.left = (br.left + 8) + 'px';
+    dropLine.style.width = (br.width - 16) + 'px';
+    dropLine.style.top = (t.y - 1) + 'px';
+  }
+  function dragEnd(e, cancel) {
+    if (!drag) return;
+    const d = drag; drag = null;
+    window.removeEventListener('pointermove', dragMove);
+    window.removeEventListener('pointerup', dragUp);
+    window.removeEventListener('pointercancel', dragCancel);
+    window.removeEventListener('keydown', dragKey, true);
+    dropLine.hidden = true;
+    d.fig.classList.remove('is-dragging');
+    document.documentElement.classList.remove('fn-dragging');
+    if (!d.on) return;
+    // клик после переноса не должен открывать эффекты
+    const eat = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    window.addEventListener('click', eat, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', eat, true), 50);
+    if (cancel) return;
+    drag = d; // placeFigure читает drag.fig
+    const okMove = d.target && placeFigure(d.target);
+    drag = null;
+    if (okMove) {
+      // соседние пустые строки, оставшиеся на старом месте, — по одной
+      body.querySelectorAll(':scope > .np-blank + .np-blank').forEach(n => n.remove());
+      updateSave();
+    }
+  }
+  const dragUp = e => dragEnd(e, false);
+  const dragCancel = e => dragEnd(e, true);
+  const dragKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); dragEnd(e, true); } };
+  body.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || drag) return;
+    const fig = e.target.closest('figure.note-media');
+    if (!fig || !body.contains(fig)) return;
+    const handle = e.target.closest('[data-media="move"]');
+    const onPic = !e.target.closest('.media-tools, audio, video, iframe, .player') && e.pointerType === 'mouse';
+    if (!handle && !onPic) return;
+    if (handle) e.preventDefault();
+    drag = { fig, x0: e.clientX, y0: e.clientY, y: e.clientY, on: false, target: null, host: scrollHost() };
+    if (handle) { drag.on = true; fig.classList.add('is-dragging'); document.documentElement.classList.add('fn-dragging'); showDrop(); }
+    window.addEventListener('pointermove', dragMove, { passive: false });
+    window.addEventListener('pointerup', dragUp);
+    window.addEventListener('pointercancel', dragCancel);
+    window.addEventListener('keydown', dragKey, true);
+  });
+  body.addEventListener('dragstart', e => { if (e.target.closest && e.target.closest('figure.note-media')) e.preventDefault(); });
 
   function videoEmbed(url) {
     const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/);
@@ -705,6 +868,7 @@
     if (t.dataset.fnInsert) { st.urlKind === t.dataset.fnInsert ? hideUrl() : showUrl(t.dataset.fnInsert); return; }
     if (t.dataset.media) {
       const fig = t.closest('figure.note-media');
+      if (t.dataset.media === 'move') return;
       if (t.dataset.media === 'fx') selectImage(fig.querySelector('img'));
       else {
         const img = fig.querySelector('img');
