@@ -161,7 +161,11 @@
     btn.classList.toggle('is-touch', touch);
     if (touch) { btn.style.left = ''; btn.style.top = ''; if (gutter) gutter.style.display = 'none'; return; }
     const left = colLeft();
-    btn.style.left = Math.max(8, left - 46) + 'px';
+    // центр значка — ровно над центром настоящей ленты (лента: left −56px, ширина 18px от колонки)
+    const rib = document.querySelector('.scene-page.current .bookmark-ribbon');
+    const rr = rib && rib.getBoundingClientRect();
+    const cx = rr && rr.width ? rr.left + rr.width / 2 : left - 56 + 9;
+    btn.style.left = Math.max(4, Math.round(cx - (btn.offsetWidth || 34) / 2)) + 'px';
     if (!active) btn.style.top = Math.round(window.innerHeight * 0.45) + 'px';
     if (gutter) {
       gutter.style.display = '';
