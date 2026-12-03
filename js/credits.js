@@ -386,15 +386,17 @@
     }
     const xs = piece.cells.map(c => c[0]), minX = Math.min(...xs), maxX = Math.max(...xs);
     const cx = piece.cells[i][0];
-    if (cx === minX || cx === maxX) {
+    // броня: края защищены, пока цела середина фигуры; кубик неуязвим всегда
+    const hasMiddle = piece.cells.some(([x]) => x > minX && x < maxX);
+    if (piece.k === 'O' || (hasMiddle && (cx === minX || cx === maxX))) {
       // броня: пуля отскакивает, фигура проворачивается от удара, летят искры
-      const leftSide = maxX === minX ? b.x < (gx + 0.5) * C : cx === minX;
+      const leftSide = maxX === minX || piece.k === 'O' ? b.x < (piece.x + (minX + maxX + 1) / 2) * C : cx === minX;
       const dir = leftSide ? 1 : -1; // удар снизу по левому краю поднимает его — поворот по часовой
       b.rico = true; b.vx = (leftSide ? -1 : 1) * (260 + Math.random() * 120); b.vy = 300 + Math.random() * 140;
       b.y = (gy + 1) * C + 1;
       sparksAt(b.x, b.y, leftSide ? -1 : 1);
       sfx('ricochet');
-      hint('armor', 'КРАЯ ФИГУРЫ — БРОНЯ. БЕЙ В СЕРЕДИНУ');
+      hint('armor', piece.k === 'O' ? 'КУБИК НЕ ПРОБИТЬ' : 'КРАЯ — БРОНЯ, ПОКА ЦЕЛА СЕРЕДИНА');
       rotate(dir);
       return false; // пуля улетает рикошетом
     }
@@ -894,16 +896,22 @@
     drawText('РЕКОРД', fw / 2, top0, ts, '#e9e9e2', 'center');
     drawText(z(hi, 6), fw / 2, top0 + lh + ts * 2, ts, '#ffffff', 'center');
     drawText('РЯДЫ-' + z(lines, 3), fw - pad, top0, ts, '#e9e9e2', 'right');
-    // подсказка — плашка под счётом
+    // подсказка — плашка под счётом: размер рамки — от настоящего размера текста,
+    // поля одинаковые со всех сторон, всё по целым пикселям
     if (hintNow) {
       const a = Math.min(1, hintNow.t / 0.25, (4.2 - hintNow.t) / 0.4);
+      const raw = pixelText(hintNow.text);
+      let sc = ts;
+      while (sc > 1 && raw.width * sc + sc * 10 > fw - 8) sc--;
+      const tw = raw.width * sc, inkH = 7 * sc;            // 7 строк — сами буквы без хвостиков
+      const b = sc, padX = sc * 4, padY = sc * 3;
+      const bw = tw + 2 * (padX + b), bh = inkH + 2 * (padY + b);
+      const bx = Math.round((fw - bw) / 2), by = Math.round(top0 + lh * 2 + ts * 6);
       ctx.save(); ctx.globalAlpha = Math.max(0, a);
-      const tw = pixelText(hintNow.text).width * ts, bw = Math.min(fw - 8, tw + ts * 8), bh = lh + ts * 6, by = top0 + lh * 2 + ts * 8;
-      const bx = (fw - bw) / 2;
-      ctx.fillStyle = 'rgba(8,8,12,0.82)'; ctx.fillRect(bx, by, bw, bh);
-      ctx.fillStyle = '#e8c547'; ctx.fillRect(bx, by, bw, ts); ctx.fillRect(bx, by + bh - ts, bw, ts); ctx.fillRect(bx, by, ts, bh); ctx.fillRect(bx + bw - ts, by, ts, bh);
-      const sc2 = tw > bw - ts * 6 ? Math.max(1, ts - 1) : ts;
-      drawText(hintNow.text, fw / 2, by + ts * 3, sc2, '#f4efd8', 'center');
+      ctx.fillStyle = 'rgba(8,8,12,0.86)'; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = '#e8c547';
+      ctx.fillRect(bx, by, bw, b); ctx.fillRect(bx, by + bh - b, bw, b); ctx.fillRect(bx, by, b, bh); ctx.fillRect(bx + bw - b, by, b, bh);
+      drawText(hintNow.text, bx + b + padX, by + b + padY, sc, '#f4efd8');
       ctx.restore();
     }
     // волк — в координатах экрана
