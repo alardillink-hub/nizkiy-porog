@@ -1993,7 +1993,7 @@ setInterval(() => {
 // Песня играет, а её плашку прокрутили или ушли в другую сцену — такая же
 // плашка выезжает внизу, в свободном месте. Доиграла — срывается и уезжает вниз.
 const Dock = (function () {
-  let el = null, audio = null, shown = false, falling = false, raf = 0;
+  let el = null, audio = null, shown = false, falling = false, raf = 0, hidForShip = false;
   const glyph = a => (a && !a.paused ? '⏸' : '▶');
   function build() {
     if (el) return el;
@@ -2143,8 +2143,9 @@ const Dock = (function () {
     if (!audio || falling) return;
     if (!audio.isConnected || audio.ended) { hide(); return; }
     const playing = !audio.paused;
-    if (inlineVisible(audio)) hide();
-    else if (playing || shown) show(); // на паузе плашка остаётся, чтобы можно было продолжить
+    if (window.Credits?.shipBusy?.()) { if (shown) { hide(); hidForShip = true; } } // не закрывать кораблик
+    else if (inlineVisible(audio)) { hide(); hidForShip = false; }
+    else if (playing || shown || hidForShip) { show(); hidForShip = false; } // на паузе плашка остаётся, чтобы можно было продолжить
     if (shown) sync();
   }
   const soon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; update(); }); };
@@ -2159,7 +2160,7 @@ const Dock = (function () {
   document.addEventListener('ended', e => { if (e.target === audio) fall(); }, true);
   document.addEventListener('scroll', soon, { capture: true, passive: true });
   window.addEventListener('resize', soon);
-  setInterval(() => { if (audio && !audio.paused) update(); }, 400); // смена сцены, открытие панелей
+  setInterval(() => { if (audio && (!audio.paused || document.body.classList.contains('credits-on'))) update(); }, 400); // смена сцены, панели, кораблик на титрах
   return { update, title, current: () => audio };
 })();
 // Играющая песня переносится в невидимый держатель до того, как старые сцены

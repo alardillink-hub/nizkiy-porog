@@ -50,6 +50,7 @@
   let shipX = 0, shipTX = 0, bullets = [], sparks = [], fireHeld = false, fireT = 0;
   let wolf = null, sucks = [], rings = [], shake = 0, shakeT = 0, clock = 0;
   // бездействие игрока: волк иногда выходит и подгоняет; бабочка — через ~10 с
+  let lastShip = -99; // когда игрок последний раз двигал кораблик или стрелял
   let lastAct = 0, firstHint = false, nextHint = 0, spawned = 0, fly = null;
   // счёт: очки (ряды — как на NES: 40/100/300/1200, кубик — 10, доллар волку — 100), ряды, рекорд
   const HI_KEY = 'np-credits-hi';
@@ -167,7 +168,7 @@
       extra = Math.max(-1400, Math.min(1400, extra + d * 2.2));
       used.wheel = true;
     }, { passive: false });
-    root.addEventListener('mousemove', e => { shipTX = e.clientX - fx0; });
+    root.addEventListener('mousemove', e => { shipTX = e.clientX - fx0; lastShip = clock; });
     root.addEventListener('pointerdown', () => { if (!muted) audio(); }, true);
     root.addEventListener('mousedown', e => {
       if (e.target.closest('a, button')) return;
@@ -180,7 +181,7 @@
       const t = e.touches[0]; shipTX = t.clientX - fx0;
       if (e.touches.length >= 2) callWolf(t.clientX < window.innerWidth / 2 ? 'left' : 'right'); else fire();
     }, { passive: true });
-    root.addEventListener('touchmove', e => { shipTX = e.touches[0].clientX - fx0; }, { passive: true });
+    root.addEventListener('touchmove', e => { shipTX = e.touches[0].clientX - fx0; lastShip = clock; }, { passive: true });
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', () => { if (active) resize(true); });
     document.addEventListener('visibilitychange', () => { last = 0; });
@@ -365,7 +366,7 @@
   }
 
   // ── кораблик и пули ──
-  function fire() { lastAct = clock; used.fire = true; bullets.push({ x: shipX, y: window.innerHeight - C - C * 0.7, vx: 0, vy: -620 }); sfx('shoot'); }
+  function fire() { lastAct = clock; lastShip = clock; used.fire = true; bullets.push({ x: shipX, y: window.innerHeight - C - C * 0.7, vx: 0, vy: -620 }); sfx('shoot'); }
   function burst(x, y, c, n, speed) {
     for (let i = 0; i < (n || 6); i++) sparks.push({ x, y, vx: (Math.random() - 0.5) * (speed || 260), vy: (Math.random() - 0.8) * (speed || 260), t: 0.5, c, s: 4, g: 500 });
   }
@@ -955,7 +956,7 @@
       active = true;
       resize(false);
       offset = 0; extra = 0; bullets = []; sparks = []; falling = []; sucks = []; rings = []; piece = null; wolf = null; areT = 0;
-      clock = 0; lastAct = 0; firstHint = false; nextHint = 0; spawned = 0; fly = null;
+      clock = 0; lastAct = 0; lastShip = -99; firstHint = false; nextHint = 0; spawned = 0; fly = null;
       score = 0; lines = 0; hintNow = null; hintsShown = {}; hintQueue = []; hintGap = 0;
       Object.keys(used).forEach(k => { used[k] = false; });
       last = 0;
@@ -984,6 +985,8 @@
   }
   window.Credits = {
     sync, isCreditsPage,
+    // игрок сейчас управляет корабликом — нижняя плашка песни уезжает, чтобы не закрывать его
+    shipBusy: () => active && clock - lastShip < 3,
     _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; },
