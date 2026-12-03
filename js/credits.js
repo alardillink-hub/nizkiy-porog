@@ -42,7 +42,7 @@
   const COLORS = { I: '#3cbcfc', O: '#f8b800', T: '#b853f8', S: '#58d854', Z: '#f83800', J: '#4462fc', L: '#fc7460' };
   const KEYS = Object.keys(PIECES);
   // грузы: доллар (2×3 клетки) и чёрная дыра (шар 3×3 без углов)
-  const DOLLAR_CELLS = [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]];
+  const DOLLAR_CELLS = [[0, 0], [0, 1]]; // 1×2 клетки
   const HOLE_CELLS = [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]];
   let C = 24, cols = 16, rows = 30, fx0 = 0, board = [], piece = null, fallT = 0, lockT = 0, falling = [];
   let clearing = null, areT = 0;
@@ -50,7 +50,20 @@
   let wolf = null, sucks = [], rings = [], shake = 0, shakeT = 0, clock = 0;
   // бездействие игрока: волк иногда выходит и подгоняет; бабочка — через ~10 с
   let lastAct = 0, firstHint = false, nextHint = 0, spawned = 0, fly = null;
+  // счёт: очки (ряды — как на NES: 40/100/300/1200, кубик — 10, доллар волку — 100), ряды, рекорд
+  const HI_KEY = 'np-credits-hi';
+  let score = 0, lines = 0, hi = 0;
+  try { hi = +localStorage.getItem(HI_KEY) || 0; } catch (e) {}
+  function addScore(n) { score += n; if (score > hi) { hi = score; try { localStorage.setItem(HI_KEY, String(hi)); } catch (e) {} } }
+  // подсказки по управлению: по одной, по поводу, каждая — один раз за заход
+  const used = { move: false, rotate: false, drop: false, fire: false, wheel: false, wolf: false };
+  let hintNow = null, hintsShown = {}, hintQueue = [], hintGap = 0;
+  function hint(key, text) {
+    if (hintsShown[key] || hintQueue.some(h => h.key === key) || (hintNow && hintNow.key === key)) return;
+    hintQueue.push({ key, text });
+  }
   const FALL = 0.62;
+  const REDUCE = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ── звук: синтез в духе 8-битных приставок и электронных игрушек ──
   const SOUND_KEY = 'np-credits-sound';
@@ -132,7 +145,7 @@
       '<canvas class="crt-game"></canvas>' +
       '<div class="crt-scan"></div><div class="crt-vignette"></div>' +
       '<button type="button" class="credits-sound" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l4-3v10l-4-3H3z"/><path class="w1" d="M12.5 6.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M14.5 4.5a6.3 6.3 0 0 1 0 9"/><path class="x" d="M12.5 6.5l4 5M16.5 6.5l-4 5"/></svg></button>' +
-      '<p class="credits-help">колёсико — листать · ← → ↑ ↓ пробел — фигуры · левая кнопка — выстрел · правая — волк</p>';
+      '';
     document.body.appendChild(root);
     canvas = root.querySelector('canvas');
     ctx = canvas.getContext('2d');
@@ -146,6 +159,7 @@
       e.preventDefault();
       const d = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
       extra = Math.max(-1400, Math.min(1400, extra + d * 2.2));
+      used.wheel = true;
     }, { passive: false });
     root.addEventListener('mousemove', e => { shipTX = e.clientX - fx0; });
     root.addEventListener('pointerdown', () => { if (!muted) audio(); }, true);
@@ -166,11 +180,44 @@
     document.addEventListener('visibilitychange', () => { last = 0; });
   }
 
+  // Текст титров живёт в самой сцене — блоком .credits-text, который правится в редакторе
+  // как обычный текст. Оформление строк задаёт вид в титрах:
+  //   строка целиком жирная — крупное название; «реплика» — золотой подзаголовок;
+  //   «табличка» — мелкая подпись (должность); обычная строка — имя; пустая — пауза.
+  const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  function placeholderHtml() {
+    return PLACEHOLDER.map(([k, t]) => {
+      if (k === 'gap') return '<div class="action-line"><br></div>';
+      if (k === 'h') return '<div class="action-line"><b>' + esc(t) + '</b></div>';
+      if (k === 's') return '<div class="dialogue-line">' + esc(t) + '</div>';
+      if (k === 'r') return '<div class="plaque">' + esc(t) + '</div>';
+      return '<div class="action-line">' + esc(t) + '</div>';
+    }).join('');
+  }
+  function ensureBlock(page) {
+    const inner = page && page.querySelector('.scene-inner');
+    if (!inner || inner.querySelector('.credits-text')) return;
+    const block = document.createElement('div');
+    block.className = 'block credits-text';
+    block.innerHTML = placeholderHtml();
+    const rate = inner.querySelector('.rate-wrap');
+    inner.insertBefore(block, rate || null);
+  }
   function fillRoll(page) {
     const own = page && page.querySelector('.credits-text');
-    if (own && own.textContent.trim()) { roll.innerHTML = own.innerHTML; return; }
-    roll.innerHTML = PLACEHOLDER.map(([k, t]) => k === 'gap' ? '<div class="cr-gap"></div>' :
-      '<div class="cr-' + k + '">' + t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</div>').join('');
+    const src = own && own.textContent.trim() ? own : (() => { const d = document.createElement('div'); d.innerHTML = placeholderHtml(); return d; })();
+    const lines = [...src.querySelectorAll('.action-line, div.dialogue-line, .name, div.plaque, .scene-title')].filter(l => !l.parentElement.closest('.action-line, div.dialogue-line, div.plaque'));
+    roll.innerHTML = lines.map(l => {
+      const text = l.textContent.replace(/\s+/g, ' ').trim();
+      if (!text) return '<div class="cr-gap"></div>';
+      const html = l.innerHTML.replace(/<(?!\/?(b|i|s|strong|em|br)\b)[^>]*>/gi, '');
+      const bolds = [...l.querySelectorAll('b, strong')].map(b => b.textContent).join('').replace(/\s+/g, ' ').trim();
+      let cls = 'cr-n';
+      if (l.matches('.scene-title') || (bolds && bolds === text)) cls = 'cr-h';
+      else if (l.matches('div.dialogue-line')) cls = 'cr-s';
+      else if (l.matches('div.plaque, .name')) cls = 'cr-r';
+      return '<div class="' + cls + '">' + (cls === 'cr-h' ? esc(text) : html) + '</div>';
+    }).join('');
   }
 
   // Узкое поле по центру: боковые панели (эпизоды, сцены, сноски) на него не заходят
@@ -213,6 +260,8 @@
     p.y = -3;
     piece = p;
     spawned++;
+    if (p.kind === 'dollar') hint('dollar', 'ДОЛЛАР ЛОВИ ВОЛКОМ: ПРАВАЯ КНОПКА');
+    if (p.kind === 'hole') hint('hole', 'ЧЁРНАЯ ДЫРА ЗАТЯНЕТ ВСЁ ВОКРУГ');
   }
   const solid = (x, y) => x < 0 || x >= cols || y >= rows || (y >= 0 && board[y][x]);
   function collides(p, dx, dy, cells) {
@@ -263,7 +312,11 @@
     if (over) { collapse(); return; }
     const full = [];
     for (let y = 0; y < rows; y++) if (board[y].every(Boolean)) full.push(y);
-    if (full.length) { clearing = { rows: full, t: 0 }; sfx(full.length >= 4 ? 'tetris' : 'line'); return; }
+    if (full.length) {
+      clearing = { rows: full, t: 0 }; sfx(full.length >= 4 ? 'tetris' : 'line');
+      lines += full.length; addScore([0, 40, 100, 300, 1200][Math.min(4, full.length)]);
+      return;
+    }
     are(lowRow);
     if (board[1].some(Boolean)) collapse();
   }
@@ -306,7 +359,7 @@
   }
 
   // ── кораблик и пули ──
-  function fire() { lastAct = clock; bullets.push({ x: shipX, y: window.innerHeight - C * 2.1, vx: 0, vy: -620 }); sfx('shoot'); }
+  function fire() { lastAct = clock; used.fire = true; bullets.push({ x: shipX, y: window.innerHeight - C - C * 0.7, vx: 0, vy: -620 }); sfx('shoot'); }
   function burst(x, y, c, n, speed) {
     for (let i = 0; i < (n || 6); i++) sparks.push({ x, y, vx: (Math.random() - 0.5) * (speed || 260), vy: (Math.random() - 0.8) * (speed || 260), t: 0.5, c, s: 4, g: 500 });
   }
@@ -334,12 +387,13 @@
       b.y = (gy + 1) * C + 1;
       sparksAt(b.x, b.y, leftSide ? -1 : 1);
       sfx('ricochet');
+      hint('armor', 'КРАЯ ФИГУРЫ — БРОНЯ. БЕЙ В СЕРЕДИНУ');
       rotate(dir);
       return false; // пуля улетает рикошетом
     }
     piece.cells.splice(i, 1);
     burst((gx + 0.5) * C, (gy + 0.5) * C, piece.color, 10);
-    sfx('hit');
+    sfx('hit'); addScore(10);
     if (!piece.cells.length) piece = null;
     return true;
   }
@@ -348,7 +402,7 @@
   const WOLF_STAY = 1.5;
   function callWolf(side, talk) {
     if (wolf && wolf.t < wolf.stay) return;
-    if (!talk) lastAct = clock;
+    if (!talk) { lastAct = clock; used.wolf = true; }
     wolf = { side, t: 0, caught: null, talk: !!talk, stay: talk ? 3.4 : WOLF_STAY };
     sfx(talk ? 'talk' : 'wolf');
   }
@@ -496,16 +550,95 @@
     '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..', '.....'],
     ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....', '.....'],
   };
+  // заглавные, цифры, стрелки и знаки — для счётчиков и подсказок (строки пикселей через пробел)
+  const UPPER = {
+    'А': '.###. #...# #...# ##### #...# #...# #...#',
+    'Б': '##### #.... #.... ####. #...# #...# ####.',
+    'В': '####. #...# #...# ####. #...# #...# ####.',
+    'Г': '##### #.... #.... #.... #.... #.... #....',
+    'Д': '..##. .#.#. .#.#. .#.#. #..#. ##### #...#',
+    'Е': '##### #.... #.... ####. #.... #.... #####',
+    'Ё': '.#.#. ..... ##### #.... ####. #.... #####',
+    'Ж': '#.#.# #.#.# .###. ..#.. .###. #.#.# #.#.#',
+    'З': '.###. #...# ....# ..##. ....# #...# .###.',
+    'И': '#...# #...# #..## #.#.# ##..# #...# #...#',
+    'Й': '.#.#. #...# #..## #.#.# ##..# #...# #...#',
+    'К': '#...# #..#. #.#.. ##... #.#.. #..#. #...#',
+    'Л': '..### .#..# .#..# .#..# .#..# .#..# #...#',
+    'М': '#...# ##.## #.#.# #.#.# #...# #...# #...#',
+    'Н': '#...# #...# #...# ##### #...# #...# #...#',
+    'О': '.###. #...# #...# #...# #...# #...# .###.',
+    'П': '##### #...# #...# #...# #...# #...# #...#',
+    'Р': '####. #...# #...# ####. #.... #.... #....',
+    'С': '.###. #...# #.... #.... #.... #...# .###.',
+    'Т': '##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..',
+    'У': '#...# #...# #...# .#### ....# #...# .###.',
+    'Ф': '..#.. .###. #.#.# #.#.# #.#.# .###. ..#..',
+    'Х': '#...# #...# .#.#. ..#.. .#.#. #...# #...#',
+    'Ц': '#..#. #..#. #..#. #..#. #..#. #..#. ##### ....#',
+    'Ч': '#...# #...# #...# .#### ....# ....# ....#',
+    'Ш': '#.#.# #.#.# #.#.# #.#.# #.#.# #.#.# #####',
+    'Щ': '#.#.# #.#.# #.#.# #.#.# #.#.# #.#.# ##### ....#',
+    'Ъ': '##... .#... .#... .###. .#..# .#..# .###.',
+    'Ы': '#...# #...# #...# ##..# #.#.# #.#.# ##..#',
+    'Ь': '#.... #.... #.... ####. #...# #...# ####.',
+    'Э': '.###. #...# ....# .#### ....# #...# .###.',
+    'Ю': '#..#. #.#.# #.#.# ###.# #.#.# #.#.# #..#.',
+    'Я': '.#### #...# #...# .#### ..#.# .#..# #...#',
+    '0': '.###. #...# #..## #.#.# ##..# #...# .###.',
+    '1': '..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.',
+    '2': '.###. #...# ....# ..##. .#... #.... #####',
+    '3': '##### ...#. ..#.. ...#. ....# #...# .###.',
+    '4': '...#. ..##. .#.#. #..#. ##### ...#. ...#.',
+    '5': '##### #.... ####. ....# ....# #...# .###.',
+    '6': '..##. .#... #.... ####. #...# #...# .###.',
+    '7': '##### ....# ...#. ..#.. .#... .#... .#...',
+    '8': '.###. #...# #...# .###. #...# #...# .###.',
+    '9': '.###. #...# #...# .#### ....# ...#. .##..',
+    ' ': '..... ..... ..... ..... ..... ..... .....',
+    '.': '..... ..... ..... ..... ..... ..... ..#..',
+    ',': '..... ..... ..... ..... ..... ..#.. ..#.. .#...',
+    ':': '..... ..#.. ..#.. ..... ..#.. ..#.. .....',
+    '!': '..#.. ..#.. ..#.. ..#.. ..#.. ..... ..#..',
+    '?': '.###. #...# ....# ..##. ..#.. ..... ..#..',
+    '-': '..... ..... ..... .###. ..... ..... .....',
+    '—': '..... ..... ..... ##### ..... ..... .....',
+    '·': '..... ..... ..... ..#.. ..... ..... .....',
+    '<': '...#. ..#.. .#... #.... .#... ..#.. ...#.',
+    '>': '.#... ..#.. ...#. ....# ...#. ..#.. .#...',
+    '←': '..... ..#.. .#... ##### .#... ..#.. .....',
+    '→': '..... ..#.. ...#. ##### ...#. ..#.. .....',
+    '↑': '..#.. .###. #.#.# ..#.. ..#.. ..#.. ..#..',
+    '↓': '..#.. ..#.. ..#.. ..#.. #.#.# .###. ..#..',
+    '+': '..... ..#.. ..#.. ##### ..#.. ..#.. .....',
+    '(': '...#. ..#.. .#... .#... .#... ..#.. ...#.',
+    ')': '.#... ..#.. ...#. ...#. ...#. ..#.. .#...',
+    '$': '..#.. .#### #.#.. .###. ..#.# ####. ..#..'
+  };
+  Object.keys(UPPER).forEach(k => { if (!GLYPHS[k]) GLYPHS[k] = UPPER[k].split(' '); });
   const textCache = {};
-  function pixelText(str) {
-    if (textCache[str]) return textCache[str];
+  function pixelText(str, color) {
+    const key = str + '|' + (color || '#111');
+    if (textCache[key]) return textCache[key];
     const chars = [...str], c = document.createElement('canvas'), g = c.getContext('2d');
-    c.width = chars.length * 6 - 1; c.height = 8;
-    g.fillStyle = '#111';
-    chars.forEach((ch, k) => (GLYPHS[ch] || GLYPHS[' ']).forEach((row, y) => {
+    c.width = Math.max(1, chars.length * 6 - 1); c.height = 8;
+    g.fillStyle = color || '#111';
+    chars.forEach((ch, k) => (GLYPHS[ch] || GLYPHS[ch.toUpperCase()] || GLYPHS[' ']).forEach((row, y) => {
       for (let x = 0; x < 5; x++) if (row[x] === '#') g.fillRect(k * 6 + x, y, 1, 1);
     }));
-    return (textCache[str] = c);
+    return (textCache[key] = c);
+  }
+  // пиксельная строка с ореолами каналов, как всё остальное на экране
+  function drawText(str, x, y, sc, color, align) {
+    const t = pixelText(str, color), w = t.width * sc, h = t.height * sc;
+    const X = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x);
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha *= 0.45;
+    ctx.drawImage(pixelText(str, '#ff2a50'), X - 2, y, w, h);
+    ctx.drawImage(pixelText(str, '#2a9cff'), X + 2, y, w, h);
+    ctx.globalAlpha /= 0.45;
+    ctx.drawImage(t, X, y, w, h);
+    return w;
   }
   function drawBubble(g) {
     const txt = pixelText('Надо что-то делать!'), sc = Math.max(2, Math.round(C / 9));
@@ -550,6 +683,7 @@
     };
     piece = null;
     sfx(wolf.caught.kind === 'dollar' ? 'coin' : 'catch');
+    addScore(wolf.caught.kind === 'dollar' ? 100 : 20);
   }
 
   function onKey(e) {
@@ -561,6 +695,9 @@
     if (!muted) audio();
     lastAct = clock;
     if (!piece) return;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') used.move = true;
+    if (k === 'ArrowUp') used.rotate = true;
+    if (k === ' ') used.drop = true;
     if (k === 'ArrowLeft') move(-1);
     else if (k === 'ArrowRight') move(1);
     else if (k === 'ArrowUp') rotate(1);
@@ -606,7 +743,7 @@
       wolf.t += dt;
       if (!wolf.talk && wolf.t > 0.3 && wolf.t < wolf.stay) wolfCatch();
       if (wolf.caught) wolf.caught.t += dt;
-      if (!wolf.talk && wolf.t > wolf.stay - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); }
+      if (!wolf.talk && wolf.t > wolf.stay - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); hint('edge', 'ВОЛК ЛОВИТ ТОЛЬКО У КРАЯ ПОЛЯ'); }
       if (wolf.t > wolf.stay + 0.4) wolf = null;
     }
     // подсказка волка: первая фигура почти на полу, а игрок ничего не трогал;
@@ -617,6 +754,21 @@
       if (!firstHint && spawned === 1 && lastAct === 0 && low >= rows - 3) { firstHint = true; callWolf(side, true); nextHint = clock + 25 + Math.random() * 20; }
       else if (clock - lastAct > 18 && clock > nextHint && firstHint) { callWolf(side, true); nextHint = clock + 22 + Math.random() * 30; }
       else if (!firstHint && lastAct > 0) firstHint = true; // игрок уже играет — первая подсказка не нужна
+    }
+    // подсказки: по времени — то, чем игрок ещё не пользовался
+    if (clock > 3 && !used.move) hint('move', '← → ДВИГАТЬ ФИГУРУ');
+    if (clock > 8 && !used.rotate) hint('rotate', '↑ ПОВЕРНУТЬ');
+    if (clock > 13 && !used.drop) hint('drop', 'ПРОБЕЛ — УРОНИТЬ СРАЗУ');
+    if (clock > 18 && !used.fire) hint('fire', 'ЛЕВАЯ КНОПКА — ВЫСТРЕЛ');
+    if (clock > 26 && !used.wheel) hint('wheel', 'КОЛЁСИКО — ЛИСТАТЬ ТИТРЫ');
+    if (clock > 34 && !used.wolf) hint('wolf', 'ПРАВАЯ КНОПКА — ПОЗВАТЬ ВОЛКА');
+    if (hintNow) { hintNow.t += dt; if (hintNow.t > 4.2) { hintNow = null; hintGap = 2.5; } }
+    else if (hintGap > 0) hintGap -= dt;
+    else if (hintQueue.length) {
+      const h = hintQueue.shift();
+      // подсказка про то, чем игрок уже успел воспользоваться, не нужна
+      const done = { move: used.move, rotate: used.rotate, drop: used.drop, fire: used.fire, wheel: used.wheel, wolf: used.wolf };
+      if (!done[h.key]) { hintNow = { key: h.key, text: h.text, t: 0 }; hintsShown[h.key] = true; }
     }
     // бабочка
     if (!fly && clock > 10) fly = newFly();
@@ -646,7 +798,7 @@
     rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const c = pal[r[i]]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); } });
   }
   function drawDollar(x, y, scale) {
-    const p = C / 4 * (scale || 1);
+    const p = C / 8 * (scale || 1);
     const pulse = 0.6 + 0.4 * Math.sin(clock * 7);
     // свечение — ступенчатыми пиксельными ореолами
     ctx.fillStyle = 'rgba(255,214,60,' + (0.10 * pulse) + ')'; ctx.fillRect(x - p * 3, y - p * 2, p * 14, p * 16);
@@ -662,7 +814,7 @@
   }
   function draw() {
     const W = canvas.width, H = canvas.height;
-    const k = shakeT > 0 ? shakeT / 0.3 : 0;
+    const k = shakeT > 0 && !REDUCE ? shakeT / 0.3 : 0;
     const sx = shake ? (Math.random() - 0.5) * 2 * shake * k : 0, sy = shake ? (Math.random() - 0.5) * 2 * shake * k : 0;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
@@ -709,12 +861,38 @@
       if (q > 0.7) { ctx.fillStyle = 'rgba(230,220,255,' + Math.max(0, (1 - q) * 2) + ')'; ctx.fillRect(r.x - 3, r.y - 3, 6, 6); }
     });
     const p = C / 5;
-    sprite(['.....##.....', '....####....', '.##########.', '############', '############'], shipX - 6 * p, H - C * 1.6, p, '#5cf25c');
+    // кораблик стоит нижним краем на нижней кромке экрана; серый — читается на цветных фигурах
+    spriteMulti(['.....aa.....', '....aaaa....', '.aaaaaaaaaa.', '############', '############'], shipX - 6 * p, H - 5 * p, p, { a: '#d2d6dc', '#': '#8e949c' });
     bullets.forEach(b => { ctx.fillStyle = b.rico ? '#ffd27a' : '#e8ffe8'; ctx.fillRect(Math.round(b.x - 1.5), Math.round(b.y), 3, Math.round(C * (b.rico ? 0.3 : 0.6))); });
     sparks.forEach(s => { ctx.globalAlpha = Math.max(0, Math.min(1, s.t * 2)); ctx.fillStyle = s.c; const z = s.s || 4; ctx.fillRect(Math.round(s.x), Math.round(s.y), z, z); });
     ctx.globalAlpha = 1;
     if (clearing && clearing.rows.length >= 4 && Math.floor(clearing.t / CLEAR_STEP) % 2 === 0) {
       ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(0, 0, cols * C, H);
+    }
+    // счёт вверху поля: как в «космических захватчиках» (СЧЁТ<1>, РЕКОРД) и в тетрисе (РЯДЫ-000)
+    const fw = cols * C;
+    // размер пикселя текста — чтобы три подписи помещались в ширину поля (на телефоне мельче)
+    const ts = Math.max(1, Math.min(Math.round(C / 12), Math.floor(fw / 165))), lh = 8 * ts;
+    // если поле заходит под верхнее меню сайта (телефон), счёт — ниже меню
+    const nav = document.getElementById('scenes-toggle'), nr = nav && nav.getBoundingClientRect();
+    const pad = ts * 3, top0 = nr && nr.width && nr.right > fx0 ? nr.bottom + 6 : pad;
+    const z = (n, k) => String(n).padStart(k, '0');
+    drawText('СЧЁТ<1>', pad, top0, ts, '#e9e9e2');
+    drawText(z(score, 6), pad, top0 + lh + ts * 2, ts, '#ffffff');
+    drawText('РЕКОРД', fw / 2, top0, ts, '#e9e9e2', 'center');
+    drawText(z(hi, 6), fw / 2, top0 + lh + ts * 2, ts, '#ffffff', 'center');
+    drawText('РЯДЫ-' + z(lines, 3), fw - pad, top0, ts, '#e9e9e2', 'right');
+    // подсказка — плашка под счётом
+    if (hintNow) {
+      const a = Math.min(1, hintNow.t / 0.25, (4.2 - hintNow.t) / 0.4);
+      ctx.save(); ctx.globalAlpha = Math.max(0, a);
+      const tw = pixelText(hintNow.text).width * ts, bw = Math.min(fw - 8, tw + ts * 8), bh = lh + ts * 6, by = top0 + lh * 2 + ts * 8;
+      const bx = (fw - bw) / 2;
+      ctx.fillStyle = 'rgba(8,8,12,0.82)'; ctx.fillRect(bx, by, bw, bh);
+      ctx.fillStyle = '#e8c547'; ctx.fillRect(bx, by, bw, ts); ctx.fillRect(bx, by + bh - ts, bw, ts); ctx.fillRect(bx, by, ts, bh); ctx.fillRect(bx + bw - ts, by, ts, bh);
+      const sc2 = tw > bw - ts * 6 ? Math.max(1, ts - 1) : ts;
+      drawText(hintNow.text, fw / 2, by + ts * 3, sc2, '#f4efd8', 'center');
+      ctx.restore();
     }
     // волк — в координатах экрана
     ctx.setTransform(1, 0, 0, 1, sx, sy);
@@ -766,6 +944,8 @@
       resize(false);
       offset = 0; extra = 0; bullets = []; sparks = []; falling = []; sucks = []; rings = []; piece = null; wolf = null; areT = 0;
       clock = 0; lastAct = 0; firstHint = false; nextHint = 0; spawned = 0; fly = null;
+      score = 0; lines = 0; hintNow = null; hintsShown = {}; hintQueue = []; hintGap = 0;
+      Object.keys(used).forEach(k => { used[k] = false; });
       last = 0;
       raf = requestAnimationFrame(loop);
     }
@@ -783,11 +963,16 @@
     const page = document.querySelector('.scene-page.current');
     const ts = document.getElementById('title-screen');
     const reading = !(typeof editorMode !== 'undefined' && editorMode) && (!ts || ts.classList.contains('hidden'));
-    if (reading && isCreditsPage(page)) start(page); else stop();
+    if (reading && isCreditsPage(page)) start(page);
+    else {
+      stop();
+      // в редакторе текст титров — обычные строки на странице сцены
+      if (typeof editorMode !== 'undefined' && editorMode && isCreditsPage(page)) ensureBlock(page);
+    }
   }
   window.Credits = {
     sync, isCreditsPage,
-    _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct }),
+    _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; },
     _lock: () => lock(false),

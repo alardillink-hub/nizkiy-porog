@@ -1524,3 +1524,14 @@ body.credits-on .nav-arrows { z-index: 45; }
 #credits .credits-sound.is-off { color: #777; }
 #credits .credits-sound.is-off .x { display: inline; }
 #credits .credits-sound.is-off .w1, #credits .credits-sound.is-off .w2 { display: none; }
+
+/* Титры в редакторе: блок с текстом титров заметен и подписан */
+.editor-mode .credits-text { position: relative; margin-top: 2.6rem; padding: 3.2rem 1rem 1rem; border: 1px dashed rgba(212, 175, 55, 0.5); border-radius: 6px; }
+.editor-mode .credits-text::before {
+  content: 'текст титров — при чтении плывёт, как в кино. Жирная строка — название, реплика — подзаголовок, табличка — должность, пустая строка — пауза';
+  position: absolute; left: 1rem; right: 1rem; top: 0.45rem; font-size: 0.72rem; line-height: 1.35; color: var(--np-dim); pointer-events: none;
+}
+/* звук игры — справа под значками, не мешает счёту */
+#credits .credits-sound { left: auto !important; right: 1.2rem; top: 3.4rem !important; transform: none !important; }
+#credits .credits-help { display: none; }
+@media (max-width: 700px) { #credits .credits-sound { top: auto !important; bottom: 0.9rem; right: auto; left: 0.75rem !important; } }
