@@ -1571,6 +1571,31 @@ function saveRating(stars, comment) {
 
 // ── Окно оценки ──────────────────────────────────────────
 const RATE_WORDS = ['поставьте оценку', 'мимо', 'так себе', 'нормально', 'хорошо', 'зашло'];
+// Подсказка в поле комментария под число звёзд: каждый раз, когда меняется число, — случайная из своего набора.
+const RATE_HINT_DEFAULT = 'Пара слов о сцене — по желанию';
+const RATE_HINTS = [null,
+  ['Скукота и вторичность...', 'Впечатление такое, будто это писал уставший кондиционер...', 'Я честно пытался, но...', 'Верните мне эти пять минут...', 'Даже кот вышел из комнаты...', 'Где-то тут потерялся смысл, и я за ним не пошёл...'],
+  ['Ну такое...', 'Местами смешно, местами я проверял телефон...', 'Задумка есть, но...', 'Впечатление такое, будто сцену дописывали в маршрутке...', 'Две звезды, и одна из них из жалости...'],
+  ['Нормально. Ни холодно, ни жарко...', 'Читать можно, если не ждать чуда...', 'Пару раз хмыкнул. Это уже что-то...', 'Неплохо, но мама говорила, бывает лучше...', 'Средне, зато честно...'],
+  ['Хорошо! Особенно момент, где...', 'Улыбался как дурак, пока читал...', 'До шедевра одной шутки не хватило...', 'Перечитал бы. Может, даже вслух...', 'Крепко! Только вот это место...'],
+  ['Потрясающе!', 'Это гениально, я плакал и смеялся одновременно...', 'Хочу ещё. Немедленно...', 'Впечатление такое, будто сценарий написал я, только лучше...', 'Пять звёзд, и я бы дал шестую, но её нету...', 'Распечатаю и повешу на холодильник...']
+];
+let rateHintN = -1;
+function setRateHint(n) {
+  if (n === rateHintN) return;
+  rateHintN = n;
+  const box = document.getElementById('rate-comment');
+  if (!box) return;
+  const pool = RATE_HINTS[n];
+  let t = RATE_HINT_DEFAULT;
+  if (pool) {
+    // не повторять подряд ту же фразу
+    const prev = box.dataset.placeholder;
+    const opts = pool.filter(x => x !== prev);
+    t = opts[Math.floor(Math.random() * opts.length)];
+  }
+  box.dataset.placeholder = t;
+}
 const ratePlaque = document.getElementById('rate-plaque');
 const starsEl = document.getElementById('stars');
 let hoverRating = 0, rateOpener = null;
@@ -1583,6 +1608,7 @@ function paintStars(n, preview) {
     s.setAttribute('aria-checked', String(v === currentRating));
     s.tabIndex = v === (currentRating || 1) ? 0 : -1;
   });
+  setRateHint(n || 0);
   const lab = document.getElementById('rate-label');
   if (lab) { lab.textContent = RATE_WORDS[n] || RATE_WORDS[0]; lab.classList.toggle('is-set', !!n); lab.classList.remove('is-bad'); }
 }
@@ -1590,6 +1616,7 @@ function openRate(btn) {
   ratingSceneIdx = parseInt(btn.dataset.scene);
   rateOpener = btn;
   currentRating = 0;
+  rateHintN = -1;
   paintStars(0);
   document.getElementById('rate-comment').innerHTML = '';
   const t = document.getElementById('rate-scene');
