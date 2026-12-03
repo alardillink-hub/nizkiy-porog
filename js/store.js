@@ -148,7 +148,12 @@ function setSaveStatus(text, kind) {
 function saveState() {
   try {
     if (window.restoreScrambles) window.restoreScrambles();
+    // Текст эпизода ещё не загружен (титул, заставка, «Текст не загрузился») — снимать нечего.
+    // Иначе пустой снимок уходит на сервер и затирает сценарий.
+    const box = document.getElementById('scene-container');
+    if (!box || box.querySelector('.load-fail') || !box.querySelector('.scene-page')) return;
     const data = serializeEpisode(currentEpisode).map(s => ({ title: s.title, html: s.html }));
+    if (!data.length && !store.allowEmpty) return;
     // держим модель в актуальном виде: на неё опираются список сцен и удаление сцены
     scenes.length = 0;
     data.forEach(s => scenes.push(s));
@@ -187,11 +192,18 @@ async function flushSave() {
     const gateDirty = store.ls.get('np-gate-dirty') === '1';
     if (!eps.length && (titleDirty || gateDirty)) eps = [null];
     for (const ep of eps) {
-      const draft = ep ? readDraft(ep) : null;
+      let draft = ep ? readDraft(ep) : null;
       const body = { action: 'save', token: getToken() };
       if (titleDirty && typeof collectTitle === 'function') body.title = collectTitle();
       if (gateDirty && window.Gate) body.gate = Gate.collect();
-      if (draft) {
+      // Последний рубеж: эпизод, в котором на сервере были сцены, пустым не отправляем,
+      // если пользователь сам не удалил последнюю сцену.
+      if (draft && (!Array.isArray(draft.scenes) || !draft.scenes.length) && !store.allowEmpty && (store.rev[ep] || 0) > 0) {
+        console.warn('пустой эпизод ' + ep + ' не отправлен');
+        store.ls.set(draftKey(ep), JSON.stringify(Object.assign({}, draft, { dirty: false })));
+        draft = null;
+        if (!body.title && !body.gate) continue;
+      } else if (draft) {
         Object.assign(body, {
           episode: ep, scenes: draft.scenes,
           baseRev: draft.legacy ? (store.rev[ep] || 0) : draft.baseRev,
@@ -219,6 +231,7 @@ async function flushSave() {
       }
     }
     store.forceNext = false;
+    store.allowEmpty = false;
     setSaveStatus('сохранено · гугл-док обновится через минуту', 'ok');
     scheduleDocSync();
   } catch (e) {
@@ -284,7 +297,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'hidden' || !hasToken()) return;
   dirtyEpisodes().forEach(ep => {
     const d = readDraft(ep);
-    if (!d || d.legacy) return;
+    if (!d || d.legacy || !Array.isArray(d.scenes) || (!d.scenes.length && !store.allowEmpty)) return;
     const body = JSON.stringify({ action: 'save', token: getToken(), episode: ep, scenes: d.scenes, baseRev: d.baseRev, name: episodeName(ep) });
     try { navigator.sendBeacon(API_URL, new Blob([body], { type: 'text/plain;charset=utf-8' })); } catch (e) {}
   });

@@ -1119,6 +1119,7 @@ document.getElementById('confirm-yes')?.addEventListener('click', () => {
   } else if (action === 'del-scene') {
     saveState(); // снимок текущего текста, чтобы перерисовка не откатила правки
     scenes.splice(currentScene, 1);
+    if (!scenes.length) store.allowEmpty = true; // удалили последнюю сцену сами — пустой эпизод можно сохранить
     episodes[currentEpisode] = scenes;
     renderScenes();
     populateScenesList();
