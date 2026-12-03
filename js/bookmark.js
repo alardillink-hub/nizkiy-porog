@@ -455,13 +455,18 @@
   function markUrl(m) {
     return location.origin + location.pathname + '#bm=' + [m.episode, m.scene, m.line, m.off].join('-');
   }
-  function download(name, text, type) {
+  // Safari пишет файл под временным именем «….download» и дописывает его, пока ссылка жива.
+  // Раньше ссылку гасили через полсекунды — файл так и оставался недокачанным «.download».
+  // Теперь ссылка живёт минуту, а тип — простой поток байт, чтобы браузер не менял расширение.
+  function download(name, text) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
     a.download = name;
+    a.rel = 'noopener';
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
   }
   document.getElementById('shortcut-yes')?.addEventListener('click', () => {
     const m = getMark();
@@ -472,10 +477,9 @@
     const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
     if (mac) {
       download('Низкий порог — дочитать.webloc',
-        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>URL</key><string>' + url.replace(/&/g, '&amp;') + '</string></dict></plist>\n',
-        'application/x-apple-plist');
+        '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<dict>\n\t<key>URL</key>\n\t<string>' + url.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</string>\n</dict>\n</plist>\n');
     } else {
-      download('Низкий порог — дочитать.url', '[InternetShortcut]\r\nURL=' + url + '\r\n', 'application/octet-stream');
+      download('Низкий порог — дочитать.url', '[InternetShortcut]\r\nURL=' + url + '\r\n');
     }
     if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
   });
@@ -506,6 +510,14 @@
   // loadEpisode зовёт обе функции; ссылка из ярлыка главнее сохранённой закладки
   window.restoreBookmark = function () {
     const h = fromHash();
+    // ярлык ведёт в другой эпизод — сначала открыть его (loadEpisode снова вызовет эту функцию)
+    if (h && typeof currentEpisode !== 'undefined' && h.episode !== currentEpisode && typeof loadEpisode === 'function'
+        && document.querySelector('.episode-item[data-ep="' + h.episode + '"]') && restoreBookmark._ep !== h.episode) {
+      restoreBookmark._ep = h.episode;
+      document.querySelectorAll('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === h.episode));
+      loadEpisode(h.episode);
+      return;
+    }
     if (h) {
       const saved = getMark();
       // ярлык со своим местом: показываем его и запоминаем как закладку
