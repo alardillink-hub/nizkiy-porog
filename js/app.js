@@ -1337,6 +1337,17 @@ function showScene(idx, direction) {
   updateNav();
   if (scenesPanel.classList.contains('open')) populateScenesList();
   window.Credits?.sync(); // сцена «Титры» — свой экран
+  titlesSong(pages[idx], pages[idx - 1]);
+}
+
+// Титры второго эпизода: если на входе ничего не звучит, включается песня из сцены перед ними.
+// Уже играющая музыка (любая) продолжает играть. Только эти титры, не общее правило; в редакторе — нет.
+function titlesSong(page, prev) {
+  if (editorMode || currentEpisode !== 2 || !prev || !window.Credits?.isCreditsPage(page)) return;
+  const busy = [...document.querySelectorAll('audio, video')].some(m => !m.paused && !m.ended);
+  if (busy) return;
+  const btn = prev.querySelector('.player button[onclick*="togglePlay"]');
+  if (btn && btn.closest('.player').querySelector('audio')) window.togglePlay(btn);
 }
 
 if (prevBtn) prevBtn.addEventListener('click', () => showScene(currentScene - 1, 'prev'));
