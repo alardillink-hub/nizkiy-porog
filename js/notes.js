@@ -73,8 +73,27 @@
       });
     });
     box.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
+    stripStyles(box);
     box.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; a.removeAttribute('style'); });
     return box;
+  }
+
+  // Браузер, склеивая абзацы (Backspace после картинки или пустой строки), заворачивает текст
+  // в <span style="font-size…; line-height…"> — и у абзаца сбивается кегль и интервал.
+  // Такие обёртки снимаем, а инлайн-стили у текстовых тегов стираем: оформление сноски — только из CSS.
+  function stripStyles(root) {
+    const bad = [...root.querySelectorAll('[style], font')].filter(n => !n.closest('figure.note-media, .player'));
+    if (!bad.length) return; // ничего не трогаем — выделение остаётся как было
+    const sel = getSelection();
+    const r = sel.rangeCount && root.contains(sel.anchorNode) ? sel.getRangeAt(0) : null;
+    const keep = r && [r.startContainer, r.startOffset, r.endContainer, r.endOffset];
+    bad.forEach(n => {
+      if (n.tagName === 'FONT' || (n.tagName === 'SPAN' && !n.className)) n.replaceWith(...n.childNodes);
+      else n.removeAttribute('style');
+    });
+    if (keep && keep[0].isConnected && keep[2].isConnected) {
+      try { const nr = document.createRange(); nr.setStart(keep[0], keep[1]); nr.setEnd(keep[2], keep[3]); sel.removeAllRanges(); sel.addRange(nr); } catch (e) {}
+    }
   }
 
   function serialize(root) {
@@ -83,6 +102,7 @@
     box.querySelectorAll('.is-selected').forEach(n => n.classList.remove('is-selected'));
     ImageFx.cleanHtml(box);
     box.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
+    stripStyles(box);
     box.querySelectorAll('[class=""]').forEach(n => n.removeAttribute('class'));
     box.querySelectorAll('[style=""]').forEach(n => n.removeAttribute('style'));
     box.querySelectorAll('.np-blank').forEach(n => { n.classList.remove('np-blank'); if (!n.className) n.removeAttribute('class'); });
@@ -719,7 +739,38 @@
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideUrl(); restoreCaret(); }
   });
 
-  body.addEventListener('input', updateSave);
+  body.addEventListener('input', () => { stripStyles(body); updateSave(); });
+  // Backspace в начале абзаца / Delete в конце: пустую строку рядом убираем сами,
+  // а картинку не трогаем (раньше браузер мог стереть её вместе со строкой).
+  body.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.ctrlKey || e.metaKey || e.altKey) return;
+    const sel = getSelection();
+    if (!sel.rangeCount || !sel.isCollapsed || !body.contains(sel.anchorNode)) return;
+    let top = sel.anchorNode === body ? body.childNodes[sel.anchorOffset] || null : sel.anchorNode;
+    while (top && top.parentNode !== body) top = top.parentNode;
+    if (!top) return;
+    const back = e.key === 'Backspace';
+    const edge = document.createRange();
+    if (back) { edge.setStart(top, 0); edge.setEnd(sel.anchorNode, sel.anchorOffset); }
+    else { edge.setStart(sel.anchorNode, sel.anchorOffset); edge.setEnd(top, top.nodeType === 3 ? top.length : top.childNodes.length); }
+    if (edge.toString() !== '' && !(top.nodeType === 1 && isBlank(top))) return; // курсор не на краю абзаца
+    let nb = back ? top.previousSibling : top.nextSibling;
+    while (nb && nb.nodeType === 3 && !nb.textContent.trim()) nb = back ? nb.previousSibling : nb.nextSibling;
+    if (!nb) return;
+    if (nb.nodeType === 1 && nb.matches('figure.note-media')) {
+      e.preventDefault();
+      const other = back ? top.nextSibling : top.previousSibling;
+      if (top.nodeType === 1 && isBlank(top) && other && !(other.nodeType === 1 && other.matches('figure'))) {
+        top.remove();
+        const r = document.createRange();
+        r.selectNodeContents(other); r.collapse(back);
+        sel.removeAllRanges(); sel.addRange(r);
+        updateSave();
+      }
+      return;
+    }
+    if (isBlank(nb)) { e.preventDefault(); nb.remove(); updateSave(); }
+  });
   body.addEventListener('paste', async (e) => {
     const items = [...(e.clipboardData?.items || [])];
     const imgItem = items.find(i => i.type.startsWith('image/'));
