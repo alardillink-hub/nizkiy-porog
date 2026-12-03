@@ -837,6 +837,20 @@ function normalizeScene(root) {
     outer.replaceWith(...parts);
     changed = true;
   }
+  // 1а. чужие блоки (вставка из документов): заголовки, абзацы, пункты списков → обычные строки.
+  // Свой заголовок сцены (h2.scene-title) не трогаем — его ставят кнопкой.
+  root.querySelectorAll('h1, h2:not(.scene-title), h3, h4, h5, h6, p, li, blockquote, pre, dt, dd').forEach(el => {
+    if (el.closest(NORM_KEEP)) return;
+    const d = document.createElement('div');
+    d.className = 'action-line';
+    while (el.firstChild) d.appendChild(el.firstChild);
+    if (!d.firstChild) d.appendChild(document.createElement('br'));
+    el.replaceWith(d);
+    changed = true;
+  });
+  root.querySelectorAll('ul, ol, dl').forEach(el => { if (!el.closest(NORM_KEEP)) { el.replaceWith(...el.childNodes); changed = true; } });
+  // обёртка гугл-дока <b style="font-weight:normal" id="docs-internal-guid…"> — не жирный, убрать
+  root.querySelectorAll('b[id^="docs-internal-guid"], span[id^="docs-internal-guid"]').forEach(el => { el.replaceWith(...el.childNodes); changed = true; });
   // 1б. эффект, обернувший целые строки (старый тройной щелчок), — внутрь строк, одним блоком
   root.querySelectorAll('span[data-scramble], span[data-glitch], span[data-censor], span[data-bloom], span[data-shake]').forEach(sp => {
     const lines = [...sp.children].filter(c => c.matches(NORM_LINE + ', div.plaque'));
@@ -902,6 +916,76 @@ function normalizeScene(root) {
   }
   return changed;
 }
+
+// ── Вставка в сцену ──────────────────────────────────────
+// Текст из документов, сайтов, гугл-дока приходит со своими заголовками, абзацами и
+// оформлением. Вставляем только строки сайта: заголовки и абзацы — обычными строками,
+// жирный, курсив и зачёркнутый — сохраняются; реплики и таблички, скопированные
+// с самого сайта, — тоже. Заголовок сцены сам не появляется: его ставит кнопка.
+function pasteToLines(html, text) {
+  const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  if (!html) return text.replace(/\r/g, '').split('\n').map(t => ({ cls: '', html: esc(t) }));
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const BLOCK = /^(P|DIV|H[1-6]|LI|BLOCKQUOTE|PRE|TR|DT|DD|FIGCAPTION|SECTION|ARTICLE|HEADER|FOOTER|UL|OL|DL|TABLE|TBODY|THEAD)$/;
+  const SKIP = /^(SCRIPT|STYLE|META|TITLE|LINK|IMG|VIDEO|AUDIO|IFRAME|CANVAS|SVG|OBJECT|BUTTON|INPUT|SELECT|TEXTAREA|NOSCRIPT)$/;
+  const LB = '\u2028', BB = '\u2029', EMPTY = '\u0002', CLS = '\u0001'; // перенос, граница абзаца, пустой абзац
+  function inl(n) {
+    if (n.nodeType === 3) return esc(n.data.replace(/[\s ]+/g, ' '));
+    if (n.nodeType !== 1) return '';
+    const tag = n.tagName;
+    if (SKIP.test(tag) || n.classList.contains('rate-wrap') || n.classList.contains('bookmark-ribbon')) return '';
+    if (tag === 'BR') return LB;
+    if (n.classList.contains('footnote') && n.dataset.note !== undefined) return n.outerHTML; // сноска с сайта
+    const inner = [...n.childNodes].map(inl).join('');
+    if (BLOCK.test(tag)) {
+      const c = n.classList;
+      const cls = c.contains('dialogue-line') ? 'dialogue-line' : c.contains('name') ? 'name' : c.contains('plaque') ? 'plaque' : '';
+      const body = inner.replace(new RegExp(LB + '+$'), ''); // <br> в конце абзаца — не новая строка
+      if (!body.replace(/[\u2028\u2029\s]/g, '') && !/<(b|i|s)>/.test(body)) return BB + EMPTY + BB;
+      return BB + (cls ? CLS + cls + CLS : '') + body + BB;
+    }
+    const st = n.style || {};
+    const bold = /^(B|STRONG)$/.test(tag) ? !/^(normal|[1-5]00)$/.test(st.fontWeight || '') : /^(bold|bolder|[6-9]00)$/.test(st.fontWeight || '');
+    const ital = /^(I|EM)$/.test(tag) || st.fontStyle === 'italic';
+    const strike = /^(S|STRIKE|DEL)$/.test(tag) || /line-through/.test(st.textDecoration || st.textDecorationLine || '');
+    let out = inner;
+    if (!out.replace(new RegExp(LB, 'g'), '').trim()) return out;
+    if (tag === 'SPAN' && n.classList.contains('dialogue-line')) out = '<span class="dialogue-line">' + out + '</span>';
+    if (strike) out = '<s>' + out + '</s>';
+    if (ital) out = '<i>' + out + '</i>';
+    if (bold) out = '<b>' + out + '</b>';
+    return out;
+  }
+  const flat = inl(doc.body).replace(new RegExp(BB + '+', 'g'), BB);
+  let lines = flat.split(new RegExp('[' + LB + BB + ']')).map(l => {
+    let cls = '';
+    const m = l.match(new RegExp('^' + CLS + '([a-z-]+)' + CLS));
+    if (m) { cls = m[1]; l = l.slice(m[0].length); }
+    return { cls, html: l === EMPTY ? '' : l.replace(new RegExp(CLS + '[a-z-]+' + CLS, 'g'), '').replace(/^ +| +$/g, '') };
+  });
+  // пустые строки по краям не нужны; подряд идущие пустые — одна
+  while (lines.length && !lines[0].html) lines.shift();
+  while (lines.length && !lines[lines.length - 1].html) lines.pop();
+  lines = lines.filter((l, i) => l.html || (i > 0 && lines[i - 1].html));
+  return lines;
+}
+document.addEventListener('paste', e => {
+  if (!editorMode) return;
+  const page = e.target.closest && e.target.closest('.scene-page');
+  if (!page || e.target.closest('#fn-editor, #comment-input, .insert-wrap')) return;
+  const dt = e.clipboardData;
+  if (!dt) return;
+  const html = dt.getData('text/html'), text = dt.getData('text/plain');
+  if (!html && !text) return; // файл и т. п. — как раньше
+  e.preventDefault();
+  const lines = pasteToLines(html, text || '');
+  if (!lines.length) return;
+  const one = lines.length === 1 && !lines[0].cls;
+  const out = one ? lines[0].html : lines.map(l => '<div class="' + (l.cls || 'action-line') + '">' + (l.html || '<br>') + '</div>').join('');
+  document.execCommand('insertHTML', false, out);
+  normalizeScene(page);
+  dropEmptyTitles(page);
+}, true);
 // Стёртый заголовок браузер оставляет пустой строкой-заголовком с чертой.
 // Такая строка становится обычной, курсор остаётся в ней.
 function dropEmptyTitles(page) {
@@ -2309,7 +2393,20 @@ function fxWrap(range) {
   const hosts = [];
   segs.forEach(r => {
     const span = document.createElement('span');
-    try { span.appendChild(r.extractContents()); r.insertNode(span); hosts.unshift(span); } catch (e) { console.error(e); }
+    try {
+      span.appendChild(r.extractContents()); r.insertNode(span);
+      // кусок целиком — одна реплика/табличка/жирный: эффект кладём внутрь, иначе
+      // их собственный цвет перекроет цвет эффекта (бирюза не была видна)
+      for (let k = 0; k < 4; k++) {
+        const kids = [...span.childNodes].filter(n => n.nodeType === 1 || n.data.trim());
+        const only = kids.length === 1 && kids[0].nodeType === 1 ? kids[0] : null;
+        if (!only || !only.matches('span.dialogue-line, span.plaque, .plaque:not(div), b, i, s, strong, em')) break;
+        span.replaceWith(only);
+        while (only.firstChild) span.appendChild(only.firstChild);
+        only.appendChild(span);
+      }
+      hosts.unshift(span);
+    } catch (e) { console.error(e); }
   });
   if (hosts.length > 1) {
     const g = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
