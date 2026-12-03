@@ -39,6 +39,7 @@
   const COLORS = { I: '#3cbcfc', O: '#f8b800', T: '#b853f8', S: '#58d854', Z: '#f83800', J: '#4462fc', L: '#fc7460' };
   const KEYS = Object.keys(PIECES);
   let C = 24, cols = 40, rows = 30, board = [], piece = null, fallT = 0, lockT = 0, falling = [];
+  let clearing = null, areT = 0; // анимация стирания рядов и пауза перед новой фигурой
   let shipX = 0, shipTX = 0, bullets = [], sparks = [], fireHeld = false, fireT = 0;
   let wolf = null; // { side, t, caught }
   const FALL = 0.62;               // секунд на ряд — неспешно
@@ -86,6 +87,7 @@
       case 'lock': tone('square', 140, 90, 0.08, 0.25); noise(0.06, 0.25, 1800, 300); break;
       case 'drop': tone('triangle', 220, 60, 0.14, 0.4); noise(0.1, 0.3, 2500, 200); break;
       case 'line': [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.07, 0.2, i * 0.06)); break;
+      case 'tetris': [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone('square', f, f, 0.08, 0.22, i * 0.05)); noise(0.3, 0.2, 4000, 400, 0.05); break;
       case 'shoot': tone('square', 1500, 260, 0.12, 0.16); break;
       case 'hit': noise(0.18, 0.45, 3200, 150); tone('square', 180, 60, 0.12, 0.18); break;
       case 'wolf': tone('square', 1800, 1800, 0.04, 0.12); tone('square', 1800, 1800, 0.04, 0.12, 0.09); break;
@@ -162,6 +164,7 @@
     C = Math.max(16, Math.min(34, Math.round(H / 26)));
     const nc = Math.floor(W / C), nr = Math.floor(H / C);
     const old = board;
+    clearing = null; // размер поля поменялся — анимация стирания прерывается
     board = Array.from({ length: nr }, (_, y) => Array.from({ length: nc }, (_, x) => {
       if (!keep || !old.length) return null;
       const oy = old.length - (nr - y); // прижимаем стопку ко дну
@@ -201,20 +204,40 @@
       const x = piece.x + cx, y = piece.y + cy;
       if (y < 0) over = true; else board[y][x] = piece.color;
     });
+    const lowRow = Math.max(...piece.cells.map(([, cy]) => piece.y + cy));
     piece = null;
-    // полные ряды стираются, всё выше опускается
-    for (let y = rows - 1; y >= 0; y--) {
-      if (board[y].every(Boolean)) {
-        board[y].forEach((c, x) => burst((x + 0.5) * C, (y + 0.5) * C, c, 2));
-        sfx('line');
-        board.splice(y, 1); board.unshift(Array(cols).fill(null)); y++;
-      }
+    if (over) { collapse(); return; }
+    // как в NES: полные ряды стираются анимацией из 5 шагов по 4 кадра (от середины к краям),
+    // игра на это время замирает; потом всё, что выше, опускается на число стёртых рядов
+    const full = [];
+    for (let y = 0; y < rows; y++) if (board[y].every(Boolean)) full.push(y);
+    if (full.length) {
+      clearing = { rows: full, t: 0 };
+      sfx(full.length >= 4 ? 'tetris' : 'line');
+      return;
     }
-    if (over || board[1].some(Boolean)) collapse();
+    are(lowRow);
+    if (board[1].some(Boolean)) collapse();
+  }
+  // пауза перед следующей фигурой (ARE): у дна 10 кадров, за каждые 4 ряда выше — ещё 2, не больше 18
+  function are(lowRow) {
+    const fromBottom = rows - 1 - lowRow;
+    areT = Math.min(18, 10 + (fromBottom < 2 ? 0 : 2 * Math.ceil((fromBottom - 1) / 4))) / 60;
+  }
+  const CLEAR_STEP = 4 / 60, CLEAR_STEPS = 5;
+  function finishClear() {
+    const rs = clearing.rows;
+    rs.forEach(y => board[y].forEach((c, x) => c && burst((x + 0.5) * C, (y + 0.5) * C, c, 1)));
+    // «наивная гравитация»: ряды выше просто сдвигаются вниз, висящие кубики не осыпаются
+    board = board.filter((_, y) => !rs.includes(y));
+    while (board.length < rows) board.unshift(Array(cols).fill(null));
+    clearing = null;
+    are(Math.max(...rs));
   }
   // нагромождение до верха: всё, что лежит, проваливается вниз за край экрана
   function collapse() {
     sfx('collapse');
+    clearing = null;
     for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (board[y][x]) {
       falling.push({ x: x * C, y: y * C, vy: 40 + Math.random() * 120, vx: (Math.random() - 0.5) * 30, c: board[y][x] });
       board[y][x] = null;
@@ -293,7 +316,9 @@
     roll.style.transform = 'translate(-50%, ' + Math.round(H - offset) + 'px)';
 
     // фигуры
-    if (!piece && !falling.length) spawn();
+    if (clearing) { clearing.t += dt; if (clearing.t >= CLEAR_STEP * CLEAR_STEPS) finishClear(); }
+    if (areT > 0) areT -= dt;
+    if (!piece && !falling.length && !clearing && areT <= 0) spawn();
     if (piece) {
       fallT += dt;
       if (fallT >= FALL) {
@@ -407,7 +432,21 @@
   function draw() {
     const W = canvas.width, H = canvas.height;
     ctx.clearRect(0, 0, W, H);
-    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (board[y][x]) block(x * C, y * C, board[y][x]);
+    // стираемые ряды пустеют от середины к краям, по шагу на каждые 4 кадра
+    const gone = clearing ? Math.min(CLEAR_STEPS, Math.floor(clearing.t / CLEAR_STEP) + 1) * Math.ceil(cols / 2 / CLEAR_STEPS) : 0;
+    const mid = (cols - 1) / 2;
+    for (let y = 0; y < rows; y++) {
+      const wiping = clearing && clearing.rows.includes(y);
+      for (let x = 0; x < cols; x++) {
+        if (!board[y][x]) continue;
+        if (wiping && Math.abs(x - mid) < gone) continue;
+        block(x * C, y * C, board[y][x]);
+      }
+    }
+    // «тетрис» (4 ряда сразу) — экран мигает, как на NES
+    if (clearing && clearing.rows.length >= 4 && Math.floor(clearing.t / CLEAR_STEP) % 2 === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(0, 0, W, H);
+    }
     if (piece) {
       // тень падения
       let gy = 0; while (!collides(piece, 0, gy + 1)) gy++;
@@ -485,5 +524,5 @@
     const reading = !(typeof editorMode !== 'undefined' && editorMode) && (!ts || ts.classList.contains('hidden'));
     if (reading && isCreditsPage(page)) start(page); else stop();
   }
-  window.Credits = { sync, isCreditsPage, _state: () => ({ active, offset, extra, cols, rows, piece, board, wolf, bullets }) };
+  window.Credits = { sync, isCreditsPage, _state: () => ({ active, offset, extra, cols, rows, piece, board, wolf, bullets, clearing, areT }), _lockNow: () => lock() };
 })();
