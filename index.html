@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
 <link rel="preload" href="fonts/courier-prime.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=68">
+<link rel="stylesheet" href="css/style.css?v=69">
 <style>#title-screen .title-block,#title-screen .enter-block{opacity:0}html.title-ready #title-screen .title-block,html.title-ready #title-screen .enter-block{opacity:1}</style></head>
 <body>
 <div id="align-guides" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:110;"></div>
@@ -142,6 +142,13 @@
     <dt><kbd>B</kbd></dt><dd>При чтении — закладка на строку в верхней трети экрана.</dd>
     <dt><kbd>Esc</kbd></dt><dd>Закрыть панель.</dd>
   </dl>
+  <section class="help-restore">
+    <h4>Восстановить текст из копии</h4>
+    <p>Файл копии — на Google Диске: «Низкий порог — данные сайта.json» (Управление версиями) или папка «Низкий порог — резервные копии». Титул и заставка не меняются, только текст эпизодов.</p>
+    <button type="button" class="np-btn" id="restore-btn">выбрать файл копии…</button>
+    <input type="file" id="restore-file" accept=".json,application/json" hidden>
+    <p id="restore-msg" class="fn-hint" aria-live="polite"></p>
+  </section>
 </div>
 <div id="undo-bar" role="status">
   <button id="undo-btn" type="button" disabled aria-label="отменить последнюю правку (Ctrl+Z)"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 1.8 5.2l2.7 2.7"/><path d="M2 5.2h6.3a3.7 3.7 0 0 1 0 7.4H6"/></svg><span>отменить</span><span class="undo-count"></span></button>
@@ -298,7 +305,7 @@
 
 <script src="js/effects.js?v=31"></script>
 <script src="js/imagefx.js?v=1"></script>
-<script src="js/store.js?v=11"></script>
+<script src="js/store.js?v=12"></script>
 <script src="js/format.js?v=5"></script>
 <script src="js/app.js?v=124"></script>
 <script src="js/notes.js?v=8"></script>

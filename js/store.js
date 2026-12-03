@@ -444,3 +444,38 @@ function onAuthLost() {
   setSaveStatus('вход истёк — правки ждут в браузере', 'bad');
   if (typeof showLogin === 'function') showLogin('Вход истёк. Правки целы, войди ещё раз, и они уйдут на сайт.');
 }
+
+
+// ── Восстановление из резервной копии ─────────────────────
+// Файл данных сайта (или его копия) → эпизоды с текстом отправляются на сервер поверх текущих.
+// Титул и заставку не трогаем.
+(function () {
+  const btn = document.getElementById('restore-btn'), input = document.getElementById('restore-file'), msg = document.getElementById('restore-msg');
+  if (!btn || !input) return;
+  const say = (t, bad) => { if (msg) { msg.textContent = t; msg.classList.toggle('is-bad', !!bad); } };
+  btn.addEventListener('click', () => { if (!hasToken()) { say('Сначала войдите в редактор.', true); return; } input.value = ''; input.click(); });
+  input.addEventListener('change', async () => {
+    const f = input.files && input.files[0];
+    if (!f) return;
+    let data;
+    try { data = JSON.parse(await f.text()); } catch (e) { say('Это не файл данных сайта.', true); return; }
+    const eps = Object.keys((data && data.episodes) || {}).filter(ep => Array.isArray(data.episodes[ep].scenes) && data.episodes[ep].scenes.length);
+    if (!eps.length) { say('В файле нет эпизодов с текстом.', true); return; }
+    const when = data.updatedAt ? new Date(data.updatedAt).toLocaleString('ru-RU') : 'неизвестно когда';
+    const list = eps.map(ep => 'эпизод ' + ep + ': ' + data.episodes[ep].scenes.length + ' сцен').join(', ');
+    if (!confirm('Восстановить текст из копии (сохранена ' + when + ')?\n\n' + list + '\n\nТекущий текст этих эпизодов на сайте заменится.')) return;
+    say('Восстанавливаю…');
+    try {
+      for (const ep of eps) {
+        const src = data.episodes[ep];
+        const res = await apiPost({ action: 'save', token: getToken(), episode: ep, scenes: src.scenes.map(s => ({ title: s.title || '', html: s.html || '' })), name: src.name || episodeName(ep), force: true });
+        if (res.error === 'auth') { onAuthLost(); return; }
+        if (!res.ok) throw new Error(res.error || 'save');
+        store.rev[ep] = res.rev;
+        store.ls.del(draftKey(ep));
+      }
+      say('Готово: ' + list + '. Перезагружаю страницу…');
+      setTimeout(() => location.reload(), 1200);
+    } catch (e) { console.error(e); say('Не получилось: ' + e.message + '. Проверьте связь и повторите.', true); }
+  });
+})();

@@ -1644,3 +1644,8 @@ html[data-theme="light"] #rate-plaque { background: #fbfaf6; box-shadow: 0 0 0 1
 .rate-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .rate-btn:disabled { cursor: default; opacity: 0.6; }
 @media (max-width: 480px) { #rate-plaque { padding: 20px; gap: 16px; } .rate-foot .np-btn { flex: 1; } }
+
+.help-restore { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--np-line); display: flex; flex-direction: column; gap: 8px; }
+.help-restore h4 { margin: 0; font-size: 0.9rem; }
+.help-restore p { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--np-dim); }
+.help-restore .np-btn { align-self: flex-start; }
