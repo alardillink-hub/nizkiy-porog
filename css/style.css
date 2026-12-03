@@ -1168,14 +1168,20 @@ html[data-theme="light"] ::highlight(bmd-1), html[data-theme="light"] ::highligh
   padding: 12px 32px; border-radius: 3px; cursor: pointer;
 }
 #gate .g-btn:hover { background: rgba(212, 175, 55, 0.08); }
-#gate .g-btn:focus-visible, #gate .g-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#gate .g-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #gate .g-input {
   width: min(280px, 80vw); padding: 12px 16px; text-align: center;
   font: inherit; font-size: 1rem; letter-spacing: 0.1em;
   color: #ccc; background: #060607; border: 1px solid #2a2a2e; border-radius: 3px;
 }
 html[data-theme="light"] #gate .g-input { background: #fff; color: #1a1a18; border-color: #ccc; }
-#gate .g-input:focus { outline: none; border-color: var(--accent); }
+#gate .g-input:focus, #gate .g-input:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* Edge и старые браузеры вставляют в поле пароля кнопку-«глаз» и крестик: они отъедают место справа,
+   и надпись, выровненная по центру, съезжает влево. Прячем их. */
+#gate .g-input::-ms-reveal, #gate .g-input::-ms-clear { display: none; }
+#gate .g-input::-webkit-credentials-auto-fill-button, #gate .g-input::-webkit-contacts-auto-fill-button { visibility: hidden; position: absolute; right: 0; }
+/* хвостовой разрядкой последней буквы текст чуть уезжает влево — уравниваем отступ слева */
+#gate .g-input { padding-left: calc(16px + 0.1em); }
 #gate .g-msg { min-height: 1.5em; font-size: 0.95rem; color: var(--text-dim); transition: opacity 0.18s ease; }
 #gate.g-leaving { cursor: default; }
 @keyframes gShake { 0%,100% { translate: 0; } 20% { translate: -6px; } 40% { translate: 5px; } 60% { translate: -3px; } 80% { translate: 2px; } }
