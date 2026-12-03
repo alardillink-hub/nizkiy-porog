@@ -257,6 +257,7 @@ function undo() {
 }
 
 function applyFormat(cmd) {
+  if (!cmd) return;
   const sel = window.getSelection();
   if (!sel.rangeCount || sel.isCollapsed) return;
   if (cmd === 'footnote') {
@@ -554,6 +555,7 @@ if (undoBtn) undoBtn.addEventListener('click', () => { if (!undoBtn.disabled) un
 
 document.querySelectorAll('#toolbar button').forEach(btn => {
   btn.addEventListener('mousedown', e => e.preventDefault());
+  if (!btn.dataset.cmd) return; // кнопки эффектов обрабатываются отдельно (ниже), форматирование им не нужно
   btn.addEventListener('click', e => {
     e.preventDefault();
     e.stopPropagation();
