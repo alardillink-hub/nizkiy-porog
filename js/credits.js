@@ -1,13 +1,16 @@
 // ── Сцена «Титры» ────────────────────────────────────────
 // Сцена с заголовком «ТИТРЫ» при чтении становится одним экраном: по нему, как в кино,
 // снизу вверх ползут титры. Колёсико прокручивает их вперёд или назад, потом они
-// плавно возвращаются к обычной скорости. На фоне тускло идёт игра:
-//   • сверху падают фигуры тетриса (← → двигать, ↑ повернуть, ↓ быстрее, пробел — уронить),
-//     ложатся внизу, полные ряды стираются; если стопка дошла до верха — проваливается вниз;
-//   • внизу летает кораблик, левая кнопка мыши — выстрел, попадание выбивает кусок фигуры;
-//   • правая кнопка — у ближнего края экрана появляется волк с корзинкой и ловит фигуру,
-//     если та падает вдоль этого края.
-// Всё рисуется крупными пикселями и пропускается через фильтр старого кинескопа.
+// плавно возвращаются к обычной скорости. Поверх титров идёт игра в узком поле по центру:
+//   • фигуры тетриса (← → двигать, ↑ повернуть, ↓ быстрее, пробел — уронить); полные ряды
+//     стираются как на NES; стопка до верха проваливается вниз;
+//   • удар фигуры о пол трясёт камеру и поднимает пыль;
+//   • кроме фигур падают грузы: светящийся доллар и чёрная дыра — она при ударе
+//     затягивает в точку соседние кубики;
+//   • кораблик внизу: левая кнопка — выстрел; середину фигуры пули выбивают, от крайних
+//     кубиков рикошетят, как от брони, и фигура проворачивается от удара;
+//   • правая кнопка — у края поля появляется волк с корзинкой и ловит груз у этого края.
+// Всё крупными пикселями, через фильтр старого кинескопа.
 // В редакторе сцена остаётся обычной страницей, чтобы её можно было править.
 (function () {
   const PLACEHOLDER = [
@@ -28,24 +31,26 @@
   let root = null, canvas = null, ctx = null, roll = null, active = false, raf = 0, last = 0;
 
   // ── титры ──
-  const BASE_SPEED = 34;          // пикселей в секунду, как в кино
+  const BASE_SPEED = 34;
   let offset = 0, extra = 0, rollH = 0;
 
-  // ── игра ──
+  // ── поле ──
   const PIECES = {
     I: [[0, 1], [1, 1], [2, 1], [3, 1]], O: [[1, 0], [2, 0], [1, 1], [2, 1]], T: [[0, 1], [1, 1], [2, 1], [1, 0]],
     S: [[1, 0], [2, 0], [0, 1], [1, 1]], Z: [[0, 0], [1, 0], [1, 1], [2, 1]], J: [[0, 0], [0, 1], [1, 1], [2, 1]], L: [[2, 0], [0, 1], [1, 1], [2, 1]],
   };
   const COLORS = { I: '#3cbcfc', O: '#f8b800', T: '#b853f8', S: '#58d854', Z: '#f83800', J: '#4462fc', L: '#fc7460' };
   const KEYS = Object.keys(PIECES);
-  let C = 24, cols = 40, rows = 30, board = [], piece = null, fallT = 0, lockT = 0, falling = [];
-  let clearing = null, areT = 0; // анимация стирания рядов и пауза перед новой фигурой
+  // грузы: доллар (2×3 клетки) и чёрная дыра (шар 3×3 без углов)
+  const DOLLAR_CELLS = [[0, 0], [1, 0], [0, 1], [1, 1], [0, 2], [1, 2]];
+  const HOLE_CELLS = [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2]];
+  let C = 24, cols = 16, rows = 30, fx0 = 0, board = [], piece = null, fallT = 0, lockT = 0, falling = [];
+  let clearing = null, areT = 0;
   let shipX = 0, shipTX = 0, bullets = [], sparks = [], fireHeld = false, fireT = 0;
-  let wolf = null; // { side, t, caught }
-  const FALL = 0.62;               // секунд на ряд — неспешно
+  let wolf = null, sucks = [], rings = [], shake = 0, shakeT = 0, clock = 0;
+  const FALL = 0.62;
 
-
-  // ── звук: синтез в духе 8-битных приставок и электронных игрушек (Web Audio, без файлов) ──
+  // ── звук: синтез в духе 8-битных приставок и электронных игрушек ──
   const SOUND_KEY = 'np-credits-sound';
   let actx = null, master = null, muted = false;
   try { muted = localStorage.getItem(SOUND_KEY) === 'off'; } catch (e) {}
@@ -86,13 +91,18 @@
       case 'rotate': tone('square', 520, 700, 0.05, 0.18); break;
       case 'lock': tone('square', 140, 90, 0.08, 0.25); noise(0.06, 0.25, 1800, 300); break;
       case 'drop': tone('triangle', 220, 60, 0.14, 0.4); noise(0.1, 0.3, 2500, 200); break;
+      case 'thud': tone('triangle', 120, 45, 0.18, 0.45); noise(0.22, 0.35, 900, 120); break;
       case 'line': [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.07, 0.2, i * 0.06)); break;
       case 'tetris': [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone('square', f, f, 0.08, 0.22, i * 0.05)); noise(0.3, 0.2, 4000, 400, 0.05); break;
       case 'shoot': tone('square', 1500, 260, 0.12, 0.16); break;
       case 'hit': noise(0.18, 0.45, 3200, 150); tone('square', 180, 60, 0.12, 0.18); break;
+      case 'ricochet': tone('square', 2600, 1700, 0.09, 0.14); tone('triangle', 3400, 2200, 0.12, 0.08, 0.02); break;
       case 'wolf': tone('square', 1800, 1800, 0.04, 0.12); tone('square', 1800, 1800, 0.04, 0.12, 0.09); break;
       case 'catch': tone('square', 2300, 2300, 0.05, 0.14); tone('square', 3000, 3000, 0.07, 0.14, 0.07); break;
+      case 'coin': tone('square', 988, 988, 0.07, 0.2); tone('square', 1319, 1319, 0.38, 0.2, 0.07); break;
+      case 'poof': [1568, 1319, 1047].forEach((f, i) => tone('square', f, f, 0.05, 0.1, i * 0.04)); break;
       case 'miss': tone('square', 400, 200, 0.18, 0.14); break;
+      case 'hole': tone('sine', 220, 30, 1.0, 0.5); tone('sawtooth', 90, 25, 0.9, 0.14); noise(0.9, 0.3, 300, 40); break;
       case 'collapse': noise(1.1, 0.5, 1600, 60); tone('sawtooth', 300, 40, 1.0, 0.16); break;
     }
   }
@@ -107,6 +117,7 @@
       b.title = m ? 'включить звук игры' : 'выключить звук игры';
     }
   }
+
   function build() {
     root = document.createElement('div');
     root.id = 'credits';
@@ -114,16 +125,18 @@
     root.setAttribute('aria-label', 'Титры');
     root.hidden = true;
     root.innerHTML =
-'<div class="crt"><canvas class="crt-game"></canvas><div class="crt-scan"></div><div class="crt-vignette"></div></div>' +
       '<div class="credits-roll" aria-live="off"></div>' +
+      '<canvas class="crt-game"></canvas>' +
+      '<div class="crt-scan"></div><div class="crt-vignette"></div>' +
       '<button type="button" class="credits-sound" aria-pressed="true"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h3l4-3v10l-4-3H3z"/><path class="w1" d="M12.5 6.5a3.5 3.5 0 0 1 0 5"/><path class="w2" d="M14.5 4.5a6.3 6.3 0 0 1 0 9"/><path class="x" d="M12.5 6.5l4 5M16.5 6.5l-4 5"/></svg></button>' +
       '<p class="credits-help">колёсико — листать · ← → ↑ ↓ пробел — фигуры · левая кнопка — выстрел · правая — волк</p>';
     document.body.appendChild(root);
     canvas = root.querySelector('canvas');
     ctx = canvas.getContext('2d');
     roll = root.querySelector('.credits-roll');
-    root.querySelector('.credits-sound').addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); if (!muted) { audio(); sfx('rotate'); } });
-    root.querySelector('.credits-sound').addEventListener('mousedown', e => e.stopPropagation());
+    const snd = root.querySelector('.credits-sound');
+    snd.addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); if (!muted) { audio(); sfx('rotate'); } });
+    snd.addEventListener('mousedown', e => e.stopPropagation());
     setMuted(muted);
 
     root.addEventListener('wheel', e => {
@@ -131,7 +144,7 @@
       const d = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
       extra = Math.max(-1400, Math.min(1400, extra + d * 2.2));
     }, { passive: false });
-    root.addEventListener('mousemove', e => { shipTX = e.clientX; });
+    root.addEventListener('mousemove', e => { shipTX = e.clientX - fx0; });
     root.addEventListener('pointerdown', () => { if (!muted) audio(); }, true);
     root.addEventListener('mousedown', e => {
       if (e.target.closest('a, button')) return;
@@ -140,12 +153,11 @@
     });
     window.addEventListener('mouseup', () => { fireHeld = false; });
     root.addEventListener('contextmenu', e => e.preventDefault());
-    // касания: вести пальцем — кораблик, касание — выстрел, двумя пальцами — волк
     root.addEventListener('touchstart', e => {
-      const t = e.touches[0]; shipTX = t.clientX;
+      const t = e.touches[0]; shipTX = t.clientX - fx0;
       if (e.touches.length >= 2) callWolf(t.clientX < window.innerWidth / 2 ? 'left' : 'right'); else fire();
     }, { passive: true });
-    root.addEventListener('touchmove', e => { shipTX = e.touches[0].clientX; }, { passive: true });
+    root.addEventListener('touchmove', e => { shipTX = e.touches[0].clientX - fx0; }, { passive: true });
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', () => { if (active) resize(true); });
     document.addEventListener('visibilitychange', () => { last = 0; });
@@ -158,68 +170,99 @@
       '<div class="cr-' + k + '">' + t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</div>').join('');
   }
 
-  // ── поле ──
+  // Узкое поле по центру: боковые панели (эпизоды, сцены, сноски) на него не заходят
+  function panelWidth() {
+    let w = 0;
+    document.querySelectorAll('#menu, #scenes-panel, .side-panel').forEach(el => {
+      const v = parseFloat(getComputedStyle(el).width) || 0;
+      if (v < window.innerWidth * 0.6) w = Math.max(w, v);
+    });
+    return w;
+  }
   function resize(keep) {
     const W = window.innerWidth, H = window.innerHeight;
-    C = Math.max(16, Math.min(34, Math.round(H / 26)));
-    const nc = Math.floor(W / C), nr = Math.floor(H / C);
+    clearing = null;
+    C = Math.max(16, Math.min(32, Math.round(H / 26)));
+    const free = W - 2 * (panelWidth() + 12);
+    const nc = Math.max(10, Math.min(18, Math.floor(free / C)));
+    const nr = Math.floor(H / C);
     const old = board;
-    clearing = null; // размер поля поменялся — анимация стирания прерывается
     board = Array.from({ length: nr }, (_, y) => Array.from({ length: nc }, (_, x) => {
       if (!keep || !old.length) return null;
-      const oy = old.length - (nr - y); // прижимаем стопку ко дну
+      const oy = old.length - (nr - y);
       return oy >= 0 && old[oy] && x < old[oy].length ? old[oy][x] : null;
     }));
     cols = nc; rows = nr;
-    canvas.width = cols * C; canvas.height = rows * C;
-    canvas.style.width = cols * C + 'px'; canvas.style.height = rows * C + 'px';
-    if (!shipX) shipX = shipTX = W / 2;
-    if (piece && (piece.x + 4 > cols)) piece.x = Math.max(0, cols - 4);
+    fx0 = Math.round((W - cols * C) / 2);
+    canvas.width = W; canvas.height = H;
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    if (!shipX) shipX = shipTX = cols * C / 2;
+    if (piece && piece.x + 4 > cols) piece.x = Math.max(0, cols - 4);
   }
+
   function spawn() {
-    const k = KEYS[Math.random() * KEYS.length | 0];
-    const cells = PIECES[k].map(c => c.slice());
-    const x = Math.floor(Math.random() * Math.max(1, cols - 4));
-    piece = { k, cells, x, y: -2, color: COLORS[k] };
-    if (collides(piece, 0, 1)) collapse(); // стопка у самого верха — проваливается
+    const r = Math.random();
+    let p;
+    if (r < 0.09) p = { kind: 'dollar', k: '$', cells: DOLLAR_CELLS.map(c => c.slice()), color: '#ffd84a' };
+    else if (r < 0.15) p = { kind: 'hole', k: 'hole', cells: HOLE_CELLS.map(c => c.slice()), color: '#14101c' };
+    else { const k = KEYS[Math.random() * KEYS.length | 0]; p = { kind: 'tetro', k, cells: PIECES[k].map(c => c.slice()), color: COLORS[k] }; }
+    p.x = Math.floor(Math.random() * Math.max(1, cols - 3));
+    p.y = -3;
+    piece = p;
   }
   const solid = (x, y) => x < 0 || x >= cols || y >= rows || (y >= 0 && board[y][x]);
   function collides(p, dx, dy, cells) {
     return (cells || p.cells).some(([cx, cy]) => solid(p.x + cx + dx, p.y + cy + dy));
   }
-  function rotate() {
-    if (!piece || piece.k === 'O') return;
+  // dir: 1 — по часовой, −1 — против
+  function rotate(dir) {
+    if (!piece || piece.kind !== 'tetro' || piece.k === 'O') return false;
+    dir = dir || 1;
     const xs = piece.cells.map(c => c[0]), ys = piece.cells.map(c => c[1]);
     const px = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), py = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
-    const rot = piece.cells.map(([x, y]) => [px - (y - py), py + (x - px)]);
-    for (const kick of [0, -1, 1, -2, 2]) if (!collides(piece, kick, 0, rot)) { piece.cells = rot; piece.x += kick; lockT = 0; sfx('rotate'); return; }
+    const rot = piece.cells.map(([x, y]) => dir > 0 ? [px - (y - py), py + (x - px)] : [px + (y - py), py - (x - px)]);
+    for (const kick of [0, -1, 1, -2, 2]) if (!collides(piece, kick, 0, rot)) { piece.cells = rot; piece.x += kick; lockT = 0; sfx('rotate'); return true; }
+    return false;
   }
   function move(dx) { if (piece && !collides(piece, dx, 0)) { piece.x += dx; lockT = 0; sfx('move'); } }
-  function hardDrop() { if (!piece) return; while (!collides(piece, 0, 1)) piece.y++; sfx('drop'); lock(true); }
-  function lock(quiet) {
-    if (!piece) return;
-    if (!quiet) sfx('lock');
-    let over = false;
-    piece.cells.forEach(([cx, cy]) => {
-      const x = piece.x + cx, y = piece.y + cy;
-      if (y < 0) over = true; else board[y][x] = piece.color;
+  function hardDrop() { if (!piece) return; while (!collides(piece, 0, 1)) piece.y++; lock(true); }
+
+  // удар о пол: тряска камеры и пыль из-под кубиков, касающихся нижнего края
+  function floorImpact(p, hard) {
+    const onFloor = p.cells.filter(([, cy]) => p.y + cy === rows - 1);
+    if (!onFloor.length) return false;
+    shake = Math.max(shake, hard ? 7 : 4); shakeT = 0.28;
+    onFloor.forEach(([cx]) => {
+      const x = (p.x + cx) * C;
+      for (let i = 0; i < 7; i++) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        sparks.push({ x: x + Math.random() * C, y: rows * C - 4, vx: side * (40 + Math.random() * 140), vy: -(20 + Math.random() * 90),
+          t: 0.5 + Math.random() * 0.4, c: Math.random() < 0.5 ? '#a79a83' : '#c7bba3', s: 3 + (Math.random() * 3 | 0), g: 120, dust: true });
+      }
     });
-    const lowRow = Math.max(...piece.cells.map(([, cy]) => piece.y + cy));
+    return true;
+  }
+  function lock(hard) {
+    if (!piece) return;
+    const p = piece;
+    const lowRow = Math.max(...p.cells.map(([, cy]) => p.y + cy));
     piece = null;
+    const floor = floorImpact(p, hard);
+    if (p.kind === 'dollar') { // доллар не ложится — рассыпается искрами
+      p.cells.forEach(([cx, cy]) => burst((p.x + cx + 0.5) * C, (p.y + cy + 0.5) * C, '#ffe066', 4));
+      sfx('poof'); are(lowRow); return;
+    }
+    if (p.kind === 'hole') { blackHole(p); are(lowRow); return; }
+    sfx(floor ? 'thud' : hard ? 'drop' : 'lock');
+    let over = false;
+    p.cells.forEach(([cx, cy]) => { const x = p.x + cx, y = p.y + cy; if (y < 0) over = true; else board[y][x] = p.color; });
     if (over) { collapse(); return; }
-    // как в NES: полные ряды стираются анимацией из 5 шагов по 4 кадра (от середины к краям),
-    // игра на это время замирает; потом всё, что выше, опускается на число стёртых рядов
     const full = [];
     for (let y = 0; y < rows; y++) if (board[y].every(Boolean)) full.push(y);
-    if (full.length) {
-      clearing = { rows: full, t: 0 };
-      sfx(full.length >= 4 ? 'tetris' : 'line');
-      return;
-    }
+    if (full.length) { clearing = { rows: full, t: 0 }; sfx(full.length >= 4 ? 'tetris' : 'line'); return; }
     are(lowRow);
     if (board[1].some(Boolean)) collapse();
   }
-  // пауза перед следующей фигурой (ARE): у дна 10 кадров, за каждые 4 ряда выше — ещё 2, не больше 18
   function are(lowRow) {
     const fromBottom = rows - 1 - lowRow;
     areT = Math.min(18, 10 + (fromBottom < 2 ? 0 : 2 * Math.ceil((fromBottom - 1) / 4))) / 60;
@@ -228,13 +271,11 @@
   function finishClear() {
     const rs = clearing.rows;
     rs.forEach(y => board[y].forEach((c, x) => c && burst((x + 0.5) * C, (y + 0.5) * C, c, 1)));
-    // «наивная гравитация»: ряды выше просто сдвигаются вниз, висящие кубики не осыпаются
     board = board.filter((_, y) => !rs.includes(y));
     while (board.length < rows) board.unshift(Array(cols).fill(null));
     clearing = null;
     are(Math.max(...rs));
   }
-  // нагромождение до верха: всё, что лежит, проваливается вниз за край экрана
   function collapse() {
     sfx('collapse');
     clearing = null;
@@ -244,15 +285,54 @@
     }
     if (piece) { piece.cells.forEach(([cx, cy]) => falling.push({ x: (piece.x + cx) * C, y: (piece.y + cy) * C, vy: 80, vx: 0, c: piece.color })); piece = null; }
   }
+  // чёрная дыра: кубики вокруг места удара закручиваются и исчезают в точке
+  function blackHole(p) {
+    const ox = p.x + 1.5, oy = p.y + 1.5, cx = ox * C, cy = oy * C, R = 4.6;
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      if (!board[y][x]) continue;
+      const dx = x + 0.5 - ox, dy = y + 0.5 - oy, d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      sucks.push({ x0: x * C, y0: y * C, a: Math.atan2(dy, dx), d: d * C, c: board[y][x], t: -d * 0.04, cx, cy });
+      board[y][x] = null;
+    }
+    p.cells.forEach(([qx, qy]) => sucks.push({ x0: (p.x + qx) * C, y0: (p.y + qy) * C, a: Math.atan2(qy - 1, qx - 1), d: Math.hypot(qx - 1, qy - 1) * C, c: '#191226', t: 0, cx, cy, hole: true }));
+    rings.push({ x: cx, y: cy, t: 0 });
+    shake = Math.max(shake, 6); shakeT = 0.45;
+    sfx('hole');
+  }
 
-  // ── кораблик и выстрелы ──
-  function fire() { bullets.push({ x: shipX, y: window.innerHeight - C * 2.1 }); sfx('shoot'); }
-  function burst(x, y, c, n) { for (let i = 0; i < (n || 6); i++) sparks.push({ x, y, vx: (Math.random() - 0.5) * 260, vy: (Math.random() - 0.8) * 260, t: 0.5, c }); }
+  // ── кораблик и пули ──
+  function fire() { bullets.push({ x: shipX, y: window.innerHeight - C * 2.1, vx: 0, vy: -620 }); sfx('shoot'); }
+  function burst(x, y, c, n, speed) {
+    for (let i = 0; i < (n || 6); i++) sparks.push({ x, y, vx: (Math.random() - 0.5) * (speed || 260), vy: (Math.random() - 0.8) * (speed || 260), t: 0.5, c, s: 4, g: 500 });
+  }
+  function sparksAt(x, y, dirX) {
+    for (let i = 0; i < 9; i++) sparks.push({ x, y, vx: dirX * (80 + Math.random() * 220) + (Math.random() - 0.5) * 80, vy: 40 + Math.random() * 200,
+      t: 0.25 + Math.random() * 0.2, c: Math.random() < 0.5 ? '#fff6c0' : '#ffb030', s: 2 + (Math.random() * 2 | 0), g: 700 });
+  }
   function hitPiece(b) {
-    if (!piece) return false;
+    if (!piece || b.rico) return false;
     const gx = Math.floor(b.x / C), gy = Math.floor(b.y / C);
     const i = piece.cells.findIndex(([cx, cy]) => piece.x + cx === gx && piece.y + cy === gy);
     if (i < 0) return false;
+    if (piece.kind === 'hole') { burst((gx + 0.5) * C, (gy + 0.5) * C, '#6a3cff', 5, 120); return true; } // пули тонут в дыре
+    if (piece.kind === 'dollar') {
+      piece.cells.forEach(([cx, cy]) => burst((piece.x + cx + 0.5) * C, (piece.y + cy + 0.5) * C, '#ffe066', 5));
+      piece = null; sfx('poof'); return true;
+    }
+    const xs = piece.cells.map(c => c[0]), minX = Math.min(...xs), maxX = Math.max(...xs);
+    const cx = piece.cells[i][0];
+    if (cx === minX || cx === maxX) {
+      // броня: пуля отскакивает, фигура проворачивается от удара, летят искры
+      const leftSide = maxX === minX ? b.x < (gx + 0.5) * C : cx === minX;
+      const dir = leftSide ? 1 : -1; // удар снизу по левому краю поднимает его — поворот по часовой
+      b.rico = true; b.vx = (leftSide ? -1 : 1) * (260 + Math.random() * 120); b.vy = 300 + Math.random() * 140;
+      b.y = (gy + 1) * C + 1;
+      sparksAt(b.x, b.y, leftSide ? -1 : 1);
+      sfx('ricochet');
+      rotate(dir);
+      return false; // пуля улетает рикошетом
+    }
     piece.cells.splice(i, 1);
     burst((gx + 0.5) * C, (gy + 0.5) * C, piece.color, 10);
     sfx('hit');
@@ -261,18 +341,79 @@
   }
 
   // ── волк с корзинкой ──
+  const WOLF_STAY = 1.5;
   function callWolf(side) {
     if (wolf && wolf.t < WOLF_STAY) return;
     wolf = { side, t: 0, caught: null };
     sfx('wolf');
   }
-  const WOLF_STAY = 1.5;
-  // ловит фигуру, которая падает над корзинкой (у края экрана)
+  // свой пиксельный волк (не мультяшный персонаж): # мех, + тень, o глаз и нос, w грудь
+  const WOLF = [
+    '......#......#..........',
+    '......##....##..........',
+    '......#+#..#+#..........',
+    '......#++##++#..........',
+    '.....##########.........',
+    '.....####o######........',
+    '.....############.......',
+    '.....##############.....',
+    '.....###############oo..',
+    '......######++++++++....',
+    '......########+.........',
+    '.......######...........',
+    '.......#wwww##..........',
+    '......##wwwww##.........',
+    '.....###wwwww######.....',
+    '....####wwwww########...',
+    '..+.####wwwww##.....##..',
+    '.++.###wwwwww##.........',
+    '++..###wwwwww##.........',
+    '+...###wwwwww##.........',
+    '.....###wwww###.........',
+    '.....##########.........',
+    '.....####..####.........',
+    '.....###....###.........',
+    '.....###....###.........',
+    '.....###....###.........',
+    '.....##......##.........',
+    '.....##......##.........',
+    '....###......###........',
+    '...####.....#####.......',
+  ];
+  const BASKET = [
+    'bbbbbbbbbbbbbbbbbb',
+    'bdbdbdbdbdbdbdbdbd',
+    '.bbbbbbbbbbbbbbbb.',
+    '.bdbdbdbdbdbdbdbd.',
+    '..bbbbbbbbbbbbbb..',
+    '..bdbdbdbdbdbdbd..',
+    '...bbbbbbbbbbbb...',
+  ];
+  const WOLF_PAL = { '#': '#c9d4b8', '+': '#8f9a80', 'o': '#2a2e26', 'w': '#e4e8d6', 'b': '#d8b070', 'd': '#9c7a40' };
+  // светящийся доллар 8×12 пикселей на 2×3 клетки
+  const DOLLAR = [
+    '...##...', '.######.', '##.##.##', '##.##...', '.#####..', '..#####.', '...##.##', '##.##.##', '.######.', '...##...', '...##...', '........',
+  ];
+  // волк выходит из-за края экрана, стоит на нижней кромке, корзинка заходит в поле на 3 колонки
+  function wolfGeom() {
+    const p = C / 4, ww = WOLF[0].length * p, wh = WOLF.length * p, H = window.innerHeight;
+    const t = wolf.t, inK = Math.min(1, t / 0.3), outK = t > WOLF_STAY ? Math.min(1, (t - WOLF_STAY) / 0.35) : 0;
+    const k = (1 - Math.pow(1 - inK, 3)) * (1 - outK);
+    const left = wolf.side === 'left';
+    const bw = BASKET[0].length * p, bh = BASKET.length * p;
+    const reach = ww - 3 * p;
+    const edgeL = fx0, edgeR = fx0 + cols * C;
+    const restBx = left ? edgeL + 3 * C - bw : edgeR - 3 * C;
+    const hideBx = left ? -bw - reach : window.innerWidth + reach;
+    const bx = hideBx + (restBx - hideBx) * k;
+    const x0 = left ? bx - reach : bx + bw + reach; // спина волка
+    const top = H - wh;
+    return { p, ww, wh, top, x0, left, bx, by: top + 14 * p, bw, bh };
+  }
   function wolfCatch() {
     if (!piece || wolf.caught) return;
     const g = wolfGeom();
-    // полоса у края: от кромки экрана до дальнего края корзинки; фигура уже невысоко
-    const band = g.left ? [0, Math.floor((g.bx + g.bw - 1) / C)] : [Math.floor(g.bx / C), cols - 1];
+    const band = g.left ? [0, 2] : [cols - 3, cols - 1];
     const over = piece.cells.some(([cx]) => piece.x + cx >= band[0] && piece.x + cx <= band[1]);
     const low = Math.max(...piece.cells.map(([, cy]) => piece.y + cy));
     const bottom = (low + 1) * C;
@@ -280,12 +421,13 @@
     const xs = piece.cells.map(([cx]) => cx), ys = piece.cells.map(([, cy]) => cy);
     const mx = Math.min(...xs), my = Math.min(...ys);
     wolf.caught = {
-      cells: piece.cells.map(([cx, cy]) => [(piece.x + cx) * C, (piece.y + cy) * C]),
+      kind: piece.kind,
+      cells: piece.cells.map(([cx, cy]) => [fx0 + (piece.x + cx) * C, (piece.y + cy) * C]),
       rel: piece.cells.map(([cx, cy]) => [cx - mx, cy - my]),
       w: Math.max(...xs) - mx + 1, h: Math.max(...ys) - my + 1, c: piece.color, t: 0,
     };
     piece = null;
-    sfx('catch');
+    sfx(wolf.caught.kind === 'dollar' ? 'coin' : 'catch');
   }
 
   function onKey(e) {
@@ -298,47 +440,45 @@
     if (!piece) return;
     if (k === 'ArrowLeft') move(-1);
     else if (k === 'ArrowRight') move(1);
-    else if (k === 'ArrowUp') rotate();
+    else if (k === 'ArrowUp') rotate(1);
     else if (k === 'ArrowDown') { if (!collides(piece, 0, 1)) { piece.y++; fallT = 0; } }
-    else if (k === ' ') hardDrop();
+    else if (k === ' ') { sfx('drop'); hardDrop(); }
   }
 
   // ── шаг ──
   function step(dt) {
-    // титры
     const speed = BASE_SPEED + extra;
     extra *= Math.exp(-dt / 0.55);
     if (Math.abs(extra) < 1) extra = 0;
     offset += speed * dt;
     const H = window.innerHeight;
-    if (offset > rollH + H) offset = 0;          // прошли целиком — сначала
+    if (offset > rollH + H) offset = 0;
     if (offset < 0) { offset = 0; if (extra < 0) extra = 0; }
-    roll.style.transform = 'translate(-50%, ' + Math.round(H - offset) + 'px)';
 
-    // фигуры
     if (clearing) { clearing.t += dt; if (clearing.t >= CLEAR_STEP * CLEAR_STEPS) finishClear(); }
     if (areT > 0) areT -= dt;
-    if (!piece && !falling.length && !clearing && areT <= 0) spawn();
+    if (!piece && !falling.length && !clearing && areT <= 0 && !sucks.length) spawn();
     if (piece) {
       fallT += dt;
-      if (fallT >= FALL) {
-        fallT = 0;
-        if (!collides(piece, 0, 1)) { piece.y++; lockT = 0; }
-      }
-      if (piece && collides(piece, 0, 1)) { lockT += dt; if (lockT > 0.45) { lockT = 0; lock(); } }
+      if (fallT >= FALL) { fallT = 0; if (!collides(piece, 0, 1)) { piece.y++; lockT = 0; } }
+      if (piece && collides(piece, 0, 1)) { lockT += dt; if (lockT > 0.45) { lockT = 0; lock(false); } }
     }
     falling.forEach(f => { f.vy += 900 * dt; f.y += f.vy * dt; f.x += f.vx * dt; });
     falling = falling.filter(f => f.y < H + C);
+    sucks.forEach(s => { s.t += dt; });
+    sucks = sucks.filter(s => s.t < 0.9);
+    rings.forEach(r => { r.t += dt; });
+    rings = rings.filter(r => r.t < 1.0);
 
-    // кораблик
     shipX += (shipTX - shipX) * Math.min(1, dt * 10);
+    shipX = Math.max(C * 0.8, Math.min(cols * C - C * 0.8, shipX));
     if (fireHeld) { fireT += dt; if (fireT > 0.22) { fireT = 0; fire(); } }
-    bullets.forEach(b => { b.y -= 620 * dt; });
-    bullets = bullets.filter(b => b.y > -10 && !hitPiece(b));
-    sparks.forEach(s => { s.t -= dt; s.vy += 500 * dt; s.x += s.vx * dt; s.y += s.vy * dt; });
+    bullets.forEach(b => { b.x += b.vx * dt; b.y += b.vy * dt; });
+    bullets = bullets.filter(b => b.y > -10 && b.y < H + 10 && b.x > -C * 4 && b.x < cols * C + C * 4 && !hitPiece(b));
+    sparks.forEach(s => { s.t -= dt; s.vy += (s.g || 500) * dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.dust) s.vx *= Math.exp(-dt * 3); });
     sparks = sparks.filter(s => s.t > 0);
+    if (shakeT > 0) shakeT -= dt; else shake = 0;
 
-    // волк
     if (wolf) {
       wolf.t += dt;
       if (wolf.t > 0.3 && wolf.t < WOLF_STAY) wolfCatch();
@@ -348,91 +488,55 @@
     }
   }
 
-  // ── рисование: крупные пиксели, как на старых экранах ──
-  function block(x, y, c, s) {
+  // ── рисование: крупные пиксели, сдвиг цветовых каналов как на кинескопе ──
+  function block(x, y, c, s, glow) {
     s = s || C;
-    // сдвиг цветовых каналов, как на старом кинескопе: красный ореол влево, синий вправо
     ctx.fillStyle = 'rgba(255,30,70,0.38)'; ctx.fillRect(x - 2, y, s, s);
     ctx.fillStyle = 'rgba(30,150,255,0.38)'; ctx.fillRect(x + 2, y, s, s);
     ctx.fillStyle = c; ctx.fillRect(x, y, s, s);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(x + 2, y + 2, Math.max(2, s / 5), Math.max(2, s / 5));
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(x + 2, y + 2, s - 4, 2);
+    ctx.fillStyle = glow ? 'rgba(170,120,255,0.55)' : 'rgba(255,255,255,0.55)'; ctx.fillRect(x + 2, y + 2, Math.max(2, s / 5), Math.max(2, s / 5));
+    ctx.fillStyle = glow ? 'rgba(120,80,255,0.3)' : 'rgba(255,255,255,0.18)'; ctx.fillRect(x + 2, y + 2, s - 4, 2);
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(x, y + s - 2, s, 2); ctx.fillRect(x + s - 2, y, 2, s);
   }
   function sprite(rows_, x, y, p, color, plain) {
     if (!plain) { sprite(rows_, x - 2, y, p, 'rgba(255,30,70,0.4)', true); sprite(rows_, x + 2, y, p, 'rgba(30,150,255,0.4)', true); }
     ctx.fillStyle = color;
-    rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); });
+    rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); });
   }
-  const SHIP = ['.....##.....', '....####....', '.##########.', '############', '############'];
-  // свой пиксельный волк (не мультяшный персонаж): уши, морда, светлая грудь, хвост;
-  // # мех, + тень, o глаз и нос, w грудь. Корзинка: b прутья, d переплетение.
-  const WOLF = [
-    "......#......#..........",
-    "......##....##..........",
-    "......#+#..#+#..........",
-    "......#++##++#..........",
-    ".....##########.........",
-    ".....####o######........",
-    ".....############.......",
-    ".....##############.....",
-    ".....###############oo..",
-    "......######++++++++....",
-    "......########+.........",
-    ".......######...........",
-    ".......#wwww##..........",
-    "......##wwwww##.........",
-    ".....###wwwww######.....",
-    "....####wwwww########...",
-    "..+.####wwwww##.....##..",
-    ".++.###wwwwww##.........",
-    "++..###wwwwww##.........",
-    "+...###wwwwww##.........",
-    ".....###wwww###.........",
-    ".....##########.........",
-    ".....####..####.........",
-    ".....###....###.........",
-    ".....###....###.........",
-    ".....###....###.........",
-    ".....##......##.........",
-    ".....##......##.........",
-    "....###......###........",
-    "...####.....#####.......",
-  ];
-  const BASKET = [
-    "bbbbbbbbbbbbbbbbbb",
-    "bdbdbdbdbdbdbdbdbd",
-    ".bbbbbbbbbbbbbbbb.",
-    ".bdbdbdbdbdbdbdbd.",
-    "..bbbbbbbbbbbbbb..",
-    "..bdbdbdbdbdbdbd..",
-    "...bbbbbbbbbbbb...",
-  ];
-  const WOLF_PAL = { '#': '#c9d4b8', '+': '#8f9a80', 'o': '#2a2e26', 'w': '#e4e8d6', 'b': '#d8b070', 'd': '#9c7a40' };
   function spriteMulti(rows_, x, y, p, pal) {
-    // ореолы каналов по силуэту
-    sprite(rows_.map(r => r.replace(/[^.]/g, '#')), x - 2, y, p, 'rgba(255,30,70,0.35)', true);
-    sprite(rows_.map(r => r.replace(/[^.]/g, '#')), x + 2, y, p, 'rgba(30,150,255,0.35)', true);
+    sprite(rows_, x - 2, y, p, 'rgba(255,30,70,0.35)', true);
+    sprite(rows_, x + 2, y, p, 'rgba(30,150,255,0.35)', true);
     rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const c = pal[r[i]]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); } });
   }
-  // где сейчас волк и корзинка (в пикселях экрана); волк стоит на нижней кромке
-  function wolfGeom() {
-    const p = C / 4, ww = WOLF[0].length * p, wh = WOLF.length * p, H = window.innerHeight, Wd = canvas.width;
-    const t = wolf.t, inK = Math.min(1, t / 0.3), outK = t > WOLF_STAY ? Math.min(1, (t - WOLF_STAY) / 0.35) : 0;
-    const k = (1 - Math.pow(1 - inK, 3)) * (1 - outK);
-    const left = wolf.side === 'left';
-    const bw = BASKET[0].length * p, bh = BASKET.length * p;
-    const reach = ww - 3 * p + bw; // от края экрана до дальнего края корзинки
-    const x0 = left ? -reach + k * (reach + C * 0.2) : Wd + reach - k * (reach + C * 0.2); // внешний край волка
-    const top = H - wh;
-    const bx = left ? x0 + ww - 3 * p : x0 - (ww - 3 * p) - bw;
-    const by = top + 14 * p;
-    return { p, ww, wh, top, x0, left, bx, by, bw, bh };
+  function drawDollar(x, y, scale) {
+    const p = C / 4 * (scale || 1);
+    const pulse = 0.6 + 0.4 * Math.sin(clock * 7);
+    // свечение — ступенчатыми пиксельными ореолами
+    ctx.fillStyle = 'rgba(255,214,60,' + (0.10 * pulse) + ')'; ctx.fillRect(x - p * 3, y - p * 2, p * 14, p * 16);
+    ctx.fillStyle = 'rgba(255,214,60,' + (0.16 * pulse) + ')'; ctx.fillRect(x - p * 1.5, y - p, p * 11, p * 14);
+    sprite(DOLLAR, x, y, p, '#ffe066');
+    ctx.fillStyle = '#fffbe0'; ctx.fillRect(Math.round(x + 3 * p), Math.round(y + p), Math.ceil(p), Math.ceil(p));
+  }
+  function drawHole(x, y) {
+    HOLE_CELLS.forEach(([cx, cy]) => block(x + cx * C, y + cy * C, cx === 1 && cy === 1 ? '#05040a' : '#191226', C, true));
+    const a = 0.35 + 0.25 * Math.sin(clock * 9);
+    ctx.fillStyle = 'rgba(140,90,255,' + a + ')';
+    [[1, -1], [-1, 1], [3, 1], [1, 3]].forEach(([cx, cy]) => ctx.fillRect(x + cx * C + C / 2 - 2, y + cy * C + C / 2 - 2, 4, 4)); // искры вокруг
   }
   function draw() {
     const W = canvas.width, H = canvas.height;
+    const k = shakeT > 0 ? shakeT / 0.3 : 0;
+    const sx = shake ? (Math.random() - 0.5) * 2 * shake * k : 0, sy = shake ? (Math.random() - 0.5) * 2 * shake * k : 0;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    // стираемые ряды пустеют от середины к краям, по шагу на каждые 4 кадра
+    roll.style.transform = 'translate(calc(-50% + ' + sx.toFixed(1) + 'px), ' + Math.round(H - offset + sy) + 'px)';
+    ctx.setTransform(1, 0, 0, 1, fx0 + sx, sy);
+    // стенки колодца — кирпичики
+    for (let y = 0; y < rows; y++) {
+      const o = (y % 2) * 3;
+      ctx.fillStyle = y % 2 ? '#3a3a42' : '#46464f';
+      ctx.fillRect(-9 - o, y * C, 6, C - 2); ctx.fillRect(cols * C + 3 + o, y * C, 6, C - 2);
+    }
     const gone = clearing ? Math.min(CLEAR_STEPS, Math.floor(clearing.t / CLEAR_STEP) + 1) * Math.ceil(cols / 2 / CLEAR_STEPS) : 0;
     const mid = (cols - 1) / 2;
     for (let y = 0; y < rows; y++) {
@@ -443,51 +547,71 @@
         block(x * C, y * C, board[y][x]);
       }
     }
-    // «тетрис» (4 ряда сразу) — экран мигает, как на NES
-    if (clearing && clearing.rows.length >= 4 && Math.floor(clearing.t / CLEAR_STEP) % 2 === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(0, 0, W, H);
-    }
     if (piece) {
-      // тень падения
       let gy = 0; while (!collides(piece, 0, gy + 1)) gy++;
       ctx.strokeStyle = 'rgba(255,255,255,0.14)';
       piece.cells.forEach(([cx, cy]) => { const y = (piece.y + cy + gy) * C; if (y >= 0) ctx.strokeRect((piece.x + cx) * C + 1.5, y + 1.5, C - 3, C - 3); });
-      piece.cells.forEach(([cx, cy]) => { const y = (piece.y + cy) * C; if (y > -C) block((piece.x + cx) * C, y, piece.color); });
+      if (piece.kind === 'dollar') drawDollar(piece.x * C, piece.y * C);
+      else if (piece.kind === 'hole') drawHole(piece.x * C, piece.y * C);
+      else piece.cells.forEach(([cx, cy]) => { const y = (piece.y + cy) * C; if (y > -C) block((piece.x + cx) * C, y, piece.color); });
     }
     falling.forEach(f => block(f.x, f.y, f.c));
-    // кораблик (слоем выше стопки)
+    // затягивание в чёрную дыру: спираль к центру, кубики уменьшаются
+    sucks.forEach(s => {
+      if (s.t < 0) { block(s.x0, s.y0, s.c, C, s.hole); return; }
+      const q = Math.min(1, s.t / 0.75), e = q * q;
+      const a = s.a + e * 5.5, d = s.d * (1 - e);
+      const size = Math.max(2, C * (1 - e * 0.92));
+      block(s.cx + Math.cos(a) * d - size / 2, s.cy + Math.sin(a) * d - size / 2, s.c, size, s.hole);
+    });
+    rings.forEach(r => {
+      const q = r.t;
+      ctx.strokeStyle = 'rgba(150,100,255,' + (0.6 * (1 - q)) + ')'; ctx.lineWidth = 3;
+      const rr = (q < 0.7 ? (1 - q / 0.7) * 5 : (q - 0.7) / 0.3 * 2) * C;
+      ctx.strokeRect(Math.round(r.x - rr), Math.round(r.y - rr), Math.round(rr * 2), Math.round(rr * 2));
+      if (q > 0.7) { ctx.fillStyle = 'rgba(230,220,255,' + Math.max(0, (1 - q) * 2) + ')'; ctx.fillRect(r.x - 3, r.y - 3, 6, 6); }
+    });
     const p = C / 5;
-    sprite(SHIP, shipX - 6 * p, window.innerHeight - C * 1.6, p, '#5cf25c');
-    ctx.fillStyle = '#e8ffe8';
-    bullets.forEach(b => ctx.fillRect(Math.round(b.x - 1.5), Math.round(b.y), 3, Math.round(C * 0.6)));
-    sparks.forEach(s => { ctx.globalAlpha = Math.max(0, s.t * 2); ctx.fillStyle = s.c; ctx.fillRect(Math.round(s.x), Math.round(s.y), 4, 4); });
+    sprite(['.....##.....', '....####....', '.##########.', '############', '############'], shipX - 6 * p, H - C * 1.6, p, '#5cf25c');
+    bullets.forEach(b => { ctx.fillStyle = b.rico ? '#ffd27a' : '#e8ffe8'; ctx.fillRect(Math.round(b.x - 1.5), Math.round(b.y), 3, Math.round(C * (b.rico ? 0.3 : 0.6))); });
+    sparks.forEach(s => { ctx.globalAlpha = Math.max(0, Math.min(1, s.t * 2)); ctx.fillStyle = s.c; const z = s.s || 4; ctx.fillRect(Math.round(s.x), Math.round(s.y), z, z); });
     ctx.globalAlpha = 1;
-    // волк: выходит из-за края, стоит на нижней кромке, корзинка — перед ним
+    if (clearing && clearing.rows.length >= 4 && Math.floor(clearing.t / CLEAR_STEP) % 2 === 0) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(0, 0, cols * C, H);
+    }
+    // волк — в координатах экрана
+    ctx.setTransform(1, 0, 0, 1, sx, sy);
     if (wolf) {
       const g = wolfGeom();
       ctx.save();
       if (g.left) spriteMulti(WOLF, g.x0, g.top, g.p, WOLF_PAL);
       else { ctx.translate(2 * g.x0, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, WOLF_PAL); }
       ctx.restore();
-      // пойманная фигура летит в корзинку и лежит в ней
       if (wolf.caught) {
         const q = Math.min(1, wolf.caught.t / 0.3), cg = wolf.caught;
         const sc = Math.min(1, (g.bw - g.p * 2) / (cg.w * C));
         const ox = g.bx + (g.bw - cg.w * C * sc) / 2, oy = g.by - cg.h * C * sc + g.p * 2;
-        cg.cells.forEach(([x, y], i) => {
-          const [rx, ry] = cg.rel[i];
-          const tx = ox + rx * C * sc, ty = oy + ry * C * sc;
-          block(x + (tx - x) * q, y + (ty - y) * q, cg.c, C * (1 - (1 - sc) * q));
-        });
+        if (cg.kind === 'dollar') {
+          const x0 = Math.min(...cg.cells.map(c => c[0])), y0 = Math.min(...cg.cells.map(c => c[1]));
+          drawDollar(x0 + (ox - x0) * q, y0 + (oy - y0) * q, 1 - (1 - sc) * q);
+        } else {
+          cg.cells.forEach(([x, y], i) => {
+            const [rx, ry] = cg.rel[i];
+            const tx = ox + rx * C * sc, ty = oy + ry * C * sc;
+            block(x + (tx - x) * q, y + (ty - y) * q, cg.kind === 'hole' ? '#191226' : cg.c, C * (1 - (1 - sc) * q), cg.kind === 'hole');
+          });
+        }
       }
       spriteMulti(BASKET, g.bx, g.by, g.p, WOLF_PAL);
     }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
   function loop(ts) {
     if (!active) { raf = 0; return; }
     const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0;
     last = ts;
+    clock += dt;
     step(dt);
     draw();
     raf = requestAnimationFrame(loop);
@@ -501,11 +625,8 @@
     if (!active) {
       active = true;
       resize(false);
-      offset = 0; extra = 0; bullets = []; sparks = []; falling = []; piece = null; wolf = null;
-      rollH = roll.offsetHeight;
+      offset = 0; extra = 0; bullets = []; sparks = []; falling = []; sucks = []; rings = []; piece = null; wolf = null; areT = 0;
       last = 0;
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduce) extra = 0;
       raf = requestAnimationFrame(loop);
     }
     rollH = roll.offsetHeight;
@@ -524,5 +645,10 @@
     const reading = !(typeof editorMode !== 'undefined' && editorMode) && (!ts || ts.classList.contains('hidden'));
     if (reading && isCreditsPage(page)) start(page); else stop();
   }
-  window.Credits = { sync, isCreditsPage, _state: () => ({ active, offset, extra, cols, rows, piece, board, wolf, bullets, clearing, areT }), _lockNow: () => lock() };
+  window.Credits = {
+    sync, isCreditsPage,
+    _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks }),
+    _set: o => { if ('piece' in o) piece = o.piece; },
+    _lock: () => lock(false),
+  };
 })();

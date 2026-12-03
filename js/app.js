@@ -1346,6 +1346,10 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     toolbar.style.display = 'none';
     closeNote();
+    // боковые списки тоже закрываются по Esc
+    if (scenesPanel.classList.contains('open') || menu.classList.contains('open')) {
+      scenesPanel.classList.remove('open'); menu.classList.remove('open'); layoutSidePanels();
+    }
   }
 });
 

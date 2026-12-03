@@ -1482,23 +1482,21 @@ html[data-theme="light"] #toolbar .tb-sep { background: #cfcabd; }
 #credits[hidden] { display: none; }
 body.credits-on .scene-page.current { visibility: hidden; }
 body.credits-on #bookmark-btn, body.credits-on #bm-gutter, body.credits-on .bookmark-arrow { display: none !important; }
-/* игра — тусклая, через «кинескоп» */
-#credits .crt { position: absolute; inset: 0; opacity: 0.4; filter: blur(0.6px) saturate(1.3) contrast(1.15); }
-#credits .crt-game { position: absolute; left: 0; top: 0; image-rendering: pixelated; }
+/* игра — поверх текста титров, через «кинескоп» */
+#credits .crt-game { position: absolute; left: 0; top: 0; z-index: 2; image-rendering: pixelated; opacity: 0.92; filter: blur(0.5px) saturate(1.3) contrast(1.15); }
 #credits .crt-scan {
-  position: absolute; inset: 0; pointer-events: none;
-  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.42) 0 1px, transparent 1px 3px);
+  position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.32) 0 1px, transparent 1px 3px);
   animation: crt-flicker 0.12s steps(2) infinite;
 }
 #credits .crt-vignette {
-  position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.55) 82%, rgba(0, 0, 0, 0.92) 100%);
-  border-radius: 3% / 5%;
+  position: absolute; inset: 0; pointer-events: none; z-index: 3;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, 0.5) 84%, rgba(0, 0, 0, 0.9) 100%);
 }
-@keyframes crt-flicker { 0% { opacity: 0.92; } 100% { opacity: 1; } }
+@keyframes crt-flicker { 0% { opacity: 0.9; } 100% { opacity: 1; } }
 /* текст титров — поверх игры, ползёт снизу вверх */
 #credits .credits-roll {
-  position: absolute; left: 50%; top: 0; width: min(36rem, calc(100vw - 2.5rem));
+  position: absolute; left: 50%; top: 0; z-index: 1; width: min(36rem, calc(100vw - 2.5rem));
   text-align: center; color: #f2efe6; pointer-events: none; will-change: transform;
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.8);
   font-size: 1.3rem; line-height: 1.55;
@@ -1509,15 +1507,15 @@ body.credits-on #bookmark-btn, body.credits-on #bm-gutter, body.credits-on .book
 #credits .cr-n { font-size: 1.35rem; }
 #credits .cr-gap { height: 2.6rem; }
 #credits .credits-help {
-  position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%); margin: 0;
+  position: absolute; left: 50%; bottom: 0.6rem; transform: translateX(-50%); margin: 0; z-index: 1;
   font-size: 0.72rem; color: rgba(220, 215, 200, 0.45); white-space: nowrap; pointer-events: none;
 }
 @media (max-width: 700px) { #credits .credits-help { display: none; } #credits .cr-h { font-size: 2rem; } }
 @media (prefers-reduced-motion: reduce) { #credits .crt-scan { animation: none; } }
 /* поверх экрана титров остаются навигация и стрелки — чтобы уйти из сцены */
-body.credits-on .nav-arrows, body.credits-on #menu-toggle, body.credits-on #scenes-toggle { z-index: 45; }
+body.credits-on .nav-arrows { z-index: 45; }
 #credits .credits-sound {
-  position: absolute; left: 50%; top: 0.75rem; transform: translateX(-50%); width: 40px; height: 40px; z-index: 2;
+  position: absolute; left: 50%; top: 0.75rem; transform: translateX(-50%); width: 40px; height: 40px; z-index: 4;
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   background: rgba(22, 22, 26, 0.8); border: 1px solid #333; border-radius: 50%; color: #cfc9bb;
 }
