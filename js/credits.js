@@ -48,6 +48,8 @@
   let clearing = null, areT = 0;
   let shipX = 0, shipTX = 0, bullets = [], sparks = [], fireHeld = false, fireT = 0;
   let wolf = null, sucks = [], rings = [], shake = 0, shakeT = 0, clock = 0;
+  // бездействие игрока: волк иногда выходит и подгоняет; бабочка — через ~10 с
+  let lastAct = 0, firstHint = false, nextHint = 0, spawned = 0, fly = null;
   const FALL = 0.62;
 
   // ── звук: синтез в духе 8-битных приставок и электронных игрушек ──
@@ -102,6 +104,7 @@
       case 'coin': tone('square', 988, 988, 0.07, 0.2); tone('square', 1319, 1319, 0.38, 0.2, 0.07); break;
       case 'poof': [1568, 1319, 1047].forEach((f, i) => tone('square', f, f, 0.05, 0.1, i * 0.04)); break;
       case 'miss': tone('square', 400, 200, 0.18, 0.14); break;
+      case 'talk': [700, 560, 760, 520, 640].forEach((f, i) => tone('square', f, f * 0.95, 0.05, 0.09, i * 0.07)); break;
       case 'hole': tone('sine', 220, 30, 1.0, 0.5); tone('sawtooth', 90, 25, 0.9, 0.14); noise(0.9, 0.3, 300, 40); break;
       case 'collapse': noise(1.1, 0.5, 1600, 60); tone('sawtooth', 300, 40, 1.0, 0.16); break;
     }
@@ -209,6 +212,7 @@
     p.x = Math.floor(Math.random() * Math.max(1, cols - 3));
     p.y = -3;
     piece = p;
+    spawned++;
   }
   const solid = (x, y) => x < 0 || x >= cols || y >= rows || (y >= 0 && board[y][x]);
   function collides(p, dx, dy, cells) {
@@ -302,7 +306,7 @@
   }
 
   // ── кораблик и пули ──
-  function fire() { bullets.push({ x: shipX, y: window.innerHeight - C * 2.1, vx: 0, vy: -620 }); sfx('shoot'); }
+  function fire() { lastAct = clock; bullets.push({ x: shipX, y: window.innerHeight - C * 2.1, vx: 0, vy: -620 }); sfx('shoot'); }
   function burst(x, y, c, n, speed) {
     for (let i = 0; i < (n || 6); i++) sparks.push({ x, y, vx: (Math.random() - 0.5) * (speed || 260), vy: (Math.random() - 0.8) * (speed || 260), t: 0.5, c, s: 4, g: 500 });
   }
@@ -342,10 +346,11 @@
 
   // ── волк с корзинкой ──
   const WOLF_STAY = 1.5;
-  function callWolf(side) {
-    if (wolf && wolf.t < WOLF_STAY) return;
-    wolf = { side, t: 0, caught: null };
-    sfx('wolf');
+  function callWolf(side, talk) {
+    if (wolf && wolf.t < wolf.stay) return;
+    if (!talk) lastAct = clock;
+    wolf = { side, t: 0, caught: null, talk: !!talk, stay: talk ? 3.4 : WOLF_STAY };
+    sfx(talk ? 'talk' : 'wolf');
   }
   // свой пиксельный волк (не мультяшный персонаж): # мех, + тень, o глаз и нос, w грудь
   const WOLF = [
@@ -397,7 +402,7 @@
   // волк выходит из-за края экрана, стоит на нижней кромке, корзинка заходит в поле на 3 колонки
   function wolfGeom() {
     const p = C / 4, ww = WOLF[0].length * p, wh = WOLF.length * p, H = window.innerHeight;
-    const t = wolf.t, inK = Math.min(1, t / 0.3), outK = t > WOLF_STAY ? Math.min(1, (t - WOLF_STAY) / 0.35) : 0;
+    const t = wolf.t, inK = Math.min(1, t / 0.3), outK = t > wolf.stay ? Math.min(1, (t - wolf.stay) / 0.35) : 0;
     const k = (1 - Math.pow(1 - inK, 3)) * (1 - outK);
     const left = wolf.side === 'left';
     const bw = BASKET[0].length * p, bh = BASKET.length * p;
@@ -409,6 +414,123 @@
     const x0 = left ? bx - reach : bx + bw + reach; // спина волка
     const top = H - wh;
     return { p, ww, wh, top, x0, left, bx, by: top + 14 * p, bw, bh };
+  }
+  // ── лимонная бабочка: летает сама, управлять и сбить нельзя, от пуль уворачивается ──
+  const FLY_FRAMES = [[
+"....y..y....",
+"+##.y..y.##+",
+"####....####",
+"##o##yy##o##",
+".####yy####.",
+"..###yy###..",
+".####yy####.",
+"###..yy..###",
+"##...yy...##",
+".....yy.....",
+],[
+"....y..y....",
+"..+#y..y#+..",
+"..###..###..",
+"..#o#yy#o#..",
+"...##yy##...",
+"..###yy###..",
+"..##.yy.##..",
+"..#..yy..#..",
+".....yy.....",
+"............",
+],[
+"....y..y....",
+".....yy.....",
+"....#yy#....",
+"....#yy#....",
+"....+yy+....",
+"....#yy#....",
+".....yy.....",
+".....yy.....",
+".....yy.....",
+"............",
+]];
+  const FLY_PAL = { '#': '#f2e35a', '+': '#fff6a0', 'o': '#e8a030', 'y': '#6b5a20' };
+  function newFly() {
+    const W = window.innerWidth, H = window.innerHeight, e = Math.random() * 4 | 0;
+    const x = e === 0 ? -60 : e === 1 ? W + 60 : Math.random() * W;
+    const y = e === 2 ? -60 : e === 3 ? H + 60 : Math.random() * H * 0.8;
+    return { x, y, vx: 0, vy: 0, tx: W * (0.2 + Math.random() * 0.6), ty: H * (0.15 + Math.random() * 0.5), retarget: 2 + Math.random() * 2, ph: Math.random() * 6 };
+  }
+  function stepFly(dt) {
+    const W = window.innerWidth, H = window.innerHeight, f = fly;
+    f.retarget -= dt;
+    if (f.retarget <= 0) { f.tx = W * (0.08 + Math.random() * 0.84); f.ty = H * (0.08 + Math.random() * 0.62); f.retarget = 2 + Math.random() * 3; }
+    let ax = (f.tx - f.x) * 0.9, ay = (f.ty - f.y) * 0.9;
+    ay += Math.sin(clock * 3 + f.ph) * 160; // порхание вверх-вниз
+    // увёртывание: пуля рядом и летит к ней — резкий рывок вбок и вверх
+    bullets.forEach(b => {
+      const bx = fx0 + b.x, dx = f.x - bx, dy = f.y - b.y;
+      if (Math.abs(dx) < C * 3 && dy < 0 && dy > -C * 9 && b.vy < 0) { ax += (dx >= 0 ? 1 : -1) * 5200; ay -= 900; }
+    });
+    f.vx += ax * dt; f.vy += ay * dt;
+    const sp = Math.hypot(f.vx, f.vy), max = 520;
+    if (sp > max) { f.vx *= max / sp; f.vy *= max / sp; }
+    f.vx *= Math.exp(-dt * 1.4); f.vy *= Math.exp(-dt * 1.4);
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    f.x = Math.max(-80, Math.min(W + 80, f.x)); f.y = Math.max(-80, Math.min(H - C * 2.5, f.y));
+  }
+  function drawFly() {
+    if (!fly) return;
+    const p = Math.max(3, C / 6), seq = [0, 1, 2, 1], fr = FLY_FRAMES[seq[Math.floor(clock * 11 + fly.ph) % 4]];
+    spriteMulti(fr, fly.x - 6 * p, fly.y - 5 * p, p, FLY_PAL);
+  }
+  // ── пузырь с пиксельным текстом ──
+  // свой пиксельный шрифт 5×7 (+ хвостик вниз) для фразы волка: чёткие буквы, без полутонов
+  const GLYPHS = {
+    'Н': ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#', '.....'],
+    'а': ['.....', '.....', '.###.', '....#', '.####', '#...#', '.####', '.....'],
+    'д': ['.....', '.....', '..##.', '.#.#.', '.#.#.', '#..#.', '#####', '#...#'],
+    'о': ['.....', '.....', '.###.', '#...#', '#...#', '#...#', '.###.', '.....'],
+    'ч': ['.....', '.....', '#...#', '#...#', '.####', '....#', '....#', '.....'],
+    'т': ['.....', '.....', '#####', '..#..', '..#..', '..#..', '..#..', '.....'],
+    '-': ['.....', '.....', '.....', '.....', '.###.', '.....', '.....', '.....'],
+    'е': ['.....', '.....', '.###.', '#...#', '#####', '#....', '.###.', '.....'],
+    'л': ['.....', '.....', '..###', '.#..#', '.#..#', '.#..#', '#...#', '.....'],
+    'ь': ['.....', '.....', '#....', '#....', '####.', '#...#', '####.', '.....'],
+    '!': ['..#..', '..#..', '..#..', '..#..', '..#..', '.....', '..#..', '.....'],
+    ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....', '.....'],
+  };
+  const textCache = {};
+  function pixelText(str) {
+    if (textCache[str]) return textCache[str];
+    const chars = [...str], c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = chars.length * 6 - 1; c.height = 8;
+    g.fillStyle = '#111';
+    chars.forEach((ch, k) => (GLYPHS[ch] || GLYPHS[' ']).forEach((row, y) => {
+      for (let x = 0; x < 5; x++) if (row[x] === '#') g.fillRect(k * 6 + x, y, 1, 1);
+    }));
+    return (textCache[str] = c);
+  }
+  function drawBubble(g) {
+    const txt = pixelText('Надо что-то делать!'), sc = Math.max(2, Math.round(C / 9));
+    const tw = txt.width * sc, th = txt.height * sc, pad = sc * 3;
+    const bw = tw + pad * 2, bh = th + pad * 2;
+    const headX = g.left ? g.x0 + 12 * g.p : g.x0 - 12 * g.p;
+    let bx = g.left ? headX : headX - bw;
+    bx = Math.max(6, Math.min(window.innerWidth - bw - 6, bx));
+    const by = g.top - bh - g.p * 3;
+    const pop = Math.min(1, (wolf.t - 0.3) / 0.12);
+    if (pop <= 0 || wolf.t > wolf.stay) return;
+    ctx.save(); ctx.globalAlpha = pop;
+    // тень, рамка со «ступенчатыми» углами, хвостик к голове
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(bx + sc * 2, by + sc * 2, bw, bh);
+    ctx.fillStyle = '#111'; ctx.fillRect(bx + sc, by, bw - sc * 2, bh); ctx.fillRect(bx, by + sc, bw, bh - sc * 2);
+    ctx.fillStyle = '#f4f1e6'; ctx.fillRect(bx + sc * 2, by + sc, bw - sc * 4, bh - sc * 2); ctx.fillRect(bx + sc, by + sc * 2, bw - sc * 2, bh - sc * 4);
+    const tx = Math.max(bx + sc * 4, Math.min(bx + bw - sc * 8, headX - sc * 2));
+    for (let i = 0; i < 4; i++) {
+      const w = (4 - i) * sc, x = g.left ? tx + i * sc : tx + i * sc * 0 + (3 - i) * 0;
+      ctx.fillStyle = '#111'; ctx.fillRect(x - sc, by + bh - sc + i * sc, w + sc * 2, sc);
+      ctx.fillStyle = '#f4f1e6'; ctx.fillRect(x, by + bh - sc * 2 + i * sc, w, sc);
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(txt, bx + pad, by + pad, tw, th);
+    ctx.restore();
   }
   function wolfCatch() {
     if (!piece || wolf.caught) return;
@@ -437,6 +559,7 @@
     if (e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
     e.preventDefault(); e.stopImmediatePropagation(); // стрелки — фигурам, а не листанию сцен
     if (!muted) audio();
+    lastAct = clock;
     if (!piece) return;
     if (k === 'ArrowLeft') move(-1);
     else if (k === 'ArrowRight') move(1);
@@ -481,10 +604,24 @@
 
     if (wolf) {
       wolf.t += dt;
-      if (wolf.t > 0.3 && wolf.t < WOLF_STAY) wolfCatch();
+      if (!wolf.talk && wolf.t > 0.3 && wolf.t < wolf.stay) wolfCatch();
       if (wolf.caught) wolf.caught.t += dt;
-      if (wolf.t > WOLF_STAY - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); }
-      if (wolf.t > WOLF_STAY + 0.4) wolf = null;
+      if (!wolf.talk && wolf.t > wolf.stay - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); }
+      if (wolf.t > wolf.stay + 0.4) wolf = null;
+    }
+    // подсказка волка: первая фигура почти на полу, а игрок ничего не трогал;
+    // потом — изредка, если игрок долго бездействует
+    if (!wolf && piece) {
+      const low = Math.max(...piece.cells.map(([, cy]) => piece.y + cy));
+      const side = Math.random() < 0.5 ? 'left' : 'right';
+      if (!firstHint && spawned === 1 && lastAct === 0 && low >= rows - 3) { firstHint = true; callWolf(side, true); nextHint = clock + 25 + Math.random() * 20; }
+      else if (clock - lastAct > 18 && clock > nextHint && firstHint) { callWolf(side, true); nextHint = clock + 22 + Math.random() * 30; }
+      else if (!firstHint && lastAct > 0) firstHint = true; // игрок уже играет — первая подсказка не нужна
+    }
+    // бабочка
+    if (!fly && clock > 10) fly = newFly();
+    if (fly) stepFly(dt);
+    {
     }
   }
 
@@ -603,7 +740,9 @@
         }
       }
       spriteMulti(BASKET, g.bx, g.by, g.p, WOLF_PAL);
+      if (wolf.talk) drawBubble(g);
     }
+    drawFly();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
@@ -626,6 +765,7 @@
       active = true;
       resize(false);
       offset = 0; extra = 0; bullets = []; sparks = []; falling = []; sucks = []; rings = []; piece = null; wolf = null; areT = 0;
+      clock = 0; lastAct = 0; firstHint = false; nextHint = 0; spawned = 0; fly = null;
       last = 0;
       raf = requestAnimationFrame(loop);
     }
@@ -647,7 +787,8 @@
   }
   window.Credits = {
     sync, isCreditsPage,
-    _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks }),
+    _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct }),
+    _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; },
     _lock: () => lock(false),
   };
