@@ -171,12 +171,25 @@
   }
   placeIdle();
   window.addEventListener('resize', placeIdle);
-  setInterval(() => { if (!active) placeIdle(); }, 1500);
+  // колонка текста сдвигается, когда открываются боковые панели: ленточка — следом, сразу
+  const sc = document.getElementById('scene-container');
+  if (sc && window.ResizeObserver) new ResizeObserver(placeIdle).observe(sc);
+  const LAYOUT = /^(margin|padding|width|max-width|left|right|transform|translate)/;
+  let follow = 0;
+  document.addEventListener('transitionrun', e => {
+    if (!LAYOUT.test(e.propertyName) || e.target.closest?.('#bookmark-btn, #toolbar, .player')) return;
+    follow = 40; // ~0,7 с покадрово, пока панель выезжает
+    const tick = () => { placeIdle(); if (--follow > 0) requestAnimationFrame(tick); };
+    tick();
+  }, true);
+  document.addEventListener('transitionend', e => { if (LAYOUT.test(e.propertyName)) placeIdle(); }, true);
+  setInterval(placeIdle, 700);
   function frame() {
     raf = 0;
     const h = btn.offsetHeight || 33;
     const top = Math.max(56, Math.min(window.innerHeight - h - 16, lastY - h / 2));
     btn.style.top = top + 'px';
+    placeIdle();
     placeArrows();
     showBand(rowAt(top + h / 2));
   }
