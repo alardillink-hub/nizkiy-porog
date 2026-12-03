@@ -7,6 +7,9 @@
  *  - принимает правки только от вошедшего редактора;
  *  - пересобирает гуглдок «Низкий порог: в работе» из текста сайта;
  *  - раз в час кладёт резервную копию JSON в папку «Низкий порог — резервные копии»;
+ *  - хранит обсуждения читателей (комментарии и ответы) в отдельном JSON-файле
+ *    «Низкий порог — комментарии.json»; писать может любой вошедший читатель,
+ *    удалять — только редактор; раз в час кладёт копию в «… — резервные копии комментариев»;
  *  - аудио и видео, загруженные с компьютера, кладёт в папку «Низкий порог — медиа»
  *    с доступом по ссылке и отдаёт сайту ссылку на файл.
  *
@@ -34,6 +37,9 @@ const BACKUP_FOLDER = 'Низкий порог — резервные копии
 const BACKUP_KEEP = 72;
 const MEDIA_FOLDER = 'Низкий порог — медиа';
 const MEDIA_MAX = 35 * 1024 * 1024;   // Google ограничивает размер запроса к скрипту
+const COMMENTS_NAME = 'Низкий порог — комментарии.json';
+const COMMENTS_BACKUP_FOLDER = 'Низкий порог — резервные копии комментариев';
+const COMMENT_MAX = 1500000;          // один комментарий с картинками, символов HTML
 
 const PROPS = PropertiesService.getScriptProperties();
 
@@ -45,12 +51,13 @@ function doGet(e) {
   // открыто всем: только заставка и состояние сборки документа
   if (action === 'gate') return json_({ ok: true, gate: readStore_().gate || null });
   // текст, титул и песни — только с ключом читателя (или входом редактора)
-  if (action === 'content' || action === 'title' || action === 'media') {
+  if (action === 'content' || action === 'title' || action === 'media' || action === 'comments') {
     if (!readerOk_(prm.key)) return json_({ ok: false, error: 'key' });
   }
   if (action === 'content') return json_(publicContent_());
   if (action === 'title') return json_(readStore_().title || {});
   if (action === 'media') return json_(media_(prm.id));
+  if (action === 'comments') return json_(listComments_(prm.ep));
   if (action === 'status') return json_({
     ok: true,
     docBuiltAt: Number(PROPS.getProperty('DOC_BUILT_AT') || 0),
@@ -75,6 +82,8 @@ function doPost(e) {
       case 'delete_episode': return json_(authed_(b, deleteEpisode_));
       case 'upload':         return json_(authed_(b, upload_));
       case 'doc':            return json_(authed_(b, function () { buildDocIfDirty_(true); return { ok: true }; }));
+      case 'comment':        return json_(addComment_(b));
+      case 'comment_delete': return json_(authed_(b, deleteComment_));
     }
     return json_({ ok: false, error: 'unknown' });
   } catch (err) {
@@ -297,6 +306,8 @@ function save_(b) {
       });
       if (JSON.stringify(scenes).length > 8e6) return { ok: false, error: 'too_big' };
       const cur = store.episodes[ep];
+      // эпизод со сценами пустым не перезаписываем — только если редактор сам удалил последнюю сцену
+      if (!scenes.length && cur && cur.scenes && cur.scenes.length && !b.allowEmpty) return { ok: false, error: 'empty' };
       if (cur && !b.force && Number(b.baseRev) !== cur.rev) {
         return { ok: false, conflict: true, rev: cur.rev, updatedAt: cur.updatedAt };
       }
@@ -340,6 +351,98 @@ function backupIfDue_(file) {
   while (fi.hasNext()) files.push(fi.next());
   files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
   files.slice(BACKUP_KEEP).forEach(function (f) { f.setTrashed(true); });
+}
+
+/* ───────────── Комментарии читателей ───────────── */
+
+function commentsFile_() {
+  const id = PROPS.getProperty('COMMENTS_ID');
+  if (id) {
+    try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {}
+  }
+  const f = DriveApp.createFile(COMMENTS_NAME, JSON.stringify({ items: [] }), 'application/json');
+  PROPS.setProperty('COMMENTS_ID', f.getId());
+  return f;
+}
+function readComments_() {
+  try {
+    const c = JSON.parse(commentsFile_().getBlob().getDataAsString('UTF-8'));
+    if (!Array.isArray(c.items)) c.items = [];
+    return c;
+  } catch (e) { return { items: [] }; }
+}
+function writeComments_(c) {
+  const f = commentsFile_();
+  const last = Number(PROPS.getProperty('LAST_COMMENTS_BACKUP') || 0);
+  if (Date.now() - last > 3600e3 && c.items.length) {
+    const it = DriveApp.getFoldersByName(COMMENTS_BACKUP_FOLDER);
+    const folder = it.hasNext() ? it.next() : DriveApp.createFolder(COMMENTS_BACKUP_FOLDER);
+    f.makeCopy('комментарии ' + Utilities.formatDate(new Date(), 'Asia/Karachi', 'yyyy-MM-dd HH-mm') + '.json', folder);
+    PROPS.setProperty('LAST_COMMENTS_BACKUP', String(Date.now()));
+    const files = [];
+    const fi = folder.getFiles();
+    while (fi.hasNext()) files.push(fi.next());
+    files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+    files.slice(48).forEach(function (x) { x.setTrashed(true); });
+  }
+  f.setContent(JSON.stringify(c));
+}
+function listComments_(ep) {
+  const items = readComments_().items;
+  return { ok: true, items: ep ? items.filter(function (x) { return String(x.ep) === String(ep); }) : items };
+}
+function addComment_(b) {
+  const editor = !!checkToken_(b.token);
+  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  const it = b.item || {};
+  const html = String(it.html || '');
+  if (!html.replace(/<[^>]*>/g, '').trim() && !/<img|<iframe|<audio|<video|class="player/i.test(html)) return { ok: false, error: 'empty' };
+  if (html.length > COMMENT_MAX) return { ok: false, error: 'too_big' };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const c = readComments_();
+    const id = Utilities.getUuid().slice(0, 12);
+    let thread = String(it.thread || '');
+    const root = thread ? c.items.filter(function (x) { return x.id === thread; })[0] : null;
+    if (thread && !root && thread.indexOf('legacy:') !== 0) return { ok: false, error: 'no_thread' };
+    const item = {
+      id: id,
+      thread: thread || id,
+      ep: String(root ? root.ep : it.ep || ''),
+      scene: Number(root ? root.scene : it.scene) || 0,
+      sceneTitle: String(root ? root.sceneTitle : it.sceneTitle || '').slice(0, 200),
+      quote: String(root ? root.quote : it.quote || '').slice(0, 600),
+      line: Number(root ? root.line : it.line),
+      off: Number(root ? root.off : it.off) || 0,
+      replyTo: String(it.replyTo || '').slice(0, 12),
+      name: String(it.name || 'аноним').slice(0, 60),
+      editor: editor,
+      html: html,
+      ts: Date.now()
+    };
+    if (isNaN(item.line)) item.line = -1;
+    c.items.push(item);
+    writeComments_(c);
+    return { ok: true, item: item };
+  } finally {
+    lock.releaseLock();
+  }
+}
+function deleteComment_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const c = readComments_();
+    const id = String(b.id || '');
+    const before = c.items.length;
+    // удаление первого комментария убирает всю ветку
+    c.items = c.items.filter(function (x) { return x.id !== id && x.thread !== id; });
+    if (c.items.length !== before) writeComments_(c);
+    return { ok: true, removed: before - c.items.length };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 /* ───────────── Медиафайлы ───────────── */

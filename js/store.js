@@ -51,7 +51,7 @@ async function enterSite(password) {
 }
 
 function apiGet(action) {
-  if (/^(content|title|media)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
+  if (/^(content|title|media|comments)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
 }
 function apiPost(body) {

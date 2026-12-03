@@ -611,7 +611,9 @@ function placeToolbar(anchorRect) {
   if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
   // в сносках и комментариях — только обычный, жирный, курсив, зачёркнутый
   const inRich = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#fn-editor, #comment-input');
-  if (inRich) tb.querySelectorAll('button, .tb-sep').forEach(el => { el.style.display = /^(plain|bold|italic|strike)$/.test(el.dataset.cmd || '') ? '' : 'none'; });
+  // в письме-комментарии — ещё и эффекты текста
+  const inComment = inRich && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#footnote-editor[data-mode="comment"]');
+  if (inRich) tb.querySelectorAll('button, .tb-sep').forEach(el => { el.style.display = /^(plain|bold|italic|strike)$/.test(el.dataset.cmd || '') || (inComment && el.dataset.fx) ? '' : 'none'; });
   tb.style.display = 'flex';
   const w = tb.offsetWidth || 200;
   const h = tb.offsetHeight || 40;
@@ -640,7 +642,7 @@ function selInComment() {
   const s = window.getSelection();
   if (!s || !s.rangeCount) return false;
   const n = s.getRangeAt(0).commonAncestorContainer;
-  return !!(n.nodeType === 3 ? n.parentElement : n)?.closest?.('#comment-input');
+  return !!(n.nodeType === 3 ? n.parentElement : n)?.closest?.('#comment-input, #footnote-editor[data-mode="comment"] #fn-editor');
 }
 document.addEventListener('selectionchange', () => {
   if (fxImage) return;
@@ -1207,6 +1209,7 @@ async function loadEpisode(ep) {
     });
   }
   setTimeout(restoreBookmark, 300);
+  setTimeout(() => window.Comments?.onEpisode(ep), 350);
   setTimeout(restoreFromHash, 400);
 }
 
@@ -1423,7 +1426,7 @@ function resizeImage(file, maxW = 280, maxH = 220) {
 function keepRightPanels() {
   if (document.getElementById('url-plaque')?.style.display === 'block') {
     if (window._fnWasOpen) document.getElementById('footnote-editor').style.display = 'block';
-    if (window._commentWasOpen) document.getElementById('comment-input-plaque').style.display = 'block';
+    if (window._commentWasOpen) { const cp = document.getElementById('comment-input-plaque'); if (cp) cp.style.display = 'block'; }
     if (window._rateWasOpen) { const r = document.getElementById('rate-plaque'); if (r) r.style.display = 'block'; }
   }
 }
@@ -1477,6 +1480,9 @@ function serializeEpisode(ep) {
     return pages.map(page => {
       const clone = page.cloneNode(true);
       clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      // подсветка обсуждений читателей и служебные классы эффектов — не часть текста
+      clone.querySelectorAll('.cm-anchor').forEach(el => el.replaceWith(...el.childNodes));
+      clone.querySelectorAll('.glx-live, .fx-editing, .cm-has').forEach(el => el.classList.remove('glx-live', 'fx-editing', 'cm-has'));
       clone.querySelectorAll('.np-blank').forEach(el => { el.classList.remove('np-blank'); if (!el.className) el.removeAttribute('class'); });
       // дрожание каждый кадр двигает слова — в текст это не сохраняем
       clone.querySelectorAll('[data-shake]').forEach(el => { el.style.removeProperty('transform'); });
@@ -1849,10 +1855,7 @@ function saveComments(list) {
 document.getElementById('comments-toggle')?.addEventListener('click', () => {
   commentsEnabled = !commentsEnabled;
   syncCommentsBtn();
-  document.querySelectorAll('.comment-mark').forEach(el => {
-    el.style.borderBottom = commentsEnabled ? '' : 'none';
-  });
-  if (!commentsEnabled) document.getElementById('comment-panel').classList.remove('open'); setTopButtonsVisible(true);
+  window.Comments?.setVisible(commentsEnabled);
 });
 
 let pendingCommentRange = null;
@@ -1867,6 +1870,9 @@ document.addEventListener('mouseup', () => {
   }
   const text = sel.toString().trim();
   if (text.length < 2) return;
+  // «коммент» — только к тексту сценария, не к полям ввода и панелям
+  const at = sel.getRangeAt(0).commonAncestorContainer;
+  if (!(at.nodeType === 3 ? at.parentElement : at)?.closest?.('#scene-container .scene-page')) { document.getElementById('sel-menu').style.display = 'none'; return; }
   savedSelection = sel.getRangeAt(0).cloneRange();
   const rect = savedSelection.getBoundingClientRect();
   const menu = document.getElementById('sel-menu');
@@ -1886,20 +1892,7 @@ document.getElementById('sel-menu')?.addEventListener('click', e => {
     navigator.clipboard.writeText(text).catch(() => {});
     savedSelection.deleteContents();
   } else if (act === 'comment') {
-    pendingCommentRange = savedSelection;
-    { const ci = document.getElementById('comment-input'); ci.value = ''; if (ci.isContentEditable) ci.innerHTML = ''; }
-    const readerName = document.getElementById('reader-name')?.value.trim() || safeLS.getItem('nizkiy-reader-name') || '';
-    const nameWrap = document.getElementById('comment-name-wrap');
-    if (!readerName) {
-      nameWrap.style.display = 'block';
-      document.getElementById('comment-name-input').value = '';
-    } else {
-      nameWrap.style.display = 'none';
-    }
-    resetCommentField();
-    document.getElementById('comment-input-plaque').style.display = 'block';
-    setTopButtonsVisible(false);
-    document.getElementById('comment-input').focus();
+    window.Comments?.startThread(savedSelection.cloneRange());
   }
   document.getElementById('sel-menu').style.display = 'none';
 });
@@ -1910,83 +1903,6 @@ document.addEventListener('mousedown', e => {
   }
 });
 
-
-// Insert into comment at cursor
-document.querySelectorAll('#comment-insert-bar button').forEach(btn => {
-  btn.addEventListener('click', () => {
-    pendingInsert = { type: btn.dataset.insert, range: null, text: '', target: 'comment' };
-    openUrlPlaque();
-  });
-});
-document.getElementById('comment-ok')?.addEventListener('click', () => {
-  const commentEl = document.getElementById('comment-input');
-  const comment = (commentEl.innerText || commentEl.value || '').trim();
-  const commentHtml = window.Format ? Format.sanitize(commentEl.innerHTML) : '';
-  if (!comment || !pendingCommentRange) {
-    document.getElementById('comment-input-plaque').style.display = 'none';
-    return;
-  }
-  let readerName = document.getElementById('reader-name')?.value.trim() || safeLS.getItem('nizkiy-reader-name') || '';
-  if (!readerName) {
-    readerName = document.getElementById('comment-name-input').value.trim();
-    if (readerName) {
-      safeLS.setItem('nizkiy-reader-name', readerName);
-      document.getElementById('reader-name').value = readerName;
-    } else {
-      readerName = 'аноним';
-    }
-  }
-  if (!commentsEnabled) {
-    commentsEnabled = true;
-    syncCommentsBtn();
-  }
-  const span = document.createElement('span');
-  span.className = 'comment-mark';
-  span.dataset.comment = comment;
-  if (commentHtml && /<(b|i|s)>/.test(commentHtml)) span.dataset.commentHtml = commentHtml;
-  span.dataset.reader = readerName;
-  span.dataset.ts = new Date().toISOString();
-  try {
-    span.appendChild(pendingCommentRange.extractContents());
-    pendingCommentRange.insertNode(span);
-  } catch(e) {}
-  const comments = getComments();
-  comments.push({ text: comment, reader: readerName, ts: span.dataset.ts, fragment: span.textContent.slice(0, 80) });
-  saveComments(comments);
-  if (SHEET_WEBAPP_URL) {
-    fetch(SHEET_WEBAPP_URL, {
-      method: 'POST', mode: 'no-cors',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: SHEET_TOKEN, type: 'comment', reader: readerName, text: comment, fragment: span.textContent.slice(0, 80), ts: span.dataset.ts, status: 'pending' })
-    }).catch(() => {});
-  }
-  document.getElementById('comment-input-plaque').style.display = 'none';
-  pendingCommentRange = null;
-  resetCommentField();
-  setTopButtonsVisible(true);
-});
-
-document.getElementById('comment-cancel')?.addEventListener('click', () => {
-  document.getElementById('comment-input-plaque').style.display = 'none';
-  pendingCommentRange = null;
-  resetCommentField();
-  setTopButtonsVisible(true);
-});
-
-document.addEventListener('click', e => {
-  if (!commentsEnabled) return;
-  const mark = e.target.closest('.comment-mark');
-  if (mark) {
-    e.stopPropagation();
-    const ct = document.getElementById('comment-text');
-    if (mark.dataset.commentHtml && window.Format) ct.innerHTML = Format.sanitize(mark.dataset.commentHtml);
-    else ct.textContent = mark.dataset.comment || '';
-    document.getElementById('comment-meta').textContent = (mark.dataset.reader || '') + ' · ' + (mark.dataset.ts || '').slice(0, 16).replace('T', ' ');
-    document.getElementById('comment-panel').classList.add('open'); setTopButtonsVisible(false);
-  } else if (!e.target.closest('#comment-panel') && !e.target.closest('#url-plaque') && !e.target.closest('#comment-input-plaque') && !e.target.closest('#footnote-editor')) {
-    document.getElementById('comment-panel').classList.remove('open'); setTopButtonsVisible(true);
-  }
-});
 
 function updateNav() {
   // крайняя сцена: стрелка в эту сторону не нужна — прячем, место сохраняется
@@ -2605,7 +2521,12 @@ function fxUnwrap(el) {
   parent.normalize?.();
 }
 let fxSaveT = 0;
-function fxSaveSoon() { clearTimeout(fxSaveT); fxSaveT = setTimeout(() => { saveTitle(); window.markEffectSpans?.(); }, 400); }
+function fxSaveSoon() {
+  // эффект в окне письма (сноска, комментарий) — это правка того текста, а не титула и не сцены
+  const fn = fxHost && fxHost.closest && fxHost.closest('#fn-editor');
+  if (fn) { clearTimeout(fxSaveT); fxSaveT = setTimeout(() => fn.dispatchEvent(new Event('input', { bubbles: true })), 200); return; }
+  clearTimeout(fxSaveT); fxSaveT = setTimeout(() => { saveTitle(); window.markEffectSpans?.(); }, 400);
+}
 
 function openFxPanel(host, focusId) {
   const panel = document.getElementById('fx-panel');

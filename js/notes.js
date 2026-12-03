@@ -100,6 +100,8 @@
     const box = root.cloneNode(true);
     box.querySelectorAll('.media-tools, .fn-runtime').forEach(n => n.remove());
     box.querySelectorAll('.is-selected').forEach(n => n.classList.remove('is-selected'));
+    box.querySelectorAll('.glx-live, .fx-editing').forEach(n => n.classList.remove('glx-live', 'fx-editing'));
+    box.querySelectorAll('canvas.local-glitch').forEach(n => n.remove());
     ImageFx.cleanHtml(box);
     box.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
     stripStyles(box);
@@ -187,6 +189,48 @@
     highlight(st.range);
   }
 
+  // Режим «письма»: та же панель — текст, картинки, ссылки, видео, форматирование и эффекты —
+  // но результат не становится сноской, а уходит в onSend(html, name) (комментарии читателей).
+  function openCompose(o) {
+    if (panelOpen() && !closeEditor(false)) return false;
+    closeReader();
+    st.mode = 'compose';
+    st.span = null; st.range = null;
+    st.compose = o;
+    panel.dataset.mode = 'comment';
+    heading.textContent = o.heading || 'Комментарий';
+    saveBtn.textContent = o.sendLabel || 'отправить';
+    body.dataset.placeholder = o.placeholder || 'Текст комментария';
+    body.setAttribute('aria-label', 'текст комментария');
+    deleteBtn.hidden = true;
+    const nameRow = $('fn-name-row'), nameIn = $('fn-name');
+    if (nameRow) { nameRow.hidden = !o.askName; if (nameIn) nameIn.value = ''; }
+    setHint('');
+    fill('');
+    showPanel();
+    if (o.range) highlight(o.range);
+    if (o.askName && nameIn) setTimeout(() => nameIn.focus(), 30);
+    return true;
+  }
+  async function sendCompose() {
+    if (!hasContent(body) || st.sending) return;
+    const nameIn = $('fn-name');
+    const name = nameIn && !$('fn-name-row').hidden ? nameIn.value.trim() : '';
+    const html = serialize(body);
+    st.sending = true;
+    saveBtn.disabled = true;
+    const was = saveBtn.textContent;
+    saveBtn.textContent = 'отправляю…';
+    let res;
+    try { res = await st.compose.onSend(html, name); } catch (e) { res = { ok: false, message: 'Нет связи. Текст остался здесь — попробуйте ещё раз.' }; }
+    st.sending = false;
+    saveBtn.textContent = was;
+    updateSave();
+    if (res && res.ok) { closeEditor(true); return; }
+    $('fn-send-hint').hidden = false;
+    $('fn-send-hint').textContent = (res && res.message) || 'Не отправилось. Текст остался здесь — попробуйте ещё раз.';
+  }
+
   function openEdit(span) {
     closeReader();
     st.mode = 'edit';
@@ -229,7 +273,7 @@
 
   function closeEditor(force) {
     if (!panelOpen()) return true;
-    if (!force && dirty() && !confirm('Закрыть без сохранения? Изменения в сноске пропадут.')) return false;
+    if (!force && dirty() && !confirm(st.mode === 'compose' ? 'Закрыть? Написанный текст пропадёт.' : 'Закрыть без сохранения? Изменения в сноске пропадут.')) return false;
     panel.classList.remove('open');
     panel.hidden = true;
     body.querySelectorAll('img').forEach(img => ImageFx.unmount(img));
@@ -237,7 +281,17 @@
     hideFx();
     hideUrl();
     clearHighlight();
+    const wasCompose = st.mode === 'compose' && st.compose;
     st.mode = null; st.span = null; st.range = null; st.selected = null;
+    if (wasCompose) {
+      delete panel.dataset.mode;
+      saveBtn.textContent = 'сохранить';
+      body.dataset.placeholder = 'Текст сноски';
+      body.setAttribute('aria-label', 'текст сноски');
+      const sh = $('fn-send-hint'); if (sh) { sh.hidden = true; sh.textContent = ''; }
+      const cb = st.compose.onClose; st.compose = null;
+      if (cb) setTimeout(cb, 0);
+    }
     if (!reader.classList.contains('open')) document.getElementById('main')?.classList.remove('note-open');
     return true;
   }
@@ -256,6 +310,7 @@
   function updateSave() { saveBtn.disabled = !hasContent(body); }
 
   function save() {
+    if (st.mode === 'compose') { sendCompose(); return; }
     if (!hasContent(body)) return;
     const html = serialize(body);
     let span = st.span;
@@ -998,7 +1053,19 @@
 
   reader.querySelector('[data-note="close"]')?.addEventListener('click', closeReader);
 
+  // Показать сохранённый HTML (сноски/комментария) в любом контейнере: медиа, плееры, эффекты.
+  function render(container, html) {
+    container.querySelectorAll('img').forEach(img => ImageFx.unmount(img));
+    container.innerHTML = '';
+    const box = normalize(html);
+    while (box.firstChild) container.appendChild(box.firstChild);
+    ImageFx.mountAll(container);
+    if (typeof driveAudioFallback === 'function') driveAudioFallback(container);
+    if (window.rehydrateEffects) rehydrateEffects();
+  }
+
   window.Notes = {
+    openCompose, render,
     insertFile,
     openCreate, openEdit, openReader, closeReader,
     closeEditor: (force) => closeEditor(!!force),

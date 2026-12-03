@@ -399,29 +399,14 @@ em { font-style: italic; }
 #note-panel h3 { color: var(--accent); margin-bottom: 1rem; font-size: 1.1rem; }
 #note-content { line-height: 1.6; color: #ddd; }
 #main.note-open { margin-right: 380px; transition: margin-right 0.4s; }
-.comment-mark {
-  border-bottom: 1px solid rgba(180, 160, 120, 0.5);
-  cursor: pointer;
+/* места в тексте, к которым есть обсуждение; видны, когда включены комментарии */
+.comment-mark, .cm-anchor { border-bottom: none; cursor: inherit; }
+body.comments-on .comment-mark, body.comments-on .cm-anchor {
+  cursor: pointer; border-bottom: 1px dashed rgba(212, 175, 55, 0.55);
+  background: rgba(212, 175, 55, 0.06); transition: background 0.15s;
 }
-.comment-mark:hover { border-bottom-color: #d4af37; }
-#comment-panel {
-  position: fixed;
-  right: 0;
-  top: 0;
-  height: 100%;
-  width: 340px;
-  background: #16161a;
-  transform: translateX(100%);
-  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
-  z-index: 42;
-  padding: 4.5rem 1.4rem 2rem;
-  border-left: 1px solid #2a2a2e;
-  overflow-y: auto;
-}
-#comment-panel.open { transform: translateX(0); }
-#comment-panel h3 { color: #d4af37; font-size: 0.95rem; margin-bottom: 0.8rem; letter-spacing: 0.05em; }
-#comment-text { color: #ddd; line-height: 1.55; font-size: 0.95rem; }
-#comment-meta { color: #666; font-size: 0.75rem; margin-top: 1rem; }
+body.comments-on .comment-mark:hover, body.comments-on .cm-anchor:hover,
+body.comments-on .cm-anchor.is-active, body.comments-on .comment-mark.is-active { background: rgba(212, 175, 55, 0.16); border-bottom-style: solid; }
 .bookmark-highlight {
   text-shadow: 0 0 8px rgba(212, 175, 55, 0.6), 0 0 16px rgba(212, 175, 55, 0.3);
   color: #fff;
@@ -624,7 +609,6 @@ html[data-theme="light"] #app { background: var(--bg); color: var(--text); }
 html[data-theme="light"] #episodes-panel,
 html[data-theme="light"] #scenes-panel,
 html[data-theme="light"] #fx-panel,
-html[data-theme="light"] #comment-input-plaque,
 html[data-theme="light"] #footnote-editor,
 html[data-theme="light"] #note-panel,
 html[data-theme="light"] #comment-panel {
@@ -679,9 +663,7 @@ html[data-theme="light"] .tb-italic {
 }
 html[data-theme="light"] .dialogue-line,
 html[data-theme="light"] .name { color: #6a5a20; }
-html[data-theme="light"] #note-content,
-html[data-theme="light"] #comment-text,
-html[data-theme="light"] #comment-meta {
+html[data-theme="light"] #note-content {
   color: #333;
 }
 html[data-theme="light"] input,
@@ -785,7 +767,7 @@ html[data-theme="light"] .episode-item {
 }
 .glx-live, .glx-live * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }
 .glx-live ::selection { -webkit-text-fill-color: currentColor; }
-canvas.local-glitch { image-rendering: auto; }
+canvas.local-glitch { image-rendering: auto; margin: 0 !important; }
 @keyframes fxGlitch {
   0%, 100% { text-shadow: none; }
   20% { text-shadow: 1px 0 #f44, -1px 0 #4ff; }
@@ -1649,3 +1631,43 @@ html[data-theme="light"] #rate-plaque { background: #fbfaf6; box-shadow: 0 0 0 1
 .help-restore h4 { margin: 0; font-size: 0.9rem; }
 .help-restore p { margin: 0; font-size: 0.8rem; line-height: 1.5; color: var(--np-dim); }
 .help-restore .np-btn { align-self: flex-start; }
+
+/* ───────── Обсуждение (комментарии читателей) ─────────
+   Цитата места в тексте, потом сообщения по порядку: имя → дата → текст → «ответить». */
+.cm-panel { display: flex; flex-direction: column; gap: 20px; }
+.cm-quote {
+  margin: 0; padding: 10px 14px; border-left: 2px solid var(--accent); border-radius: 0 4px 4px 0;
+  background: rgba(212, 175, 55, 0.06); color: var(--np-dim); font-size: 0.85rem; line-height: 1.5;
+  max-height: 7.5em; overflow: hidden; text-wrap: pretty;
+}
+.cm-quote:empty { display: none; }
+.cm-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cm-item { padding: 16px 0; border-top: 1px solid var(--np-line); }
+.cm-item:first-child { border-top: none; padding-top: 0; }
+.cm-item.is-new { animation: cmNew 1.2s ease-out; }
+@keyframes cmNew { from { background: rgba(212, 175, 55, 0.14); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .cm-item.is-new { animation: none; } }
+.cm-name { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 0.95rem; font-weight: 700; color: var(--np-ink); }
+.cm-badge { font-size: 0.7rem; font-weight: 400; letter-spacing: 0.04em; color: #111; background: var(--accent); border-radius: 3px; padding: 1px 6px; }
+.cm-date { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--np-dim); }
+.cm-reply-to { display: block; margin-top: 8px; font-size: 0.78rem; color: var(--np-dim); }
+.cm-body { margin-top: 10px; }
+.cm-acts { display: flex; gap: 16px; margin-top: 10px; }
+.cm-act { padding: 4px 0; font: inherit; font-size: 0.8rem; color: var(--np-dim); background: none; border: 0; cursor: pointer;
+  text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: color 0.15s, text-decoration-color 0.15s; }
+.cm-act:hover { color: var(--accent); text-decoration-color: currentColor; }
+.cm-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+.cm-acts .cm-del:hover { color: var(--np-danger); }
+.cm-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 8px; }
+.cm-foot .fn-hint:empty { display: none; }
+.cm-empty { color: var(--np-dim); font-size: 0.9rem; }
+.fn-name-row { display: flex; flex-direction: column; gap: 6px; }
+.fn-name-row label { font-size: 0.8rem; color: var(--np-dim); }
+#footnote-editor[data-mode="comment"] .np-seg,
+#footnote-editor[data-mode="comment"] [data-fn-insert="audio"] { display: none; }
+#fn-send-hint:empty { display: none; }
+/* у кнопки комментариев — точка, если в эпизоде есть обсуждения */
+#comments-toggle { position: relative; }
+#comments-toggle[data-count]::after {
+  content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+}
