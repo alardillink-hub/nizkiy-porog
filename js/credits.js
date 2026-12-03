@@ -67,14 +67,19 @@
 
   // ── звук: синтез в духе 8-битных приставок и электронных игрушек ──
   const SOUND_KEY = 'np-credits-sound';
-  let actx = null, master = null, muted = false;
+  let actx = null, master = null, meter = null, muted = false;
   try { muted = localStorage.getItem(SOUND_KEY) === 'off'; } catch (e) {}
   function audio() {
     if (!actx) {
       const A = window.AudioContext || window.webkitAudioContext;
       if (!A) return null;
       actx = new A();
-      master = actx.createGain(); master.gain.value = 0.22; master.connect(actx.destination);
+      // громкость — чтобы звуки игры было слышно и поверх песни; компрессор не даёт им хрипеть
+      const comp = actx.createDynamicsCompressor();
+      comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.12;
+      master = actx.createGain(); master.gain.value = 0.75;
+      master.connect(comp); comp.connect(actx.destination);
+      meter = actx.createAnalyser(); meter.fftSize = 2048; comp.connect(meter);
     }
     if (actx.state === 'suspended') actx.resume().catch(() => {});
     return actx;
@@ -975,6 +980,8 @@
     _state: () => ({ active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; },
+    _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m }; },
+    _sfx: n => sfx(n),
     _lock: () => lock(false),
   };
 })();
