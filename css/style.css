@@ -778,10 +778,14 @@ html[data-theme="light"] .episode-item {
   border-color: #e6e3da;
 }
 
-/* Text glitch: no reflow */
+/* Text glitch: no reflow. Пока над словом идёт глитч, настоящие буквы прозрачны —
+   видно их отрисовку в холсте; сам текст остаётся для выделения и поиска. */
 .fx-glitch, [data-glitch] {
   display: inline;
 }
+.glx-live, .glx-live * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }
+.glx-live ::selection { -webkit-text-fill-color: currentColor; }
+canvas.local-glitch { image-rendering: auto; }
 @keyframes fxGlitch {
   0%, 100% { text-shadow: none; }
   20% { text-shadow: 1px 0 #f44, -1px 0 #4ff; }

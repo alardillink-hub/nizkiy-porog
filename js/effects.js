@@ -289,10 +289,22 @@ function drawRealGlitch(g) {
 }
 
 
-// Local glitch: canvas over a specific element (image or text span)
+// ── Глитч текста ─────────────────────────────────────────
+// Тот же Glitchify, что у картинок (js/imagefx.js), только кадр — это сами буквы:
+// слово, строка или абзац, к которому применён эффект, рисуется в холст ровно там,
+// где стоит на странице (по буквам, с его шрифтом и цветом), и над этим растром идут
+// те же проходы: сдвиг каналов, волна, нарезка полос, сортировка, коррапт.
+// Фон прозрачный, поэтому каналы расходятся у самих букв, а не у прямоугольника.
+// Настоящий текст остаётся на месте (выделяется, ищется, читается вслух) — пока идёт
+// глитч, его заливка прозрачная. Картинки этот код не трогает: их глитч — в imagefx.js.
 const localGlitches = new Map();
+const TG_FRAME_MS = 120;
 function lineBox(el) {
-  return el.closest('.action-line, .dialogue-line, .name, .scene-title, .scene-inner, p') || el.parentElement || el;
+  return el.closest('.action-line, .dialogue-line, .name, .scene-title, .scene-inner, .credits-text, p') || el.parentElement || el;
+}
+function tgRnd(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 function attachLocalGlitch(el, source) {
   // картинки обслуживает js/imagefx.js (Glitchify)
@@ -302,103 +314,239 @@ function attachLocalGlitch(el, source) {
   if (localGlitches.has(el)) return;
   const canvas = document.createElement('canvas');
   canvas.className = 'local-glitch';
-  canvas.style.cssText = 'position:absolute; top:0; pointer-events:none; z-index:2; user-select:none;';
-  const isImg = source instanceof HTMLImageElement || el.classList?.contains('insert-wrap');
-  const host = isImg ? el : lineBox(el);
+  canvas.setAttribute('aria-hidden', 'true');
+  canvas.style.cssText = 'position:absolute; left:0; top:0; pointer-events:none; z-index:2; user-select:none; opacity:0;';
+  const host = lineBox(el);
   if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
   host.appendChild(canvas);
-  const state = { canvas, source: source || el, el, host, isImg, f: 0, vis: false, t: 0 };
-  localGlitches.set(el, state);
+  const st = { canvas, el, host, f: 0, vis: false, t: performance.now(), seed: 1, last: 0, base: null, bw: 0, bh: 0, dirty: true, on: false };
+  localGlitches.set(el, st);
+  const mark = () => { st.dirty = true; };
+  st.mo = new MutationObserver(ms => { if (ms.some(m => m.target !== canvas)) mark(); });
+  st.mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(mark);
 }
-
+// Растр букв: каждый знак в своей точке, координаты — от левого верхнего угла элемента
+function tgBuild(st) {
+  const el = st.el;
+  const live = el.classList.contains('glx-live');
+  if (live) el.classList.remove('glx-live'); // читаем настоящие цвет и тень
+  const rects = [...el.getClientRects()].filter(q => q.width || q.height);
+  const r = el.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(2, Math.ceil(r.width)), h = Math.max(2, Math.ceil(r.height) + 4);
+  const c = st.src || (st.src = document.createElement('canvas'));
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  const cx = c.getContext('2d', { willReadFrequently: true });
+  cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cx.clearRect(0, 0, w, h);
+  cx.textBaseline = 'alphabetic';
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n; (n = walker.nextNode());) {
+    const pe = n.parentElement;
+    if (!pe || pe.closest('canvas, .footnote-mark, sup')) continue;
+    const cs = getComputedStyle(pe);
+    cx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+    cx.fillStyle = cs.color;
+    const sh = cs.textShadow && cs.textShadow !== 'none' ? cs.textShadow.match(/(rgba?\([^)]*\)|#\w+)\s+(-?[\d.]+)px\s+(-?[\d.]+)px\s+([\d.]+)px/) : null;
+    cx.shadowColor = sh ? sh[1] : 'transparent'; cx.shadowBlur = sh ? +sh[4] * dpr : 0;
+    const mt = cx.measureText('Йg');
+    const asc = mt.fontBoundingBoxAscent || parseFloat(cs.fontSize) * 0.8;
+    const desc = mt.fontBoundingBoxDescent || parseFloat(cs.fontSize) * 0.2;
+    const d = n.data;
+    for (let i = 0; i < d.length; i++) {
+      const ch = d[i];
+      if (/\s/.test(ch)) continue;
+      // суррогатные пары (эмодзи) — одним знаком
+      const len = (ch >= '\ud800' && ch <= '\udbff') ? 2 : 1;
+      range.setStart(n, i); range.setEnd(n, i + len);
+      const q = range.getBoundingClientRect();
+      if (q.width) cx.fillText(d.substr(i, len), q.left - r.left, q.top - r.top + (q.height - asc - desc) / 2 + asc);
+      i += len - 1;
+    }
+  }
+  if (live) el.classList.add('glx-live');
+  // предумноженные каналы: так сдвиг каналов честно смешивается на прозрачном фоне
+  const im = cx.getImageData(0, 0, c.width, c.height).data;
+  const base = new Float32Array(im.length);
+  for (let i = 0; i < im.length; i += 4) {
+    const a = im[i + 3] / 255;
+    base[i] = im[i] * a; base[i + 1] = im[i + 1] * a; base[i + 2] = im[i + 2] * a; base[i + 3] = im[i + 3];
+  }
+  st.base = base; st.bw = c.width; st.bh = c.height; st.dpr = dpr; st.cssW = w; st.cssH = h; st.rw = Math.ceil(r.width); st.rh = Math.ceil(r.height);
+  st.lines = rects.length; st.dirty = false;
+  st.bg = (() => { for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const m = getComputedStyle(n).backgroundColor.match(/rgba?\(([^)]+)\)/); if (m) { const v = m[1].split(',').map(parseFloat); if (v.length < 4 || v[3] > 0.5) return v; } } return [17, 17, 19]; })();
+}
+// Проходы Glitchify над предумноженным RGBA (Float32Array), ширина W включает поля по бокам
+function tgShift(s, d, W, H, dx, blend) {
+  const k = 1 - blend;
+  for (let y = 0; y < H; y++) {
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const i = (row + x) << 2, ir = (row + Math.min(W - 1, x + dx)) << 2, ib = (row + Math.max(0, x - dx)) << 2;
+      const ar = blend * s[ir + 3] + k * s[i + 3], ab = blend * s[ib + 3] + k * s[i + 3];
+      d[i] = blend * s[ir] + k * s[i]; d[i + 1] = s[i + 1]; d[i + 2] = blend * s[ib + 2] + k * s[i + 2];
+      d[i + 3] = Math.max(ar, s[i + 3], ab);
+    }
+  }
+}
+function tgWave(s, d, W, H, amp, phase, dpr) {
+  for (let y = 0; y < H; y++) {
+    const off = Math.round(Math.sin(y / dpr * 0.11 + phase) * amp);
+    const row = y * W;
+    for (let x = 0; x < W; x++) {
+      const sx = x + off, di = (row + x) << 2;
+      if (sx < 0 || sx >= W) { d[di] = d[di + 1] = d[di + 2] = d[di + 3] = 0; continue; }
+      const si = (row + sx) << 2;
+      d[di] = s[si]; d[di + 1] = s[si + 1]; d[di + 2] = s[si + 2]; d[di + 3] = s[si + 3];
+    }
+  }
+}
+function tgSlice(s, d, W, H, amount, rand, dpr, textW) {
+  d.set(s);
+  const band = Math.round((4 + ((rand() * 10) | 0)) * dpr);
+  const max = Math.max(2 * dpr, Math.round(Math.max(textW, 160 * dpr) * 0.12 * amount));
+  for (let y = 0; y < H; y += band) {
+    if (rand() > 0.25 + amount * 0.55) continue;
+    const shift = ((rand() * max) | 0) * (rand() > 0.5 ? 1 : -1);
+    const end = Math.min(H, y + band);
+    for (let yy = y; yy < end; yy++) {
+      const row = yy * W;
+      for (let x = 0; x < W; x++) {
+        const sx = x + shift, di = (row + x) << 2;
+        if (sx < 0 || sx >= W) { d[di] = d[di + 1] = d[di + 2] = d[di + 3] = 0; continue; }
+        const si = (row + sx) << 2;
+        d[di] = s[si]; d[di + 1] = s[si + 1]; d[di + 2] = s[si + 2]; d[di + 3] = s[si + 3];
+      }
+    }
+  }
+}
+function tgSort(s, d, W, H, amount, rand, dpr) {
+  d.set(s);
+  const block = Math.round(12 * dpr);
+  const idx = new Array(block), key = new Float32Array(block), tmp = new Float32Array(block * 4);
+  for (let y = 0; y < H; y++) {
+    if (rand() > amount * 0.45 / dpr) continue;
+    const row = y * W;
+    for (let x = 0; x < W; x += block) {
+      const n = Math.min(block, W - x);
+      let any = false;
+      for (let j = 0; j < n; j++) { const i = (row + x + j) << 2; key[j] = s[i] * 3 + s[i + 1] * 6 + s[i + 2]; idx[j] = j; if (s[i + 3]) any = true; }
+      if (!any) continue;
+      const sorted = idx.slice(0, n).sort((a, b) => key[a] - key[b]);
+      for (let j = 0; j < n; j++) { const i = (row + x + sorted[j]) << 2; tmp[j * 4] = s[i]; tmp[j * 4 + 1] = s[i + 1]; tmp[j * 4 + 2] = s[i + 2]; tmp[j * 4 + 3] = s[i + 3]; }
+      for (let j = 0; j < n; j++) { const i = (row + x + j) << 2; d[i] = tmp[j * 4]; d[i + 1] = tmp[j * 4 + 1]; d[i + 2] = tmp[j * 4 + 2]; d[i + 3] = tmp[j * 4 + 3]; }
+    }
+  }
+}
+function tgCorrupt(s, d, W, H, amount, rand, dpr, bg) {
+  d.set(s);
+  const block = Math.round(8 * dpr), off = Math.round(6 * dpr);
+  for (let y = 0; y < H; y += block) {
+    for (let x = 0; x < W; x += block) {
+      if (rand() > amount * 0.12) continue;
+      const mode = (rand() * 3) | 0;
+      const x1 = Math.min(W, x + block), y1 = Math.min(H, y + block);
+      // в блоке, где нет букв, «битый» кусок не нужен
+      let has = false;
+      for (let yy = y; yy < y1 && !has; yy++) for (let xx = x; xx < x1; xx++) if (s[((yy * W + xx) << 2) + 3] > 8) { has = true; break; }
+      if (!has) continue;
+      for (let yy = y; yy < y1; yy++) {
+        for (let xx = x; xx < x1; xx++) {
+          const i = (yy * W + xx) << 2;
+          if (mode === 0) { d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; }
+          else if (mode === 1) {
+            // как у картинки на тёмном фоне: инверсия буквы вместе с фоном под ней
+            const a = s[i + 3] / 255;
+            d[i] = 255 - (s[i] + bg[0] * (1 - a)); d[i + 1] = 255 - (s[i + 1] + bg[1] * (1 - a)); d[i + 2] = 255 - (s[i + 2] + bg[2] * (1 - a)); d[i + 3] = 255;
+          } else {
+            const j = (yy * W + Math.min(W - 1, xx + off)) << 2;
+            d[i] = s[j]; d[i + 1] = s[j + 1]; d[i + 2] = s[j + 2]; d[i + 3] = s[j + 3];
+          }
+        }
+      }
+    }
+  }
+}
+function tgRender(st, g) {
+  const dpr = st.dpr;
+  // поля по бокам: сдвинутые волной и нарезкой куски не обрезаются у края слова
+  const M = Math.ceil(Math.min(48, 4 + Math.max(g.shift * g.amt * 16, g.wave * g.amt * 26, g.slice * g.amt * Math.max(st.cssW, 160) * 0.12)));
+  const Wc = st.bw + Math.round(2 * M * dpr), H = st.bh;
+  const N = Wc * H * 4;
+  if (!st.A || st.A.length !== N) { st.A = new Float32Array(N); st.B = new Float32Array(N); st.S = new Float32Array(N); st.img = new ImageData(Wc, H); }
+  // базовый растр — в середину широкого кадра
+  const S = st.S; S.fill(0);
+  const pad = Math.round(M * dpr);
+  for (let y = 0; y < H; y++) S.set(st.base.subarray(y * st.bw * 4, (y + 1) * st.bw * 4), (y * Wc + pad) * 4);
+  st.seed = (st.seed + 1) >>> 0;
+  const rand = tgRnd(st.seed);
+  let from = S, to = st.A;
+  const pass = fn => { fn(from, to); const next = to; to = from === S ? st.B : from; from = next; };
+  if (g.shift * g.amt > 0.02) pass((s, d) => tgShift(s, d, Wc, H, Math.max(1, Math.round(g.shift * g.amt * 16 * dpr)), 0.35 + g.shift * 0.55));
+  if (g.wave * g.amt > 0.02) pass((s, d) => tgWave(s, d, Wc, H, Math.round(g.wave * g.amt * 26 * dpr), st.seed * 0.17, dpr));
+  if (g.slice * g.amt > 0.02) pass((s, d) => tgSlice(s, d, Wc, H, g.slice * g.amt, rand, dpr, st.bw));
+  if (g.sort * g.amt > 0.02) pass((s, d) => tgSort(s, d, Wc, H, g.sort * g.amt, rand, dpr));
+  if (g.rot * g.amt > 0.02) pass((s, d) => tgCorrupt(s, d, Wc, H, g.rot * g.amt, rand, dpr, st.bg));
+  const out = st.img.data;
+  for (let i = 0; i < N; i += 4) {
+    const a = from[i + 3];
+    if (a < 1) { out[i + 3] = 0; continue; }
+    const k = 255 / a;
+    out[i] = from[i] * k; out[i + 1] = from[i + 1] * k; out[i + 2] = from[i + 2] * k; out[i + 3] = a;
+  }
+  const c = st.canvas;
+  if (c.width !== Wc || c.height !== H) { c.width = Wc; c.height = H; }
+  c.getContext('2d').putImageData(st.img, 0, 0);
+  st.M = M;
+}
+function tgParams(el) {
+  const v = (k, dflt) => { const x = el.dataset[k]; return x === undefined || x === '' || isNaN(+x) ? dflt : +x; };
+  return { amt: v('gAmt', 40) / 100, shift: v('gShift', 83) / 100, wave: v('gWave', 32) / 100, slice: v('gSlice', 20) / 100, sort: v('gSort', 11) / 100, rot: v('gRot', 0) / 100 };
+}
+function tgPaused(el) {
+  // выделение или курсор редактора внутри — показываем настоящий текст
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount) {
+    if (!sel.isCollapsed && sel.containsNode(el, true)) return true;
+    if (document.body.classList.contains('editor-mode') && el.contains(sel.anchorNode) && document.activeElement && document.activeElement.isContentEditable) return true;
+  }
+  return false;
+}
 function tickLocalGlitches() {
   const now = performance.now();
   localGlitches.forEach((st, el) => {
-    if (!el.isConnected) { st.canvas.remove(); localGlitches.delete(el); return; }
-    const host = st.host || el;
-    const r = host.getBoundingClientRect();
-    const inView = r.top < window.innerHeight && r.bottom > 0 && r.width > 2;
+    if (!el.isConnected || !(el.dataset.glitch || el.classList.contains('fx-glitch'))) { window.dropLocalGlitch(el); return; }
+    if (st.canvas.parentNode !== st.host || !st.host.contains(el)) { st.host = lineBox(el); if (getComputedStyle(st.host).position === 'static') st.host.style.position = 'relative'; st.host.appendChild(st.canvas); }
+    const r = el.getBoundingClientRect();
+    const inView = r.top < window.innerHeight && r.bottom > 0 && r.width > 1;
     const ramp = parseInt(el.dataset.gRamp) || 600;
-    if (inView !== st.vis) { st.vis = inView; st.t = now; }
+    if (inView !== st.vis) { st.vis = inView; st.t = now - (inView ? 0 : 0); }
     const dt = now - st.t;
-    const target = inView ? 1 : 0;
-    const start = inView ? 0 : 1;
-    st.f = start + (target - start) * Math.min(1, dt / Math.max(100, ramp));
-    if (st.f < 0.02) { st.canvas.style.opacity = '0'; return; }
-    const w = Math.max(2, Math.round(r.width));
-    const h = Math.max(2, Math.round(r.height));
-    if (st.canvas.width !== w || st.canvas.height !== h) {
-      st.canvas.width = w; st.canvas.height = h;
+    st.f = inView ? Math.min(1, dt / Math.max(100, ramp)) : Math.max(0, 1 - dt / Math.max(100, ramp));
+    const g = tgParams(el);
+    g.amt *= st.f;
+    const off = !effectsEnabled || st.f < 0.02 || g.amt < 0.01 || tgPaused(el) || document.hidden;
+    if (off) {
+      if (st.on) { st.on = false; st.canvas.style.opacity = '0'; el.classList.remove('glx-live'); }
+      return;
     }
-    st.canvas.style.left = '0';
-    st.canvas.style.width = w + 'px';
-    st.canvas.style.height = h + 'px';
-    const ctx = st.canvas.getContext('2d', { willReadFrequently: true });
-    ctx.clearRect(0, 0, w, h);
-    try {
-      if (!st.isImg) {
-        const amt = (parseInt(el.dataset.gAmt) || 0) / 100 * st.f;
-        const slice = (parseInt(el.dataset.gSlice) || 0) / 100;
-        const shift = (parseInt(el.dataset.gShift) || 0) / 100;
-        const wave = (parseInt(el.dataset.gWave) || 0) / 100;
-        const sort = (parseInt(el.dataset.gSort) || 0) / 100;
-        const rot = (parseInt(el.dataset.gRot) || 0) / 100;
-        if (amt < 0.01) { st.canvas.style.opacity = '0'; return; }
-        // нарезка полос — только если slice > 0
-        if (slice > 0.01) {
-          const bands = Math.max(1, Math.round(slice * 8));
-          for (let i = 0; i < bands; i++) {
-            const y = Math.random() * h;
-            const bh = 1 + slice * 4;
-            const a = 0.25 * amt * slice;
-            ctx.fillStyle = Math.random() > 0.5
-              ? 'rgba(255,40,40,' + a + ')'
-              : 'rgba(40,220,255,' + a + ')';
-            ctx.fillRect(0, y, w, bh);
-          }
-        }
-        // сдвиг каналов
-        if (shift > 0.01) {
-          ctx.fillStyle = 'rgba(255,40,40,' + (0.35 * amt * shift) + ')';
-          ctx.fillRect(shift * 6, 0, w, h);
-          ctx.fillStyle = 'rgba(40,220,255,' + (0.3 * amt * shift) + ')';
-          ctx.fillRect(-shift * 6, 0, w, h);
-        }
-        // волна / смаз
-        if (wave > 0.01) {
-          const rows = Math.round(4 + wave * 10);
-          for (let i = 0; i < rows; i++) {
-            const y = (i / rows) * h;
-            const off = Math.sin(now * 0.004 + i) * wave * 12 * amt;
-            ctx.fillStyle = 'rgba(255,255,255,' + (0.08 * amt * wave) + ')';
-            ctx.fillRect(off, y, w, 2);
-          }
-        }
-        // сортировка — вертикальные сдвиги полос
-        if (sort > 0.02) {
-          const n = Math.round(sort * 6);
-          for (let i = 0; i < n; i++) {
-            const y = Math.random() * h;
-            ctx.fillStyle = 'rgba(200,200,220,' + (0.2 * amt * sort) + ')';
-            ctx.fillRect(0, y, w * sort, 1);
-          }
-        }
-        // коррапт
-        if (rot > 0.02) {
-          const dots = Math.round(rot * 30 * amt);
-          for (let i = 0; i < dots; i++) {
-            ctx.fillStyle = 'rgba(255,255,255,' + (0.3 * rot) + ')';
-            ctx.fillRect(Math.random() * w, Math.random() * h, 2, 1);
-          }
-        }
-        st.canvas.style.opacity = String(Math.min(1, 0.3 + amt));
-        return;
-      }
-    } catch (e) {}
+    if (st.dirty || Math.abs(Math.ceil(r.width) - st.rw) > 1 || Math.abs(Math.ceil(r.height) - st.rh) > 1 || el.getClientRects().length !== st.lines) tgBuild(st);
+    if (!st.base) return;
+    tgRender(st, g);
+    const hr = st.host.getBoundingClientRect();
+    const c = st.canvas;
+    c.style.left = (r.left - hr.left - st.M - st.host.clientLeft) + 'px';
+    c.style.top = (r.top - hr.top - st.host.clientTop) + 'px';
+    c.style.width = (c.width / st.dpr) + 'px';
+    c.style.height = (c.height / st.dpr) + 'px';
+    if (!st.on) { st.on = true; c.style.opacity = '1'; el.classList.add('glx-live'); }
   });
 }
+
 window.attachLocalGlitch = attachLocalGlitch;
-window.dropLocalGlitch = el => { const st = localGlitches.get(el); if (st) { st.canvas.remove(); localGlitches.delete(el); } };
+window.dropLocalGlitch = el => { const st = localGlitches.get(el); if (st) { st.mo && st.mo.disconnect(); st.canvas.remove(); el.classList.remove('glx-live'); localGlitches.delete(el); } };
 window.localGlitchCanvas = el => localGlitches.get(el)?.canvas || null;
 
 
