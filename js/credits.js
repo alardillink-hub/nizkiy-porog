@@ -215,7 +215,7 @@
     tune.hidden = true;
     tune.setAttribute('role', 'dialog');
     tune.setAttribute('aria-label', 'яркость элементов игры');
-    const LABELS = [['walls', 'границы стакана'], ['pieces', 'фигуры'], ['ship', 'самолётик'], ['bullets', 'пули'], ['wolf', 'волк']];
+    const LABELS = [['walls', 'границы стакана'], ['pieces', 'фигуры'], ['ship', 'самолётик'], ['bullets', 'пули'], ['wolf', 'волк'], ['chroma', 'аберрации']];
     tune.innerHTML = '<div class="ct-head"><strong>Яркость в игре</strong><button type="button" class="np-icon" data-t="close" aria-label="закрыть">×</button></div>' +
       LABELS.map(([k, t]) => '<label class="ct-row"><span>' + t + '</span><input type="range" min="0" max="250" step="5" data-k="' + k + '"><output data-o="' + k + '"></output></label>').join('') +
       '<div class="ct-acts"><button type="button" class="np-link ct-act" data-t="wolf">позвать волка</button><button type="button" class="np-link ct-act" data-t="reset">как было</button>' +
@@ -1165,7 +1165,7 @@
 
   // ── рисование: крупные пиксели, сдвиг цветовых каналов как на кинескопе ──
   // ── Яркость элементов игры (настраивает автор, хранится вместе с титулом) ──
-  const LOOK_DEF = { walls: 100, pieces: 100, ship: 100, bullets: 100, wolf: 100 };
+  const LOOK_DEF = { walls: 100, pieces: 100, ship: 100, bullets: 100, wolf: 100, chroma: 100 };
   let LOOK = Object.assign({}, LOOK_DEF), lookTouched = false;
   const shadeCache = new Map();
   function shade(c, k) {
@@ -1185,24 +1185,31 @@
     for (const key in pal) o[key] = shade(pal[key], k);
     return o;
   }
+  // цветные «хвосты» кинескопа (сдвиг каналов) у всех объектов игры — одна общая яркость
+  const caR = a => 'rgba(255,30,70,' + Math.min(1, a * LOOK.chroma / 100).toFixed(3) + ')';
+  const caB = a => 'rgba(30,150,255,' + Math.min(1, a * LOOK.chroma / 100).toFixed(3) + ')';
   function block(x, y, c, s, glow) {
     if (!glow) c = shade(c, LOOK.pieces);
     s = s || C;
-    ctx.fillStyle = 'rgba(255,30,70,0.38)'; ctx.fillRect(x - 2, y, s, s);
-    ctx.fillStyle = 'rgba(30,150,255,0.38)'; ctx.fillRect(x + 2, y, s, s);
+    if (LOOK.chroma > 0) {
+      ctx.fillStyle = caR(0.38); ctx.fillRect(x - 2, y, s, s);
+      ctx.fillStyle = caB(0.38); ctx.fillRect(x + 2, y, s, s);
+    }
     ctx.fillStyle = c; ctx.fillRect(x, y, s, s);
     ctx.fillStyle = glow ? 'rgba(170,120,255,0.55)' : 'rgba(255,255,255,0.32)'; ctx.fillRect(x + 2, y + 2, Math.max(2, s / 5), Math.max(2, s / 5));
     ctx.fillStyle = glow ? 'rgba(120,80,255,0.3)' : 'rgba(255,255,255,0.12)'; ctx.fillRect(x + 2, y + 2, s - 4, 2);
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(x, y + s - 2, s, 2); ctx.fillRect(x + s - 2, y, 2, s);
   }
   function sprite(rows_, x, y, p, color, plain) {
-    if (!plain) { sprite(rows_, x - 2, y, p, 'rgba(255,30,70,0.4)', true); sprite(rows_, x + 2, y, p, 'rgba(30,150,255,0.4)', true); }
+    if (!plain && LOOK.chroma > 0) { sprite(rows_, x - 2, y, p, caR(0.4), true); sprite(rows_, x + 2, y, p, caB(0.4), true); }
     ctx.fillStyle = color;
     rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); });
   }
   function spriteMulti(rows_, x, y, p, pal) {
-    sprite(rows_, x - 2, y, p, 'rgba(255,30,70,0.35)', true);
-    sprite(rows_, x + 2, y, p, 'rgba(30,150,255,0.35)', true);
+    if (LOOK.chroma > 0) {
+      sprite(rows_, x - 2, y, p, caR(0.35), true);
+      sprite(rows_, x + 2, y, p, caB(0.35), true);
+    }
     rows_.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const c = pal[r[i]]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(Math.round(x + i * p), Math.round(y + j * p), Math.ceil(p), Math.ceil(p)); } });
   }
   function drawDollar(x, y, scale) {
