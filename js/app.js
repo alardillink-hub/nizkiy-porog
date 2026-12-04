@@ -2153,11 +2153,24 @@ const Dock = (function () {
     falling = true;
     el.classList.add('is-falling');
   }
+  // Плашка прячется, только если кораблик сейчас под ней (на узком экране) и им управляют.
+  // Раньше она пряталась при любом движении мыши над игрой — и исчезала, пока к ней тянулись нажать паузу.
+  let lastRect = null;
+  function shipUnderDock() {
+    const C = window.Credits;
+    if (!C?.shipBusy?.() || !C.shipRect) return false;
+    if (el && el.matches(':hover')) return false;
+    const d = (shown && el) ? el.getBoundingClientRect() : lastRect;
+    if (shown && el) lastRect = d;
+    const r = C.shipRect();
+    if (!d || !r) return false;
+    return r.right > d.left - 12 && r.left < d.right + 12 && r.bottom > d.top - 12;
+  }
   function update() {
     if (!audio || falling) return;
     if (!audio.isConnected || audio.ended) { hide(); return; }
     const playing = !audio.paused;
-    if (window.Credits?.shipBusy?.()) { if (shown) { hide(); hidForShip = true; } } // не закрывать кораблик
+    if (shipUnderDock()) { if (shown) { hide(); hidForShip = true; } } // не закрывать кораблик
     else if (inlineVisible(audio)) { hide(); hidForShip = false; }
     else if (playing || shown || hidForShip) { show(); hidForShip = false; } // на паузе плашка остаётся, чтобы можно было продолжить
     if (shown) sync();

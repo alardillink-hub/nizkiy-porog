@@ -1407,6 +1407,7 @@
     sync, isCreditsPage,
     // игрок сейчас управляет корабликом — нижняя плашка песни уезжает, чтобы не закрывать его
     shipBusy: () => active && clock - lastShip < 3,
+    shipRect: () => { if (!active) return null; const p = C / 5, x = fx0 + shipX, H = window.innerHeight; return { left: x - 6 * p, right: x + 6 * p, top: H - 5 * p, bottom: H }; },
     getLook: () => Object.assign({}, LOOK),
     lookTouched: () => lookTouched,
     setLook: o => { if (!o) return; LOOK = Object.assign({}, LOOK_DEF); for (const k in LOOK_DEF) if (isFinite(+o[k])) LOOK[k] = Math.max(0, Math.min(250, +o[k])); const tp = root && root.querySelector('.credits-tune'); if (tp && tp._sync) tp._sync(); },
