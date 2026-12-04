@@ -141,6 +141,7 @@ function setSaveStatus(text, kind) {
   const el = document.getElementById('save-status');
   if (!el) return;
   el.textContent = text;
+  el.title = text; // на телефоне строка обрезается — полный текст во всплывающей подсказке
   el.dataset.kind = kind || '';
 }
 

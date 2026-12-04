@@ -1456,7 +1456,14 @@ html[data-theme="light"] #undo-bar button:hover:not(:disabled) { background: rgb
 html[data-theme="light"] #save-status[data-kind="ok"] { color: #2f7a55; }
 html[data-theme="light"] #save-status[data-kind="wait"] { color: #7a6512; }
 html[data-theme="light"] #save-status[data-kind="bad"] { color: #a2392e; }
-@media (max-width: 700px) { #undo-bar { bottom: 4.2rem; max-width: calc(100vw - 16px); } #save-status { white-space: normal; } }
+@media (max-width: 700px) {
+  #undo-bar { bottom: 4.2rem; max-width: calc(100vw - 16px); }
+  /* статус одной строкой — длинный обрезается многоточием, полный текст в подсказке */
+  #save-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42vw; }
+  /* в редакторе верхняя панель длиннее — «эпизоды» и «сцены» уходят строкой ниже, текст сдвигается */
+  body.editor-mode #menu-toggle, body.editor-mode #scenes-toggle { top: 3.9rem; }
+  body.editor-mode .scene-page { padding-top: 6.6rem; }
+}
 
 /* Подсказки редактора */
 #help-plaque {
@@ -1516,16 +1523,10 @@ body.credits-on #bookmark-btn, body.credits-on #bm-gutter, body.credits-on .book
 @media (prefers-reduced-motion: reduce) { #credits .crt-scan { animation: none; } }
 /* поверх экрана титров остаются навигация и стрелки — чтобы уйти из сцены */
 body.credits-on .nav-arrows { z-index: 45; }
-#credits .credits-sound {
-  position: absolute; left: 50%; top: 0.75rem; transform: translateX(-50%); width: 40px; height: 40px; z-index: 4;
-  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
-  background: rgba(22, 22, 26, 0.8); border: 1px solid #333; border-radius: 50%; color: #cfc9bb;
-}
-#credits .credits-sound:hover { color: #fff; }
-#credits .credits-sound .x { display: none; }
-#credits .credits-sound.is-off { color: #777; }
-#credits .credits-sound.is-off .x { display: inline; }
-#credits .credits-sound.is-off .w1, #credits .credits-sound.is-off .w2 { display: none; }
+.credits-sound .x { display: none; }
+.credits-sound.is-off { color: var(--np-dim, #777); }
+.credits-sound.is-off .x { display: inline; }
+.credits-sound.is-off .w1, .credits-sound.is-off .w2 { display: none; }
 
 /* Титры в редакторе: блок с текстом титров заметен и подписан */
 .editor-mode .credits-text { position: relative; margin-top: 2.6rem; padding: 3.2rem 1rem 1rem; border: 1px dashed rgba(212, 175, 55, 0.5); border-radius: 6px; }
@@ -1534,9 +1535,7 @@ body.credits-on .nav-arrows { z-index: 45; }
   position: absolute; left: 1rem; right: 1rem; top: 0.45rem; font-size: 0.72rem; line-height: 1.35; color: var(--np-dim); pointer-events: none;
 }
 /* звук игры — справа под значками, не мешает счёту */
-#credits .credits-sound { left: auto !important; right: 1.2rem; top: 3.4rem !important; transform: none !important; }
 #credits .credits-help { display: none; }
-@media (max-width: 700px) { #credits .credits-sound { top: auto !important; bottom: 0.9rem; right: auto; left: 0.75rem !important; } }
 
 /* ── Нижний проигрыватель на экране титров — пиксельный ── */
 body.credits-on #np-dock.player {
@@ -1671,3 +1670,4 @@ html[data-theme="light"] #rate-plaque { background: #fbfaf6; box-shadow: 0 0 0 1
 #comments-toggle[data-count]::after {
   content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
 }
+.top-ico[hidden] { display: none !important; }

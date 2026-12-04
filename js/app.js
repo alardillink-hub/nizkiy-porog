@@ -2759,7 +2759,7 @@ function markToolbarFx() {
   const box = document.getElementById('help-plaque');
   const btn = document.getElementById('help-btn');
   if (!box || !btn) return;
-  const open = () => { box.hidden = false; btn.setAttribute('aria-expanded', 'true'); document.getElementById('help-close')?.focus(); };
+  const open = () => { window.getSelection().removeAllRanges(); hideToolbar(); box.hidden = false; btn.setAttribute('aria-expanded', 'true'); document.getElementById('help-close')?.focus(); };
   const close = () => { if (box.hidden) return; box.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
   btn.addEventListener('click', () => (box.hidden ? open() : close()));
   document.getElementById('help-close')?.addEventListener('click', () => { close(); btn.focus(); });

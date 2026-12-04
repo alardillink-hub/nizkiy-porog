@@ -183,7 +183,7 @@
   function setMuted(m) {
     muted = m;
     try { localStorage.setItem(SOUND_KEY, m ? 'off' : 'on'); } catch (e) {}
-    const b = root && root.querySelector('.credits-sound');
+    const b = document.querySelector('.credits-sound');
     if (b) {
       b.classList.toggle('is-off', m);
       b.setAttribute('aria-pressed', String(!m));
@@ -198,6 +198,7 @@
     root.setAttribute('role', 'region');
     root.setAttribute('aria-label', 'Титры');
     root.hidden = true;
+    const sb2 = document.querySelector('.credits-sound'); if (sb2) sb2.hidden = true;
     root.innerHTML =
       '<div class="credits-roll" aria-live="off"></div>' +
       '<canvas class="crt-game"></canvas>' +
@@ -208,7 +209,10 @@
     canvas = root.querySelector('canvas');
     ctx = canvas.getContext('2d');
     roll = root.querySelector('.credits-roll');
+    // кнопка звука живёт в верхней панели значков, рядом с эффектами и темой, — а не отдельным кругом
     const snd = root.querySelector('.credits-sound');
+    const grp = document.getElementById('editor-group');
+    if (grp) { grp.insertBefore(snd, grp.firstChild); snd.classList.add('top-ico'); snd.hidden = true; }
     snd.addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); if (!muted) { audio(); sfx('rotate'); } });
     snd.addEventListener('mousedown', e => e.stopPropagation());
     setMuted(muted);
@@ -1199,8 +1203,13 @@
     // размер пикселя текста — чтобы три подписи помещались в ширину поля (на телефоне мельче)
     const ts = Math.max(1, Math.min(Math.round(C / 12), Math.floor(fw / 165))), lh = 8 * ts;
     // если поле заходит под верхнее меню сайта (телефон), счёт — ниже меню
-    const nav = document.getElementById('scenes-toggle'), nr = nav && nav.getBoundingClientRect();
-    const pad = ts * 3, top0 = nr && nr.width && nr.right > fx0 ? nr.bottom + 6 : pad;
+    // если поле заходит под верхние кнопки сайта (телефон) — слева «сцены», справа панель значков — счёт ниже их
+    const pad = ts * 3;
+    let top0 = pad;
+    ['scenes-toggle', 'editor-group'].forEach(id => {
+      const el = document.getElementById(id), r = el && el.getBoundingClientRect();
+      if (r && r.width && r.right > fx0 && r.left < fx0 + cols * C) top0 = Math.max(top0, r.bottom + 6);
+    });
     const z = (n, k) => String(n).padStart(k, '0');
     drawText('СЧЁТ<1>', pad, top0, ts, '#e9e9e2');
     drawText(z(score, 6), pad, top0 + lh + ts * 2, ts, '#ffffff');
@@ -1278,6 +1287,7 @@
     if (!root) build();
     fillRoll(page);
     root.hidden = false;
+    const sb = document.querySelector('.credits-sound'); if (sb) sb.hidden = false;
     document.body.classList.add('credits-on');
     if (!active) {
       active = true;
@@ -1295,6 +1305,7 @@
     if (!root) return;
     active = false;
     root.hidden = true;
+    const sb2 = document.querySelector('.credits-sound'); if (sb2) sb2.hidden = true;
     document.body.classList.remove('credits-on');
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
