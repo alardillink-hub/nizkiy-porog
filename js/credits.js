@@ -531,8 +531,6 @@
       }
     });
     missiles = missiles.filter(m => !m.dead);
-    flashes.forEach(f => { f.t += dt; });
-    flashes = flashes.filter(f => f.t < (f.boom ? 0.45 : 0.22));
     // всё выжжено — бабочка улетает по своим делам, игра продолжается
     const left = filledCells().length;
     if ((!left && !missiles.length && !beams.length) || purge.t > 8) {
@@ -558,17 +556,20 @@
       });
       ctx.lineCap = 'butt';
     });
-    // вспышки — мягкое круглое свечение, без квадратов и рамок; основное в взрыве делают искры
+    // вспышки — пиксельное круглое свечение ступенями: яркое ядро, кольцо потусклее, край
     flashes.forEach(f => {
       const q = f.t / (f.boom ? 0.45 : 0.22);
       const r = f.boom ? f.r * (0.5 + q * 0.7) : C * 0.8;
-      const a = (f.boom ? 0.55 : 0.45) * (1 - q) * (1 - q);
-      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
-      g.addColorStop(0, 'rgba(255,248,200,' + a + ')');
-      g.addColorStop(0.4, 'rgba(255,200,70,' + a * 0.6 + ')');
-      g.addColorStop(1, 'rgba(255,150,40,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); ctx.fill();
+      const a = (f.boom ? 0.6 : 0.5) * (1 - q) * (1 - q);
+      if (a < 0.02) return;
+      const px = Math.max(3, Math.round(C / 6));
+      const cx = Math.round(f.x / px) * px, cy = Math.round(f.y / px) * px, n = Math.ceil(r / px);
+      for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+        const d = Math.hypot(i, j) / n;
+        if (d > 1) continue;
+        ctx.fillStyle = d < 0.35 ? 'rgba(255,248,205,' + a + ')' : d < 0.7 ? 'rgba(255,205,80,' + a * 0.55 + ')' : 'rgba(255,150,40,' + a * 0.25 + ')';
+        ctx.fillRect(cx + i * px, cy + j * px, px, px);
+      }
     });
     missiles.forEach(m => {
       m.trail.forEach(([x, y], i) => { const a = i / m.trail.length; ctx.fillStyle = 'rgba(255,' + (140 + a * 100 | 0) + ',40,' + (a * 0.8) + ')'; const z = 2 + a * 3; ctx.fillRect(Math.round(x - z / 2), Math.round(y - z / 2), z, z); });
@@ -794,10 +795,13 @@
     ctx.translate(fly.x, fly.y);
     ctx.rotate(aimA);
     if (purge) { // мягкое круглое свечение боевого режима
-      const a = 0.16 + 0.08 * Math.sin(clock * 20), r = 9 * p;
-      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      g.addColorStop(0, 'rgba(255,235,110,' + a + ')'); g.addColorStop(1, 'rgba(255,235,110,0)');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+      const a = 0.14 + 0.07 * Math.sin(clock * 20), n = 9;
+      for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
+        const d = Math.hypot(i, j) / n;
+        if (d > 1) continue;
+        ctx.fillStyle = 'rgba(255,235,110,' + (d < 0.5 ? a : a * 0.45) + ')';
+        ctx.fillRect(i * p - p / 2, j * p - p / 2, p, p);
+      }
     }
     spriteMulti(fr, -6 * p, -5 * p, p, FLY_PAL);
     ctx.restore();
@@ -992,6 +996,9 @@
     if (areT > 0) areT -= dt;
     if (purge) stepPurge(dt);
     else { beams.forEach(b => { b.t += dt; }); beams = beams.filter(b => b.t < b.life); }
+    // вспышки гаснут всегда — и после конца боя тоже
+    flashes.forEach(f => { f.t += dt; });
+    flashes = flashes.filter(f => f.t < (f.boom ? 0.45 : 0.22));
     if (!piece && !falling.length && !clearing && areT <= 0 && !sucks.length && !purge) spawn();
     gameT += dt;
     if (piece) {
@@ -1289,7 +1296,7 @@
     // игрок сейчас управляет корабликом — нижняя плашка песни уезжает, чтобы не закрывать его
     shipBusy: () => active && clock - lastShip < 3,
     _pick: pickKey,
-    _state: () => ({ purge, beams, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
+    _state: () => ({ purge, beams, flashes, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; if ('gameT' in o) gameT = o.gameT; },
     _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m }; },
