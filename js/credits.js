@@ -372,13 +372,12 @@
   function spawn() {
     const r = Math.random();
     let p;
-    if (r < 0.09) p = { kind: 'dollar', k: '$', cells: DOLLAR_CELLS.map(c => c.slice()), color: '#a8ebe3' };
-    else if (r < 0.15) p = { kind: 'hole', k: 'hole', cells: HOLE_CELLS.map(c => c.slice()), color: '#14101c' };
+    if (r < 0.14) p = { kind: 'dollar', k: '$', cells: DOLLAR_CELLS.map(c => c.slice()), color: '#a8ebe3' };
+    else if (r < 0.20) p = { kind: 'hole', k: 'hole', cells: HOLE_CELLS.map(c => c.slice()), color: '#14101c' };
     else { const k = pickKey(); p = { kind: 'tetro', k, cells: PIECES[k].map(c => c.slice()), color: COLORS[k] }; }
     const w = Math.max(...p.cells.map(c => c[0])) + 1, h = Math.max(...p.cells.map(c => c[1])) + 1;
     p.x = Math.floor(Math.random() * Math.max(1, cols - w + 1));
     p.y = -Math.max(3, h);
-    if (!KEYS.includes(p.k) && p.kind === 'tetro') hint('weird', 'ФИГУРЫ ВСЁ СТРАННЕЕ: ОТСТРЕЛИВАЙ ЛИШНЕЕ');
     piece = p;
     spawned++;
     if (p.kind === 'dollar') hint('dollar', 'ДОЛЛАР ЛОВИ ВОЛКОМ: ПРАВАЯ КНОПКА');
@@ -774,7 +773,8 @@
     if (!voice) return;
     const W = window.innerWidth, H = window.innerHeight;
     const edgeX = voice.side === 'left' ? 0 : W;
-    speech(voice.side === 'left' ? 90 : W - 90, H - 28, voice.text, voice.t, voice.side === 'left' ? 14 : W - 14);
+    // повыше над нижним краем — над плашкой песни и там, где была голова волка
+    speech(voice.side === 'left' ? 110 : W - 110, H - Math.max(190, H * 0.3), voice.text, voice.t, voice.side === 'left' ? 24 : W - 24);
     void edgeX;
   }
   function drawPurge() {
@@ -972,7 +972,7 @@
     const hideBx = left ? -bw - reach : window.innerWidth + reach;
     const bx = hideBx + (restBx - hideBx) * k;
     const x0 = left ? bx - reach : bx + bw + reach; // спина волка
-    const top = H - wh;
+    const top = H - wh * 0.8; // волк ниже: пятая часть уходит за нижний край
     return { p, ww, wh, top, x0, left, bx, by: top + 14 * p, bw, bh };
   }
   // ── лимонная бабочка: летает сама, управлять и сбить нельзя, от пуль уворачивается ──
