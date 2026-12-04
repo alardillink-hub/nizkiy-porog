@@ -343,6 +343,7 @@ function exitEditor() {
   if (typeof updateAlignGuides === 'function') updateAlignGuides();
   pushTitleToSite();
   window.Credits?.sync();
+  populateScenesList(); // убрать кнопки «+ название»
 }
 
 function enterEditor() {
@@ -376,6 +377,7 @@ function enterEditor() {
   if (undoStack.length === 0) undoStack.push(Array.from(document.querySelectorAll('.scene-page')).map(p => p.innerHTML));
   updateUndoUI();
   window.Credits?.sync();
+  populateScenesList(); // кнопки «+ название» у сцен
 }
 
 
@@ -611,7 +613,7 @@ function placeToolbar(anchorRect) {
   tb.querySelectorAll('button, .tb-sep').forEach(el => { el.style.display = fxImage ? 'none' : ''; });
   const s0 = window.getSelection();
   const inGate = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#gate');
-  if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
+  if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="scene-label"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
   // в сносках и комментариях — только обычный, жирный, курсив, зачёркнутый
   const inRich = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#fn-editor, #comment-input');
   // в письме-комментарии — ещё и эффекты текста
@@ -846,7 +848,7 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
 // (размер, цвет, фон, интервалы). Сайт раскладывает строки по одной и убирает
 // чужое оформление; жирный, курсив и зачёркнутый из вставки становятся своими.
 // Эффекты, картинки, видео и проигрыватели не трогаются.
-const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title';
+const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title, .scene-label';
 const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, ' +
   '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]';
 const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background(-[a-z-]+)?|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
@@ -1152,6 +1154,48 @@ function sceneName(idx, scene) {
   } else if (scene && clean(scene.title)) return clean(scene.title);
   return 'Сцена ' + (idx + 1);
 }
+// Короткое название сцены (серым над заголовком): «Допрос» над «НАТ. ПОДВОРОТНЯ — НОЧЬ»
+function sceneLabel(idx) {
+  const page = document.querySelectorAll('#scene-container > .scene-page')[idx];
+  return ((page && page.querySelector('.scene-label')?.textContent) || '').replace(/\s+/g, ' ').trim();
+}
+function setSceneLabel(idx, text) {
+  const page = document.querySelectorAll('#scene-container > .scene-page')[idx];
+  const inner = page && page.querySelector('.scene-inner');
+  if (!inner) return;
+  text = String(text || '').replace(/\s+/g, ' ').trim();
+  let lab = inner.querySelector('.scene-label');
+  if (!text) { lab?.remove(); }
+  else {
+    if (!lab) {
+      lab = document.createElement('div');
+      lab.className = 'scene-label';
+      const title = inner.querySelector('.scene-title');
+      if (title) title.before(lab); else inner.prepend(lab);
+    }
+    lab.textContent = text;
+  }
+  saveState();
+  populateScenesList();
+}
+function editSceneLabel(item, idx) {
+  if (item.querySelector('.scene-label-input')) return;
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'scene-label-input';
+  inp.maxLength = 80;
+  inp.value = sceneLabel(idx);
+  inp.placeholder = 'короткое название, например «Допрос»';
+  inp.setAttribute('aria-label', 'короткое название сцены');
+  const old = item.querySelector('.si-label');
+  if (old) old.replaceWith(inp); else item.prepend(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = save => { if (done) return; done = true; if (save) setSceneLabel(idx, inp.value); else populateScenesList(); };
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') { e.preventDefault(); finish(false); } });
+  inp.addEventListener('blur', () => finish(true));
+  ['click', 'mousedown', 'pointerdown'].forEach(ev => inp.addEventListener(ev, e => e.stopPropagation()));
+}
 function populateScenesList() {
   scenesList.innerHTML = '';
   scenes.forEach((scene, idx) => {
@@ -1159,8 +1203,28 @@ function populateScenesList() {
     item.className = 'scene-item' + (idx === currentScene ? ' active' : '');
     item.dataset.idx = idx;
     const name = sceneName(idx, scene);
-    item.textContent = name.length > 48 ? name.slice(0, 46) + '…' : name;
-    item.title = name;
+    const label = sceneLabel(idx);
+    if (label) {
+      const l = document.createElement('span');
+      l.className = 'si-label';
+      l.textContent = label.length > 48 ? label.slice(0, 46) + '…' : label;
+      item.appendChild(l);
+    }
+    const n = document.createElement('span');
+    n.className = 'si-name';
+    n.textContent = name.length > 48 ? name.slice(0, 46) + '…' : name;
+    item.appendChild(n);
+    item.title = (label ? label + ' — ' : '') + name;
+    if (editorMode) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'si-edit';
+      b.textContent = label ? 'изменить название' : '+ название';
+      b.setAttribute('aria-label', 'короткое название сцены');
+      b.addEventListener('click', e => { e.stopPropagation(); editSceneLabel(item, idx); });
+      b.addEventListener('mousedown', e => e.stopPropagation());
+      item.appendChild(b);
+    }
     item.addEventListener('click', () => {
       showScene(idx, idx > currentScene ? 'next' : 'prev');
       scenesPanel.classList.remove('open'); layoutSidePanels();
@@ -2408,7 +2472,7 @@ function fxGroup(el) {
 }
 // Выделение → куски внутри строк (тройной щелчок захватывает и перенос строки:
 // без этого эффект обернул бы строку целиком, а не текст в ней)
-const FX_LINE_SEL = '.action-line, div.dialogue-line, .name, .scene-title, div.plaque';
+const FX_LINE_SEL = '.action-line, div.dialogue-line, .name, .scene-title, .scene-label, div.plaque';
 function fxSegments(range) {
   const root = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
   const inLine = root.closest && root.closest(FX_LINE_SEL);

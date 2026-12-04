@@ -1,14 +1,15 @@
 // Форматирование текста сцены: обычный, жирный, курсив, реплика, заголовок, табличка.
 //
 // Строка сценария — блок внутри сцены: div.action-line (обычная), div.dialogue-line (реплика),
-// div.plaque (табличка), h2.scene-title (заголовок), div.name (имя).
+// div.plaque (табличка), h2.scene-title (заголовок), div.scene-label (короткое название над заголовком),
+// div.name (имя).
 // Если выделение покрывает строки целиком, меняется тип строк. Если выделен кусок
 // строки, формат накладывается на кусок: span.dialogue-line, div.plaque, b, i.
 // Повторное нажатие той же кнопки снимает формат. «Обычный» снимает всё, кроме сносок и эффектов.
 
 (function () {
-  const LINE_SEL = '.action-line, .dialogue-line, .name, .plaque, .scene-title';
-  const LINE_TYPES = { dialogue: 'dialogue-line', plaque: 'plaque', 'scene-title': 'scene-title', plain: 'action-line' };
+  const LINE_SEL = '.action-line, .dialogue-line, .name, .plaque, .scene-title, .scene-label';
+  const LINE_TYPES = { dialogue: 'dialogue-line', plaque: 'plaque', 'scene-title': 'scene-title', 'scene-label': 'scene-label', plain: 'action-line' };
   const INLINE = {
     bold: 'b, strong',
     italic: 'i, em',
@@ -121,6 +122,7 @@
   }
   function lineType(line) {
     if (line.matches('h2.scene-title, .scene-title')) return 'scene-title';
+    if (line.matches('.scene-label')) return 'scene-label';
     if (line.matches('.dialogue-line')) return 'dialogue';
     if (line.matches('.plaque')) return 'plaque';
     return 'plain';
@@ -236,11 +238,11 @@
       // заголовок — свойство всей строки: снимается, даже если выделено не до последней буквы
       if (whole) lines.forEach(l => setLineType(l, 'plain'));
       else if (lines.length === 1 && lineType(lines[0]) === 'dialogue') unDialoguePart(m, lines[0]);
-      else lines.forEach(l => { if (lineType(l) === 'scene-title') setLineType(l, 'plain'); });
-    } else if (cmd === 'scene-title' || (whole && (cmd === 'dialogue' || cmd === 'plaque'))) {
+      else lines.forEach(l => { if (lineType(l) === 'scene-title' || lineType(l) === 'scene-label') setLineType(l, 'plain'); });
+    } else if (cmd === 'scene-title' || cmd === 'scene-label' || (whole && (cmd === 'dialogue' || cmd === 'plaque'))) {
       const all = lines.length > 0 && lines.every(l => lineType(l) === cmd);
       // кусок одной строки → заголовок только он: текст до и после остаётся отдельными строками
-      if (cmd === 'scene-title' && !all && !whole && lines.length === 1) lines[0] = splitLine(m, lines[0]);
+      if ((cmd === 'scene-title' || cmd === 'scene-label') && !all && !whole && lines.length === 1) lines[0] = splitLine(m, lines[0]);
       lines.forEach(l => {
         if (all) { setLineType(l, 'plain'); return; }
         const nl = setLineType(l, cmd);
@@ -273,6 +275,7 @@
     out.dialogue = lineAll('dialogue') || !!insideInline(range, 'span.dialogue-line');
     out.plaque = lineAll('plaque') || !!insideInline(range, '.plaque', isInlinePlaque);
     out['scene-title'] = lineAll('scene-title');
+    out['scene-label'] = lineAll('scene-label');
     out.footnote = !!insideInline(range, '.footnote, .technique');
     return out;
   }

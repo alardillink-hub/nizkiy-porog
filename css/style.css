@@ -1694,3 +1694,27 @@ html[data-theme="light"] #rate-plaque { background: #fbfaf6; box-shadow: 0 0 0 1
 .ct-status:empty { display: none; }
 @media (max-width: 700px) { .credits-tune { top: auto; bottom: 4.6rem; right: 12px; } }
 .ct-row span { white-space: nowrap; }
+
+/* Короткое название сцены — серым над заголовком: в тексте и в списке сцен */
+.scene-label {
+  margin: 0 0 0.35rem; font-size: 1rem; font-weight: 400; letter-spacing: 0.04em;
+  color: #8b8b92; line-height: 1.35;
+}
+.scene-label + .scene-title { margin-top: 0; }
+html[data-theme="light"] .scene-label { color: #77756e; }
+.scene-item .si-label { display: block; font-size: 0.78rem; color: #84848c; margin-bottom: 2px; letter-spacing: 0.02em; }
+.scene-item .si-name { display: block; }
+.scene-item.active .si-label { color: rgba(212, 175, 55, 0.7); }
+html[data-theme="light"] .scene-item .si-label { color: #7a786f; }
+.scene-item .si-edit {
+  display: inline-block; margin-top: 4px; padding: 2px 0; font: inherit; font-size: 0.75rem; color: var(--np-dim);
+  background: none; border: 0; cursor: pointer; opacity: 0; transition: opacity 0.15s, color 0.15s;
+}
+.scene-item:hover .si-edit, .scene-item .si-edit:focus-visible { opacity: 1; }
+.scene-item .si-edit:hover { color: var(--accent); }
+@media (hover: none) { .scene-item .si-edit { opacity: 1; } }
+.scene-label-input {
+  display: block; width: 100%; margin-bottom: 4px; padding: 4px 6px; font: inherit; font-size: 0.8rem;
+  color: var(--np-ink); background: var(--np-field); border: 1px solid var(--accent); border-radius: 4px; outline: none;
+}
+#toolbar button.tb-label { color: #8b8b92; }
