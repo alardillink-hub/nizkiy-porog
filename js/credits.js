@@ -83,6 +83,8 @@
   let clearing = null, areT = 0;
   let shipX = 0, shipTX = 0, bullets = [], sparks = [], fireHeld = false, fireT = 0;
   let wolf = null, sucks = [], rings = [], shake = 0, shakeT = 0, clock = 0;
+  // наезд: три пойманных доллара → фургон «ФинансДругъ», волк выбывает до следующей зачистки стакана
+  let dollarsCaught = 0, raid = null, wolfOut = false, junk = null, voice = null;
   // бездействие игрока: волк иногда выходит и подгоняет; бабочка — через ~10 с
   let lastShip = -99; // когда игрок последний раз двигал кораблик или стрелял
   let lastAct = 0, firstHint = false, nextHint = 0, spawned = 0, fly = null;
@@ -173,6 +175,11 @@
       case 'talk': [700, 560, 760, 520, 640].forEach((f, i) => tone('square', f, f * 0.95, 0.05, 0.09, i * 0.07)); break;
       case 'hole': tone('sine', 220, 30, 1.0, 0.5); tone('sawtooth', 90, 25, 0.9, 0.14); noise(0.9, 0.3, 300, 40); break;
       case 'collapse': noise(1.1, 0.5, 1600, 60); tone('sawtooth', 300, 40, 1.0, 0.16); break;
+      // наезд «ФинансДругъ»
+      case 'van': tone('sawtooth', 55, 75, 1.3, 0.13); noise(1.2, 0.12, 400, 120); tone('square', 1900, 1500, 0.3, 0.04, 1.05); break;
+      case 'thump': noise(0.12, 0.5, 700, 70); tone('sine', 120, 45, 0.14, 0.35); break;
+      case 'swear': for (let i = 0, n = 3 + (Math.random() * 3 | 0); i < n; i++) { const f = 260 + Math.random() * 700; tone('square', f, f * (0.7 + Math.random() * 0.6), 0.05, 0.07, i * 0.055); } break;
+      case 'rev': tone('sawtooth', 70, 340, 0.55, 0.16); noise(0.6, 0.25, 300, 2200); tone('sawtooth', 340, 160, 1.1, 0.1, 0.55); break;
       // бабочка-разрушитель
       case 'charge': tone('sawtooth', 80, 900, 0.7, 0.12); tone('square', 160, 1800, 0.7, 0.06, 0.05); break;
       case 'laser': tone('sawtooth', 2400, 300, 0.22, 0.13); tone('square', 1200, 150, 0.22, 0.08); noise(0.18, 0.18, 5000, 900); break;
@@ -607,7 +614,168 @@
       purge = null;
       fly.retarget = 0.8;
       areT = 0.8;
+      // стакан чист — волк оправился и снова на связи
+      wolfOut = false; dollarsCaught = 0; junk = null; voice = null;
     }
+  }
+  // ── Наезд «ФинансДругъ» ──────────────────────────────────
+  // −0.7…0: волк держит доллар; 0: оборачивается на шум; 0.2–1.4: фургон въезжает и встаёт, закрыв волка;
+  // 1.4–3.2: удары и ругань; 3.2–3.6: газует; 3.6…: уезжает вперёд в клубах пыли;
+  // когда пыль осела — волк лежит, корзина перевёрнута; потом уползает за край.
+  const RAID = { arrive: 0.2, stop: 1.4, fight: 3.2, rev: 3.6, crawl: 6.0, gone: 8.6 };
+  function vanGeom() {
+    const g = wolfGeom(), W = window.innerWidth, H = window.innerHeight;
+    const q = g.p, vw = Math.round(cols * C * 0.94 / q) * q, vh = Math.round(g.wh * 1.14 / q) * q;
+    const dir = raid.side === 'left' ? 1 : -1;
+    const wc = raid.side === 'left' ? g.x0 + g.ww / 2 : g.x0 - g.ww / 2;
+    const stopX = wc - vw / 2;
+    const startX = dir > 0 ? -vw - 40 : W + 40;
+    const t = raid.t;
+    let x;
+    if (t < RAID.arrive) x = startX;
+    else if (t < RAID.stop) { const k = (t - RAID.arrive) / (RAID.stop - RAID.arrive); x = startX + (stopX - startX) * (1 - Math.pow(1 - k, 3)); }
+    else if (t < RAID.rev) x = stopX + (t > RAID.stop && t < RAID.fight ? (Math.random() - 0.5) * q * 0.8 : 0);
+    else { const tt = t - RAID.rev; x = stopX + dir * (260 * tt + 900 * tt * tt); }
+    return { q, vw, vh, x, y: H - vh, dir, wc, g };
+  }
+  function stepRaid(dt) {
+    const r = raid;
+    r.t += dt;
+    if (wolf && wolf.caught && r.t > RAID.stop) wolf.caught = null; // доллар уже не его — забрали
+    if (r.t > RAID.arrive && !r.vanSfx) { r.vanSfx = true; sfx('van'); }
+    if (r.t > RAID.stop && r.t < RAID.fight) {
+      r.hit -= dt; r.swear -= dt;
+      if (r.hit <= 0) { r.hit = 0.14 + Math.random() * 0.2; sfx('thump'); shake = Math.max(shake, 3); shakeT = Math.max(shakeT, 0.12);
+        const v = vanGeom(); sparks.push({ x: v.wc - fx0 + (Math.random() - 0.5) * v.vw * 0.6, y: v.y + v.vh - 4, vx: (Math.random() - 0.5) * 120, vy: -40 - Math.random() * 60, t: 0.6, c: 'rgba(130,130,138,0.5)', s: 6 + (Math.random() * 5 | 0), g: -20, dust: true }); }
+      if (r.swear <= 0) { r.swear = 0.45 + Math.random() * 0.35; sfx('swear'); r.cuss = ['$!?#', '!!$%', '?!$!', '%$#!', '*!?$'][Math.random() * 5 | 0].replace(/[#%*]/g, '!'); r.cussT = 0; }
+    }
+    if (r.cuss) r.cussT += dt;
+    if (r.t > RAID.fight && !r.revSfx) { r.revSfx = true; sfx('rev'); r.cuss = null; }
+    if (r.t > RAID.rev - 0.15 && r.t < RAID.rev + 1.0) {
+      // клубы пыли из-под колёс и там, где стоял фургон
+      r.dust -= dt;
+      if (r.dust <= 0) {
+        r.dust = 0.03;
+        const v = vanGeom(), H = window.innerHeight;
+        const rear = v.dir > 0 ? v.x : v.x + v.vw;
+        for (let i = 0; i < 3; i++) {
+          const near = r.t < RAID.rev + 0.5 ? v.wc + (Math.random() - 0.5) * v.vw : rear;
+          sparks.push({ x: near - fx0 + (Math.random() - 0.5) * 30, y: H - 6 - Math.random() * v.vh * 0.5, vx: -v.dir * (60 + Math.random() * 160), vy: -20 - Math.random() * 70, t: 1.3 + Math.random() * 1.2, c: Math.random() < 0.5 ? 'rgba(120,120,128,0.6)' : 'rgba(95,95,102,0.55)', s: 10 + (Math.random() * 12 | 0), g: -12, dust: true });
+        }
+      }
+    }
+    if (r.t > RAID.rev && wolf && !wolf.down) {
+      // фургон тронулся — на месте волк лежит, корзина валяется вверх дном
+      const g = wolfGeom();
+      wolf.down = true; wolf.crawl = 0;
+      junk = { x: g.bx + (g.left ? g.p * 2 : -g.p * 2), side: wolf.side };
+    }
+    if (wolf && wolf.down && r.t > RAID.crawl) wolf.crawl = Math.min(1, (r.t - RAID.crawl) / (RAID.gone - RAID.crawl));
+    if (r.t > RAID.gone) { raid = null; wolf = null; wolfOut = true; }
+  }
+  function drawVan() {
+    const v = vanGeom();
+    if (v.x > window.innerWidth + 50 || v.x + v.vw < -50) return;
+    const q = v.q, L = Math.round(v.vw / q), Hh = Math.round(v.vh / q);
+    // в своих клетках: x от зада (0) к носу (L), y сверху вниз; нос смотрит по ходу движения
+    const R = (x, y, w, h, c) => {
+      ctx.fillStyle = c;
+      const sx = v.dir > 0 ? v.x + x * q : v.x + v.vw - (x + w) * q;
+      ctx.fillRect(Math.round(sx), Math.round(v.y + y * q), Math.round(w * q), Math.round(h * q));
+    };
+    const box = Math.round(L * 0.76), cab = L - box, bot = Hh - 2;
+    const BODY = shade('#4f5257', LOOK.wolf), DARK = shade('#3a3c40', LOOK.wolf), EDGE = shade('#2a2b2e', LOOK.wolf), LITE = shade('#606369', LOOK.wolf);
+    if (LOOK.chroma > 0) { // кайма кинескопа, как у остальных объектов
+      ctx.save(); ctx.translate(-2, 0); R(0, 1, L, bot - 1, caR(0.3)); ctx.restore();
+      ctx.save(); ctx.translate(2, 0); R(0, 1, L, bot - 1, caB(0.3)); ctx.restore();
+    }
+    R(0, 1, box, bot - 1, BODY);                       // кузов
+    R(0, 0, box, 1, LITE);                              // крыша
+    R(Math.round(box * 0.25), -1, Math.round(box * 0.3), 1, EDGE); // багажник на крыше
+    // кабина со ступенчатым скошенным лобовым
+    R(box, 3, cab - 1, bot - 3, BODY);
+    for (let i = 0; i < 3; i++) R(box + cab - 1 - (2 - i), 3 + i, 1, 1, i ? BODY : EDGE);
+    R(box + 1, 4, Math.round(cab * 0.55), 3, EDGE);   // боковое стекло, тонированное
+    R(box + cab - 2, 5, 1, 3, shade('#24262a', LOOK.wolf)); // лобовое ребром
+    R(box, 2, 1, bot - 2, DARK);                        // стык кабины и кузова
+    R(Math.round(box * 0.52), 2, 1, bot - 3, DARK);    // сдвижная дверь
+    R(1, 2, 1, bot - 3, DARK);                          // задние двери
+    R(0, bot - 2, L, 1, DARK);                          // нижний молдинг
+    R(-1, bot - 1, 2, 2, EDGE); R(L - 1, bot - 1, 2, 2, EDGE); // бамперы
+    R(L - 1, bot - 4, 1, 1, shade('#cfc79a', LOOK.wolf)); // фара (неяркая)
+    R(0, 3, 1, 2, shade('#7a2c2c', LOOK.wolf));       // задний фонарь
+    // колёса
+    [Math.round(L * 0.17), Math.round(L * 0.82)].forEach(cx => {
+      R(cx - 2, bot - 1, 5, 4, '#151517'); R(cx - 3, bot, 7, 2, '#151517');
+      R(cx - 1, bot, 3, 2, shade('#6a6d72', LOOK.wolf));
+    });
+    // надпись на борту — по кузову, читается в любую сторону
+    const bx0 = v.dir > 0 ? v.x : v.x + cab * q, bwpx = box * q;
+    const big = vanText('ФинансДругъ', 'bold', shade('#7c7f86', LOOK.wolf));
+    const small = vanText('выездная группа', '', shade('#6b6e75', LOOK.wolf));
+    const sc1 = Math.max(1, Math.min(bwpx * 0.8 / big.width, (bot * q) * 0.34 / big.height));
+    const sc2 = Math.max(0.6, sc1 * 0.5);
+    ctx.imageSmoothingEnabled = false;
+    const ty = v.y + (bot * q) * 0.24;
+    ctx.drawImage(big, Math.round(bx0 + (bwpx - big.width * sc1) / 2), Math.round(ty), Math.round(big.width * sc1), Math.round(big.height * sc1));
+    ctx.drawImage(small, Math.round(bx0 + (bwpx - small.width * sc2) / 2), Math.round(ty + big.height * sc1 + q * 0.5), Math.round(small.width * sc2), Math.round(small.height * sc2));
+    // ругань из-за фургона
+    if (raid.cuss && raid.t < RAID.fight) speech(v.wc, v.y - q * 2, raid.cuss, raid.cussT, v.wc);
+  }
+  const vanTextCache = {};
+  // мелкий шрифт в маленький холст — при увеличении без сглаживания получаются пиксели
+  function vanText(str, weight, color) {
+    const key = str + weight + color;
+    if (vanTextCache[key]) return vanTextCache[key];
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    const font = (weight ? weight + ' ' : '') + '15px "Courier Prime", "Courier New", monospace';
+    g.font = font;
+    c.width = Math.ceil(g.measureText(str).width) + 2; c.height = 19;
+    g.font = font; g.fillStyle = color; g.textBaseline = 'top';
+    g.fillText(str, 1, 1);
+    // пороговая прозрачность — края без полутонов, честные пиксели
+    const im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+    for (let i = 3; i < d.length; i += 4) d[i] = d[i] > 110 ? 255 : 0;
+    g.putImageData(im, 0, 0);
+    return (vanTextCache[key] = c);
+  }
+  // комиксовый пузырь с хвостиком к точке tailX (для ругани и голоса волка из-за края)
+  function speech(cx, bottomY, text, t, tailX) {
+    const txt = pixelText(text), sc = Math.max(2, Math.round(C / 9));
+    const tw = txt.width * sc, th = txt.height * sc, pad = sc * 3;
+    const bw = tw + pad * 2, bh = th + pad * 2;
+    let bx = Math.max(6, Math.min(window.innerWidth - bw - 6, cx - bw / 2));
+    const by = bottomY - bh - sc * 4;
+    const pop = Math.min(1, t / 0.1);
+    if (pop <= 0) return;
+    ctx.save(); ctx.globalAlpha = pop;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(bx + sc * 2, by + sc * 2, bw, bh);
+    ctx.fillStyle = '#111'; ctx.fillRect(bx + sc, by, bw - sc * 2, bh); ctx.fillRect(bx, by + sc, bw, bh - sc * 2);
+    ctx.fillStyle = '#f4f1e6'; ctx.fillRect(bx + sc * 2, by + sc, bw - sc * 4, bh - sc * 2); ctx.fillRect(bx + sc, by + sc * 2, bw - sc * 2, bh - sc * 4);
+    const tx = Math.max(bx + sc * 4, Math.min(bx + bw - sc * 8, tailX - sc * 2));
+    for (let i = 0; i < 4; i++) {
+      const w = (4 - i) * sc;
+      ctx.fillStyle = '#111'; ctx.fillRect(tx - sc, by + bh - sc + i * sc, w + sc * 2, sc);
+      ctx.fillStyle = '#f4f1e6'; ctx.fillRect(tx, by + bh - sc * 2 + i * sc, w, sc);
+    }
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(txt, bx + pad, by + pad, tw, th);
+    ctx.restore();
+  }
+  function drawJunk() {
+    if (!junk) return;
+    const p = C / 4, H = window.innerHeight, bh = BASKET.length * p;
+    ctx.save();
+    ctx.translate(0, 2 * H - bh); ctx.scale(1, -1); // вверх дном, на земле
+    spriteMulti(BASKET, junk.x, H - bh, p, palShade(WOLF_PAL, LOOK.wolf));
+    ctx.restore();
+  }
+  function drawVoice() {
+    if (!voice) return;
+    const W = window.innerWidth, H = window.innerHeight;
+    const edgeX = voice.side === 'left' ? 0 : W;
+    speech(voice.side === 'left' ? 90 : W - 90, H - 28, voice.text, voice.t, voice.side === 'left' ? 14 : W - 14);
+    void edgeX;
   }
   function drawPurge() {
     // лучи: широкое свечение, жёлтое тело, белая сердцевина, дрожат по толщине
@@ -726,7 +894,19 @@
 
   // ── волк с корзинкой ──
   const WOLF_STAY = 1.5;
+  const EXCUSES = ['ДА-ДА, СЕЙЧАС', 'УЖЕ БЕГУ!', 'ЩАС-ЩАС...', 'ИДУ, ИДУ', 'ОДНУ МИНУТКУ', 'Я НА БОЛЬНИЧНОМ', 'НЕ СЕГОДНЯ', 'МИНУТОЧКУ...', 'ПОЗЖЕ, ПОЗЖЕ', 'КТО ЗДЕСЬ?'];
   function callWolf(side, talk) {
+    if (raid) return;
+    if (wolfOut) {
+      // волк после наезда не выходит — только отвечает из-за края экрана
+      if (talk) return;
+      if (voice && voice.t < 1.2) return;
+      lastAct = clock;
+      let text; do { text = EXCUSES[Math.random() * EXCUSES.length | 0]; } while (voice && text === voice.text && EXCUSES.length > 1);
+      voice = { text, t: 0, side };
+      sfx('talk');
+      return;
+    }
     if (wolf && wolf.t < wolf.stay) return;
     if (!talk) { lastAct = clock; used.wolf = true; }
     wolf = { side, t: 0, caught: null, talk: !!talk, stay: talk ? 3.4 : WOLF_STAY };
@@ -1039,6 +1219,13 @@
     sfx(wolf.caught.kind === 'dollar' ? 'coin' : 'catch');
     const k = wolf.caught.kind, px = wolf.caught.cells[0][0] - fx0, py = wolf.caught.cells[0][1];
     addScore(k === 'dollar' ? 150 : k === 'hole' ? 50 : 5 * wolf.caught.cells.length, px, py);
+    if (wolf.caught.kind === 'dollar' && ++dollarsCaught >= 3) {
+      // третий доллар — за волком уже едут
+      raid = { t: -0.7, side: wolf.side, hit: 0, swear: 0, dust: 0 };
+      wolf.stay = 1e6;
+      wolf.say = null;
+      return;
+    }
     // иногда, поймав доллар, волк радуется вслух
     if (wolf.caught.kind === 'dollar' && Math.random() < 0.55) { wolf.say = 'Ауф!'; wolf.sayT = 0; wolf.stay = Math.max(wolf.stay, wolf.t + 1.5); }
   }
@@ -1123,9 +1310,11 @@
     pops = pops.filter(q => q.t < 1.1);
     if (shakeT > 0) shakeT -= dt; else shake = 0;
 
+    if (raid) stepRaid(dt);
+    if (voice) { voice.t += dt; if (voice.t > 1.8) voice = null; }
     if (wolf) {
       wolf.t += dt;
-      if (!wolf.talk && wolf.t > 0.3 && wolf.t < wolf.stay) wolfCatch();
+      if (!wolf.talk && !raid && wolf.t > 0.3 && wolf.t < wolf.stay) wolfCatch();
       if (wolf.caught) wolf.caught.t += dt;
       if (wolf.say) wolf.sayT += dt;
       if (!wolf.talk && wolf.t > wolf.stay - 0.05 && !wolf.caught && !wolf.missed) { wolf.missed = true; sfx('miss'); hint('edge', 'ВОЛК ЛОВИТ ТОЛЬКО У КРАЯ ПОЛЯ'); }
@@ -1133,7 +1322,7 @@
     }
     // подсказка волка: первая фигура почти на полу, а игрок ничего не трогал;
     // потом — изредка, если игрок долго бездействует
-    if (!wolf && piece) {
+    if (!wolf && piece && !wolfOut && !raid) {
       const low = Math.max(...piece.cells.map(([, cy]) => piece.y + cy));
       const side = Math.random() < 0.5 ? 'left' : 'right';
       if (!firstHint && spawned === 1 && lastAct === 0 && low >= rows - 3) { firstHint = true; callWolf(side, true); nextHint = clock + 25 + Math.random() * 20; }
@@ -1329,11 +1518,31 @@
     }
     // волк — в координатах экрана
     ctx.setTransform(1, 0, 0, 1, sx, sy);
-    if (wolf) {
-      const g = wolfGeom();
+    drawJunk();
+    if (wolf && wolf.down) {
+      // волк лежит на боку (спрайт повёрнут), потом ползёт к своему краю
+      const g = wolfGeom(), H = window.innerHeight, wp = palShade(WOLF_PAL, LOOK.wolf);
+      const crawl = wolf.crawl || 0, out = g.left ? -1 : 1;
+      const wc = g.left ? g.x0 + g.ww / 2 : g.x0 - g.ww / 2;
+      const cx = wc + out * crawl * (g.ww + Math.abs(wc - (g.left ? 0 : window.innerWidth)) + 20) + Math.sin(clock * 9) * g.p * (crawl > 0 ? 0.6 : 0);
       ctx.save();
-      if (g.left) spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf));
-      else { ctx.translate(2 * g.x0, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf)); }
+      ctx.translate(cx, H);
+      if (!g.left) ctx.scale(-1, 1);
+      ctx.rotate(-Math.PI / 2); // на спине: голова к стакану, лапы кверху
+      spriteMulti(WOLF, -g.p * 2, -g.wh / 2, g.p, wp);
+      ctx.restore();
+    }
+    // пока фургон стоит на волке — волка не видно совсем (и лап под днищем тоже)
+    const covered = raid && raid.t > RAID.stop - 0.08 && raid.t < RAID.rev;
+    if (wolf && !wolf.down && !covered) {
+      const g = wolfGeom();
+      // на шум фургона волк оборачивается к краю
+      const faceOut = raid && raid.t > 0;
+      ctx.save();
+      if (g.left && !faceOut) spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf));
+      else if (g.left) { ctx.translate(2 * g.x0 + g.ww, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf)); }
+      else if (!faceOut) { ctx.translate(2 * g.x0, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf)); }
+      else spriteMulti(WOLF, g.x0 - g.ww, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf));
       ctx.restore();
       if (wolf.caught) {
         const q = Math.min(1, wolf.caught.t / 0.3), cg = wolf.caught;
@@ -1354,6 +1563,8 @@
       if (wolf.talk) drawBubble(g);
       else if (wolf.say) drawBubble(g, wolf.say, wolf.sayT - 0.15);
     }
+    if (raid) drawVan();
+    drawVoice();
     drawPurge();
     drawFly();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1380,7 +1591,7 @@
       active = true;
       resize(false);
       offset = 0; extra = 0; bullets = []; sparks = []; falling = []; sucks = []; rings = []; piece = null; wolf = null; areT = 0;
-      clock = 0; gameT = 0; lastAct = 0; lastShip = -99; firstHint = false; nextHint = 0; spawned = 0; fly = null; purge = null; beams = []; missiles = []; flashes = []; aimA = 0;
+      clock = 0; gameT = 0; lastAct = 0; lastShip = -99; firstHint = false; nextHint = 0; spawned = 0; fly = null; purge = null; beams = []; missiles = []; flashes = []; aimA = 0; dollarsCaught = 0; raid = null; wolfOut = false; junk = null; voice = null;
       score = 0; lines = 0; pops = []; hintNow = null; hintsShown = {}; hintQueue = []; hintGap = 0;
       Object.keys(used).forEach(k => { used[k] = false; });
       last = 0;
@@ -1419,9 +1630,9 @@
     lookTouched: () => lookTouched,
     setLook: o => { if (!o) return; LOOK = Object.assign({}, LOOK_DEF); for (const k in LOOK_DEF) if (isFinite(+o[k])) LOOK[k] = Math.max(0, Math.min(250, +o[k])); const tp = root && root.querySelector('.credits-tune'); if (tp && tp._sync) tp._sync(); },
     _pick: pickKey,
-    _state: () => ({ purge, beams, flashes, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
+    _state: () => ({ raid, wolfOut, dollarsCaught, junk, voice, purge, beams, flashes, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
-    _set: o => { if ('piece' in o) piece = o.piece; if ('gameT' in o) gameT = o.gameT; },
+    _set: o => { if ('piece' in o) piece = o.piece; if ('gameT' in o) gameT = o.gameT; if ('dollarsCaught' in o) dollarsCaught = o.dollarsCaught; },
     _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m };
   if (window._titleGame) window.Credits.setLook(window._titleGame); },
     _sfx: n => sfx(n),
