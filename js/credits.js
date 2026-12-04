@@ -340,6 +340,21 @@
   function move(dx) { if (piece && !collides(piece, dx, 0)) { piece.x += dx; lockT = 0; sfx('move'); } }
   function hardDrop() {
     if (!piece) return;
+    // волк уже высунул корзину, и фигура летит над ней — пробел роняет её в корзину, а не на пол
+    if (wolf && !wolf.talk && !wolf.caught && wolf.t < wolf.stay) {
+      const g = wolfGeom();
+      const band = g.left ? [0, 2] : [cols - 3, cols - 1];
+      if (piece.cells.some(([cx]) => piece.x + cx >= band[0] && piece.x + cx <= band[1])) {
+        const bottom = () => (Math.max(...piece.cells.map(([, cy]) => piece.y + cy)) + 1) * C;
+        let n = 0;
+        while (bottom() < g.by && !collides(piece, 0, 1)) { piece.y++; n++; }
+        if (bottom() >= g.by - C) {
+          if (piece.kind === 'tetro' && n) addScore(2 * n, (piece.x + 1.5) * C, (piece.y - 0.5) * C);
+          wolfCatch();
+          if (!piece) return;
+        }
+      }
+    }
     let n = 0; while (!collides(piece, 0, 1)) { piece.y++; n++; }
     if (piece.kind === 'tetro') addScore(2 * n, (piece.x + 1.5) * C, (piece.y - 0.5) * C);
     lock(true);
