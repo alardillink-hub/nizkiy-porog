@@ -763,10 +763,16 @@
   }
   function drawJunk() {
     if (!junk) return;
-    const p = C / 4, H = window.innerHeight, bh = BASKET.length * p;
+    const p = C / 4, H = window.innerHeight, bh = BASKET.length * p, bw = BASKET[0].length * p;
+    // перевёрнутая корзина лежит чуть наискось и понемногу уходит за нижний край, не закрывая ряды
+    const t = junk.t || 0, sink = Math.max(0, t - 1.2) / 3.5;
+    if (sink >= 1) return;
+    const tilt = (junk.side === 'left' ? -1 : 1) * 0.21;
     ctx.save();
-    ctx.translate(0, 2 * H - bh); ctx.scale(1, -1); // вверх дном, на земле
-    spriteMulti(BASKET, junk.x, H - bh, p, palShade(WOLF_PAL, LOOK.wolf));
+    ctx.translate(junk.x + bw / 2, H - bh / 2 + sink * (bh + 10));
+    ctx.rotate(tilt);
+    ctx.scale(1, -1);
+    spriteMulti(BASKET, -bw / 2, -bh / 2, p, palShade(WOLF_PAL, LOOK.wolf));
     ctx.restore();
   }
   function drawVoice() {
@@ -1311,6 +1317,7 @@
     if (shakeT > 0) shakeT -= dt; else shake = 0;
 
     if (raid) stepRaid(dt);
+    if (junk) junk.t = (junk.t || 0) + dt;
     if (voice) { voice.t += dt; if (voice.t > 1.8) voice = null; }
     if (wolf) {
       wolf.t += dt;
@@ -1520,17 +1527,26 @@
     ctx.setTransform(1, 0, 0, 1, sx, sy);
     drawJunk();
     if (wolf && wolf.down) {
-      // волк лежит на боку (спрайт повёрнут), потом ползёт к своему краю
+      // сначала лежит на спине и подёргивается, потом переворачивается на брюхо и ползёт к краю рывками
       const g = wolfGeom(), H = window.innerHeight, wp = palShade(WOLF_PAL, LOOK.wolf);
       const crawl = wolf.crawl || 0, out = g.left ? -1 : 1;
       const wc = g.left ? g.x0 + g.ww / 2 : g.x0 - g.ww / 2;
-      const cx = wc + out * crawl * (g.ww + Math.abs(wc - (g.left ? 0 : window.innerWidth)) + 20) + Math.sin(clock * 9) * g.p * (crawl > 0 ? 0.6 : 0);
+      const dist = g.wh + Math.abs(wc - (g.left ? 0 : window.innerWidth)) + 20;
+      const ph = clock * 11;                              // шаг ползка
+      const pulse = crawl > 0 ? Math.max(0, Math.sin(ph)) : 0;
+      const cx = wc + out * (crawl * dist + pulse * g.p * 1.5);
+      const lift = crawl > 0 ? Math.abs(Math.sin(ph)) * g.p * 1.4 : 0;
+      const twitch = crawl === 0 && Math.sin(clock * 3.1) > 0.92 ? Math.sin(clock * 60) * 0.08 : 0;
+      const wob = crawl > 0 ? Math.sin(ph) * 0.07 : twitch;
       ctx.save();
-      ctx.translate(cx, H);
+      ctx.translate(cx, H - g.ww * 0.42 - lift);
       if (!g.left) ctx.scale(-1, 1);
-      ctx.rotate(-Math.PI / 2); // на спине: голова к стакану, лапы кверху
-      spriteMulti(WOLF, -g.p * 2, -g.wh / 2, g.p, wp);
+      ctx.rotate(-Math.PI / 2 + wob);
+      if (crawl > 0) ctx.scale(-1, 1);                    // на брюхе: морда к земле, голова к краю
+      spriteMulti(WOLF, -g.ww / 2, -g.wh / 2, g.p, wp);
       ctx.restore();
+      // пыль из-под лап
+      if (crawl > 0 && crawl < 1 && Math.random() < 0.25) sparks.push({ x: cx - fx0 - out * g.wh * 0.4, y: H - 4, vx: -out * (20 + Math.random() * 40), vy: -15 - Math.random() * 25, t: 0.6, c: 'rgba(120,120,128,0.5)', s: 5 + (Math.random() * 4 | 0), g: -10, dust: true });
     }
     // пока фургон стоит на волке — волка не видно совсем (и лап под днищем тоже)
     const covered = raid && raid.t > RAID.stop - 0.08 && raid.t < RAID.rev;
