@@ -131,11 +131,14 @@ function collectTitle() {
     sub: pack(p.sub),
     name: pack(p.name),
     btn: pack(p.btn),
-    epOrder: [...document.querySelectorAll('#episodes-list .episode-item')].map(n => +n.dataset.ep).filter(Boolean)
+    epOrder: [...document.querySelectorAll('#episodes-list .episode-item')].map(n => +n.dataset.ep).filter(Boolean),
+    // яркость элементов игры на титрах: своя, если автор её трогал, иначе — та, что пришла с сервера
+    game: window.Credits?.lookTouched?.() ? Credits.getLook() : (window._titleGame || undefined)
   };
 }
 function applyTitleData(data) {
   if (!data) return;
+  if (data.game) { window._titleGame = data.game; window.Credits?.setLook?.(data.game); }
   const p = titleParts();
   if (data.h1 && p.h1) { if (data.h1.html) p.h1.innerHTML = data.h1.html; else if (data.h1.text) p.h1.textContent = data.h1.text; writeOffset(p.h1, data.h1.x || 0, data.h1.y || 0); }
   if (data.sub && p.sub) { if (data.sub.html) p.sub.innerHTML = data.sub.html; else if (data.sub.text) p.sub.textContent = data.sub.text; writeOffset(p.sub, data.sub.x || 0, data.sub.y || 0); }

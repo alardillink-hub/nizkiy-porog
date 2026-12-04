@@ -1671,3 +1671,26 @@ html[data-theme="light"] #rate-plaque { background: #fbfaf6; box-shadow: 0 0 0 1
   content: ''; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
 }
 .top-ico[hidden] { display: none !important; }
+
+/* панель яркости элементов игры на титрах (только для автора) */
+.credits-tune {
+  position: fixed; top: 4.4rem; right: 1.2rem; z-index: 130; width: min(360px, calc(100vw - 24px));
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 16px;
+  background: rgba(20, 20, 24, 0.94); border: 1px solid var(--np-line); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); color: var(--np-ink); font-size: 0.85rem;
+}
+.credits-tune[hidden] { display: none; }
+.ct-head { display: flex; align-items: center; justify-content: space-between; }
+.ct-head strong { font-size: 0.9rem; color: var(--accent); }
+.ct-row { display: grid; grid-template-columns: 10.5em 1fr 3.4em; align-items: center; gap: 8px; }
+.ct-row span { color: var(--np-dim); }
+.ct-row input { width: 100%; accent-color: var(--accent); }
+.ct-row output { text-align: right; font-variant-numeric: tabular-nums; }
+.ct-acts { display: flex; align-items: center; gap: 14px; margin-top: 4px; }
+.ct-acts .np-btn { margin-left: auto; }
+.ct-act { color: var(--np-dim); text-decoration: none; white-space: nowrap; }
+.ct-act:hover { color: var(--accent); }
+.ct-status { margin: 0; font-size: 0.78rem; color: #8fc29a; }
+.ct-status:empty { display: none; }
+@media (max-width: 700px) { .credits-tune { top: auto; bottom: 4.6rem; right: 12px; } }
+.ct-row span { white-space: nowrap; }

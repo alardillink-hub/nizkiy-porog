@@ -209,10 +209,57 @@
     canvas = root.querySelector('canvas');
     ctx = canvas.getContext('2d');
     roll = root.querySelector('.credits-roll');
+    // панель яркости — только для автора (вошёл в редактор), видна поверх идущей игры
+    const tune = document.createElement('div');
+    tune.className = 'credits-tune';
+    tune.hidden = true;
+    tune.setAttribute('role', 'dialog');
+    tune.setAttribute('aria-label', 'яркость элементов игры');
+    const LABELS = [['walls', 'границы стакана'], ['pieces', 'фигуры'], ['ship', 'самолётик'], ['bullets', 'пули'], ['wolf', 'волк']];
+    tune.innerHTML = '<div class="ct-head"><strong>Яркость в игре</strong><button type="button" class="np-icon" data-t="close" aria-label="закрыть">×</button></div>' +
+      LABELS.map(([k, t]) => '<label class="ct-row"><span>' + t + '</span><input type="range" min="0" max="250" step="5" data-k="' + k + '"><output data-o="' + k + '"></output></label>').join('') +
+      '<div class="ct-acts"><button type="button" class="np-link ct-act" data-t="wolf">позвать волка</button><button type="button" class="np-link ct-act" data-t="reset">как было</button>' +
+      '<button type="button" class="np-btn np-btn--primary" data-t="save">сохранить</button></div><p class="ct-status" role="status"></p>';
+    root.appendChild(tune);
+    const syncTune = () => LABELS.forEach(([k]) => { tune.querySelector('[data-k="' + k + '"]').value = LOOK[k]; tune.querySelector('[data-o="' + k + '"]').textContent = LOOK[k] + '%'; });
+    tune._sync = syncTune;
+    ['mousedown', 'pointerdown', 'wheel', 'contextmenu', 'click'].forEach(ev => tune.addEventListener(ev, e => e.stopPropagation()));
+    tune.addEventListener('input', e => {
+      const k = e.target.dataset.k; if (!k) return;
+      LOOK[k] = +e.target.value; lookTouched = true;
+      tune.querySelector('[data-o="' + k + '"]').textContent = LOOK[k] + '%';
+      tune.querySelector('.ct-status').textContent = '';
+    });
+    tune.addEventListener('click', e => {
+      const b = e.target.closest('[data-t]'); if (!b) return;
+      const st = tune.querySelector('.ct-status');
+      if (b.dataset.t === 'close') { tune.hidden = true; document.querySelector('.credits-tune-btn')?.setAttribute('aria-pressed', 'false'); }
+      if (b.dataset.t === 'wolf') { callWolf(Math.random() < 0.5 ? 'left' : 'right', false); if (wolf) wolf.stay = 6; }
+      if (b.dataset.t === 'reset') { LOOK = Object.assign({}, LOOK_DEF); lookTouched = true; syncTune(); st.textContent = ''; }
+      if (b.dataset.t === 'save') {
+        if (typeof saveTitle !== 'function' || typeof flushSave !== 'function') return;
+        lookTouched = true;
+        saveTitle();
+        st.textContent = 'Сохраняю…';
+        Promise.resolve(flushSave()).then(() => {
+          const ok = typeof store !== 'undefined' && store.ls.get('np-title-dirty') !== '1';
+          st.textContent = ok ? 'Сохранено — так игру увидят все.' : 'Не сохранилось. Проверьте связь и нажмите ещё раз.';
+        });
+      }
+    });
+    const tb = document.createElement('button');
+    tb.type = 'button';
+    tb.className = 'top-ico credits-tune-btn';
+    tb.hidden = true;
+    tb.setAttribute('aria-pressed', 'false');
+    tb.setAttribute('aria-label', 'яркость элементов игры');
+    tb.dataset.tip = 'яркость в игре';
+    tb.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M3 5h12M3 9h12M3 13h12"/><circle cx="7" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="9" r="1.6" fill="currentColor"/><circle cx="5.5" cy="13" r="1.6" fill="currentColor"/></svg>';
+    tb.addEventListener('click', e => { e.stopPropagation(); tune.hidden = !tune.hidden; tb.setAttribute('aria-pressed', String(!tune.hidden)); if (!tune.hidden) syncTune(); });
     // кнопка звука живёт в верхней панели значков, рядом с эффектами и темой, — а не отдельным кругом
     const snd = root.querySelector('.credits-sound');
     const grp = document.getElementById('editor-group');
-    if (grp) { grp.insertBefore(snd, grp.firstChild); snd.classList.add('top-ico'); snd.hidden = true; }
+    if (grp) { grp.insertBefore(snd, grp.firstChild); snd.classList.add('top-ico'); snd.hidden = true; grp.insertBefore(tb, snd); }
     snd.addEventListener('click', e => { e.stopPropagation(); setMuted(!muted); if (!muted) { audio(); sfx('rotate'); } });
     snd.addEventListener('mousedown', e => e.stopPropagation());
     setMuted(muted);
@@ -1114,7 +1161,29 @@
   }
 
   // ── рисование: крупные пиксели, сдвиг цветовых каналов как на кинескопе ──
+  // ── Яркость элементов игры (настраивает автор, хранится вместе с титулом) ──
+  const LOOK_DEF = { walls: 100, pieces: 100, ship: 100, bullets: 100, wolf: 100 };
+  let LOOK = Object.assign({}, LOOK_DEF), lookTouched = false;
+  const shadeCache = new Map();
+  function shade(c, k) {
+    if (k === 100 || typeof c !== 'string' || c[0] !== '#' || c.length !== 7) return c;
+    const key = c + k;
+    let v = shadeCache.get(key);
+    if (!v) {
+      const f = k / 100;
+      v = '#' + [1, 3, 5].map(i => Math.max(0, Math.min(255, Math.round(parseInt(c.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
+      shadeCache.set(key, v);
+    }
+    return v;
+  }
+  function palShade(pal, k) {
+    if (k === 100) return pal;
+    const o = {};
+    for (const key in pal) o[key] = shade(pal[key], k);
+    return o;
+  }
   function block(x, y, c, s, glow) {
+    if (!glow) c = shade(c, LOOK.pieces);
     s = s || C;
     ctx.fillStyle = 'rgba(255,30,70,0.38)'; ctx.fillRect(x - 2, y, s, s);
     ctx.fillStyle = 'rgba(30,150,255,0.38)'; ctx.fillRect(x + 2, y, s, s);
@@ -1159,7 +1228,7 @@
     // стенки колодца — кирпичики
     for (let y = 0; y < rows; y++) {
       const o = (y % 2) * 3;
-      ctx.fillStyle = y % 2 ? '#29292e' : '#313137';
+      ctx.fillStyle = shade(y % 2 ? '#29292e' : '#313137', LOOK.walls);
       ctx.fillRect(-9 - o, y * C, 6, C - 2); ctx.fillRect(cols * C + 3 + o, y * C, 6, C - 2);
     }
     const gone = clearing ? Math.min(CLEAR_STEPS, Math.floor(clearing.t / CLEAR_STEP) + 1) * Math.ceil(cols / 2 / CLEAR_STEPS) : 0;
@@ -1198,8 +1267,8 @@
     });
     const p = C / 5;
     // кораблик стоит нижним краем на нижней кромке экрана; серый — читается на цветных фигурах
-    spriteMulti(['.....aa.....', '....aaaa....', '.aaaaaaaaaa.', '############', '############'], shipX - 6 * p, H - 5 * p, p, { a: '#d2d6dc', '#': '#8e949c' });
-    bullets.forEach(b => { ctx.fillStyle = b.rico ? '#cca862' : '#baccba'; ctx.fillRect(Math.round(b.x - 1.5), Math.round(b.y), 3, Math.round(C * (b.rico ? 0.3 : 0.6))); });
+    spriteMulti(['.....aa.....', '....aaaa....', '.aaaaaaaaaa.', '############', '############'], shipX - 6 * p, H - 5 * p, p, palShade({ a: '#d2d6dc', '#': '#8e949c' }, LOOK.ship));
+    bullets.forEach(b => { ctx.fillStyle = shade(b.rico ? '#cca862' : '#baccba', LOOK.bullets); ctx.fillRect(Math.round(b.x - 1.5), Math.round(b.y), 3, Math.round(C * (b.rico ? 0.3 : 0.6))); });
     sparks.forEach(s => { ctx.globalAlpha = Math.max(0, Math.min(1, s.t * 2)); ctx.fillStyle = s.c; const z = s.s || 4; ctx.fillRect(Math.round(s.x), Math.round(s.y), z, z); });
     ctx.globalAlpha = 1;
     if (clearing && clearing.rows.length >= 4 && Math.floor(clearing.t / CLEAR_STEP) % 2 === 0) {
@@ -1253,8 +1322,8 @@
     if (wolf) {
       const g = wolfGeom();
       ctx.save();
-      if (g.left) spriteMulti(WOLF, g.x0, g.top, g.p, WOLF_PAL);
-      else { ctx.translate(2 * g.x0, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, WOLF_PAL); }
+      if (g.left) spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf));
+      else { ctx.translate(2 * g.x0, 0); ctx.scale(-1, 1); spriteMulti(WOLF, g.x0, g.top, g.p, palShade(WOLF_PAL, LOOK.wolf)); }
       ctx.restore();
       if (wolf.caught) {
         const q = Math.min(1, wolf.caught.t / 0.3), cg = wolf.caught;
@@ -1271,7 +1340,7 @@
           });
         }
       }
-      spriteMulti(BASKET, g.bx, g.by, g.p, WOLF_PAL);
+      spriteMulti(BASKET, g.bx, g.by, g.p, palShade(WOLF_PAL, LOOK.wolf));
       if (wolf.talk) drawBubble(g);
       else if (wolf.say) drawBubble(g, wolf.say, wolf.sayT - 0.15);
     }
@@ -1295,6 +1364,7 @@
     fillRoll(page);
     root.hidden = false;
     const sb = document.querySelector('.credits-sound'); if (sb) sb.hidden = false;
+    const tbn = document.querySelector('.credits-tune-btn'); if (tbn) tbn.hidden = !(typeof hasToken === 'function' && hasToken());
     document.body.classList.add('credits-on');
     if (!active) {
       active = true;
@@ -1313,6 +1383,8 @@
     active = false;
     root.hidden = true;
     const sb2 = document.querySelector('.credits-sound'); if (sb2) sb2.hidden = true;
+    const tb2 = document.querySelector('.credits-tune-btn'); if (tb2) tb2.hidden = true;
+    const tp = root.querySelector('.credits-tune'); if (tp) tp.hidden = true;
     document.body.classList.remove('credits-on');
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
@@ -1332,11 +1404,15 @@
     sync, isCreditsPage,
     // игрок сейчас управляет корабликом — нижняя плашка песни уезжает, чтобы не закрывать его
     shipBusy: () => active && clock - lastShip < 3,
+    getLook: () => Object.assign({}, LOOK),
+    lookTouched: () => lookTouched,
+    setLook: o => { if (!o) return; LOOK = Object.assign({}, LOOK_DEF); for (const k in LOOK_DEF) if (isFinite(+o[k])) LOOK[k] = Math.max(0, Math.min(250, +o[k])); const tp = root && root.querySelector('.credits-tune'); if (tp && tp._sync) tp._sync(); },
     _pick: pickKey,
     _state: () => ({ purge, beams, flashes, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; if ('gameT' in o) gameT = o.gameT; },
-    _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m }; },
+    _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m };
+  if (window._titleGame) window.Credits.setLook(window._titleGame); },
     _sfx: n => sfx(n),
     _lock: () => lock(false),
   };
