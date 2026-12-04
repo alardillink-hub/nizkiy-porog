@@ -521,7 +521,11 @@
         m.dead = true;
         // взрыв: всё в радиусе ~1.6 клетки
         for (let y = m.ty - 3; y <= m.ty + 3; y++) for (let x = m.tx - 3; x <= m.tx + 3; x++) if (Math.hypot(x - m.tx, y - m.ty) <= 2.3) smash(x, y, 1.3);
-        flashes.push({ x: cellX(m.tx), y: cellY(m.ty), t: 0, r: C * 2.8, boom: true });
+        flashes.push({ x: m.x, y: m.y, t: 0, r: C * 2.6, boom: true });
+        for (let i = 0; i < 22; i++) {
+          const an = Math.random() * Math.PI * 2, v = 180 + Math.random() * 420;
+          sparks.push({ x: m.x - fx0, y: m.y, vx: Math.cos(an) * v, vy: Math.sin(an) * v, t: 0.3 + Math.random() * 0.4, c: Math.random() < 0.4 ? '#fff6c8' : Math.random() < 0.5 ? '#ffc23a' : '#ff8a24', s: 2 + (Math.random() * 3 | 0), g: 250 });
+        }
         sfx('boom');
         shake = Math.max(shake, 11); shakeT = Math.max(shakeT, 0.35);
       }
@@ -554,26 +558,17 @@
       });
       ctx.lineCap = 'butt';
     });
+    // вспышки — мягкое круглое свечение, без квадратов и рамок; основное в взрыве делают искры
     flashes.forEach(f => {
       const q = f.t / (f.boom ? 0.45 : 0.22);
-      if (f.boom) {
-        // взрыв ракеты: яркое ядро, пиксельная ударная волна и тлеющий ореол
-        const r = f.r * (0.25 + q * 0.95);
-        ctx.strokeStyle = 'rgba(255,214,90,' + (0.9 * (1 - q)) + ')'; ctx.lineWidth = Math.max(2, C / 8) * (1 - q * 0.6);
-        ctx.strokeRect(Math.round(f.x - r), Math.round(f.y - r), Math.round(r * 2), Math.round(r * 2));
-        const r1 = r * 0.7;
-        ctx.strokeStyle = 'rgba(255,140,40,' + (0.6 * (1 - q)) + ')';
-        ctx.strokeRect(Math.round(f.x - r1), Math.round(f.y - r1), Math.round(r1 * 2), Math.round(r1 * 2));
-        if (q < 0.35) {
-          const k = 1 - q / 0.35, c0 = C * 0.9 * k + C * 0.3;
-          ctx.fillStyle = 'rgba(255,250,225,' + k + ')'; ctx.fillRect(Math.round(f.x - c0), Math.round(f.y - c0), Math.round(c0 * 2), Math.round(c0 * 2));
-        }
-      } else {
-        // след луча на кубике: короткая белая вспышка
-        const r = C * 0.55 * (1 - q * 0.5);
-        ctx.fillStyle = 'rgba(255,252,220,' + (0.9 * (1 - q)) + ')';
-        ctx.fillRect(Math.round(f.x - r), Math.round(f.y - r), Math.round(r * 2), Math.round(r * 2));
-      }
+      const r = f.boom ? f.r * (0.5 + q * 0.7) : C * 0.8;
+      const a = (f.boom ? 0.55 : 0.45) * (1 - q) * (1 - q);
+      const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      g.addColorStop(0, 'rgba(255,248,200,' + a + ')');
+      g.addColorStop(0.4, 'rgba(255,200,70,' + a * 0.6 + ')');
+      g.addColorStop(1, 'rgba(255,150,40,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); ctx.fill();
     });
     missiles.forEach(m => {
       m.trail.forEach(([x, y], i) => { const a = i / m.trail.length; ctx.fillStyle = 'rgba(255,' + (140 + a * 100 | 0) + ',40,' + (a * 0.8) + ')'; const z = 2 + a * 3; ctx.fillRect(Math.round(x - z / 2), Math.round(y - z / 2), z, z); });
@@ -798,9 +793,11 @@
     ctx.save();
     ctx.translate(fly.x, fly.y);
     ctx.rotate(aimA);
-    if (purge) { // ореол боевого режима
-      const g = 0.25 + 0.15 * Math.sin(clock * 20);
-      ctx.fillStyle = 'rgba(255,230,80,' + g * 0.35 + ')'; ctx.fillRect(-9 * p, -8 * p, 18 * p, 16 * p);
+    if (purge) { // мягкое круглое свечение боевого режима
+      const a = 0.16 + 0.08 * Math.sin(clock * 20), r = 9 * p;
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      g.addColorStop(0, 'rgba(255,235,110,' + a + ')'); g.addColorStop(1, 'rgba(255,235,110,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
     }
     spriteMulti(fr, -6 * p, -5 * p, p, FLY_PAL);
     ctx.restore();
