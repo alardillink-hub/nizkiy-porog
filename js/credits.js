@@ -319,7 +319,10 @@
     roll.innerHTML = lines.map(l => {
       const text = l.textContent.replace(/\s+/g, ' ').trim();
       if (!text) return '<div class="cr-gap"></div>';
-      const html = l.innerHTML.replace(/<(?!\/?(b|i|s|strong|em|br)\b)[^>]*>/gi, '');
+      // пробелы и неразрывные пробелы по краям строки (редактор их оставляет) сдвигали строку с центра
+      const html = l.innerHTML.replace(/<(?!\/?(b|i|s|strong|em|br)\b)[^>]*>/gi, '')
+        .replace(/^(?:\s|&nbsp;|\u00a0|<br\s*\/?>)+/i, '').replace(/(?:\s|&nbsp;|\u00a0|<br\s*\/?>)+$/i, '')
+        .replace(/(<(b|i|s|strong|em)>)(?:\s|&nbsp;|\u00a0)+/gi, '$1').replace(/(?:\s|&nbsp;|\u00a0)+(<\/(b|i|s|strong|em)>)$/i, '$1');
       const bolds = [...l.querySelectorAll('b, strong')].map(b => b.textContent).join('').replace(/\s+/g, ' ').trim();
       let cls = 'cr-n';
       if (l.matches('.scene-title') || (bolds && bolds === text)) cls = 'cr-h';

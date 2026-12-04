@@ -1510,9 +1510,9 @@ body.credits-on #bookmark-btn, body.credits-on #bm-gutter, body.credits-on .book
   text-shadow: 0 0 6px rgba(0, 0, 0, 0.95), 0 0 18px rgba(0, 0, 0, 0.8);
   font-size: 1.3rem; line-height: 1.55;
 }
-#credits .cr-h { font-size: 2.6rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.15; }
+#credits .cr-h { font-size: 2.6rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.15; padding-left: 0.06em; }
 #credits .cr-s { font-size: 1.2rem; color: #d4c79a; }
-#credits .cr-r { font-size: 0.95rem; color: #a9a397; letter-spacing: 0.08em; margin-top: 0.2rem; }
+#credits .cr-r { font-size: 0.95rem; color: #a9a397; letter-spacing: 0.08em; margin-top: 0.2rem; padding-left: 0.08em; } /* разрядка добавляет пробел после последней буквы — уравниваем слева */
 #credits .cr-n { font-size: 1.35rem; }
 #credits .cr-gap { height: 2.6rem; }
 #credits .credits-help {
