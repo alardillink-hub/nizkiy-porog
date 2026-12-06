@@ -47,7 +47,7 @@
   const lsDel = (k) => { try { localStorage.removeItem(k); } catch (e) {} };
 
   // ── Настройки с сервера ───────────────────────────────────
-  const EDIT_KEYS = ['t0', 'b0', 't1', 'b1', 't2', 'b2', 'input', 'msg', 'leave'];
+  const EDIT_KEYS = ['t0', 'b0', 't1', 'b1', 't2', 'b2', 't3', 'input', 'msg', 'leave'];
   // исходные подписи кнопок: стёртая целиком кнопка стала бы невидимой, и до пароля не дойти
   const BTN_DEFAULT = {};
   ['b0', 'b1', 'b2'].forEach(k => { const n = el(k); if (n) BTN_DEFAULT[k] = n.querySelector('span').innerHTML; });
@@ -64,7 +64,9 @@
     cfg = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), g);
     if (!Array.isArray(cfg.fails) || !cfg.fails.length) cfg.fails = DEFAULTS.fails.slice();
     if (!Array.isArray(cfg.leaves) || !cfg.leaves.length) cfg.leaves = DEFAULTS.leaves.slice();
-    const els = g.els || {};
+    const els = Object.assign({}, g.els || {});
+    // текста экрана с паролем раньше не было — там показывался текст экрана 3; начинаем с его копии
+    if (!els.t3 && els.t2) els.t3 = els.t2;
     EDIT_KEYS.forEach(k => {
       const n = el(k), d = els[k];
       if (!n || !d) return;
@@ -159,10 +161,13 @@
       await new Promise(res => { el('b' + i)._go = res; });
       if (!running) return;
       hide(el('b' + i));
-      if (i < 2) { hide(el('t' + i)); await wait(800); }
+      hide(el('t' + i));
+      await wait(800);
     }
-    await wait(500);
-    slots(['t2', 'input', 'msg']);
+    if (!running) return;
+    slots(['t3', 'input', 'msg']);
+    await wait(200);
+    show(el('t3'));
     show(el('input'));
     el('input').value = '';
     setTimeout(() => el('input').focus(), 50);
@@ -203,7 +208,7 @@
   }
 
   async function leaveMode(instant) {
-    ['t0', 't1', 't2', 'b0', 'b1', 'b2', 'input', 'msg'].forEach(k => hide(el(k)));
+    ['t0', 't1', 't2', 't3', 'b0', 'b1', 'b2', 'input', 'msg'].forEach(k => hide(el(k)));
     if (!instant) await wait(700);
     const lv = el('leave');
     if (lv._tpl == null) lv._tpl = lv.innerHTML;
@@ -247,7 +252,7 @@
     { name: 'экран 1', on: ['t0', 'b0'] },
     { name: 'экран 2', on: ['t1', 'b1'] },
     { name: 'экран 3', on: ['t2', 'b2'] },
-    { name: 'пароль', on: ['t2', 'input', 'msg'] },
+    { name: 'пароль', on: ['t3', 'input', 'msg'] },
     { name: 'уходите', on: ['leave'] }
   ];
   let page = 0, editing = false;
