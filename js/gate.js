@@ -48,6 +48,9 @@
 
   // ── Настройки с сервера ───────────────────────────────────
   const EDIT_KEYS = ['t0', 'b0', 't1', 'b1', 't2', 'b2', 'input', 'msg', 'leave'];
+  // исходные подписи кнопок: стёртая целиком кнопка стала бы невидимой, и до пароля не дойти
+  const BTN_DEFAULT = {};
+  ['b0', 'b1', 'b2'].forEach(k => { const n = el(k); if (n) BTN_DEFAULT[k] = n.querySelector('span').innerHTML; });
   function cleanHtml(node) {
     const c = node.cloneNode(true);
     c.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(n => n.remove()); c.querySelectorAll('.fx-editing').forEach(n => n.classList.remove('fx-editing'));
@@ -80,6 +83,7 @@
       const target = n.tagName === 'BUTTON' ? n.querySelector('span') : n;
       els[k] = { x: o.x, y: o.y };
       if (n.tagName !== 'INPUT') els[k].html = cleanHtml(target);
+      if (BTN_DEFAULT[k] && !target.textContent.trim()) { els[k].html = BTN_DEFAULT[k]; if (!editing) target.innerHTML = BTN_DEFAULT[k]; }
     });
     return { v: 1, els, delays: cfg.delays, placeholder: cfg.placeholder, fails: cfg.fails, leaves: cfg.leaves };
   }
@@ -248,6 +252,7 @@
     showPage(0);
   }
   function stopEdit() {
+    ['b0', 'b1', 'b2'].forEach(k => { const sp = el(k).querySelector('span'); if (!sp.textContent.trim()) { sp.innerHTML = BTN_DEFAULT[k]; markDirty(); } });
     editing = false;
     running = false;
     preview = false;
