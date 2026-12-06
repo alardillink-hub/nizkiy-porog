@@ -89,20 +89,45 @@
   }
 
   // Фраза подставляется в шаблон элемента, чтобы эффекты на нём (глитч и пр.) сохранились.
+  // «/» во фразе из списка — ручной перенос строки
   function setPhrase(node, text) {
+    const lines = String(text).split(/\s*\/\s*/);
+    // хвосты прошлой многострочной фразы убираем
+    node.querySelectorAll('br.g-br').forEach(br => { const n = br.nextSibling; if (n && n.nodeType === 3) n.remove(); br.remove(); });
     const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
     let t, deepest = null;
     while ((t = w.nextNode())) if (t.textContent.trim()) { deepest = t; break; }
     if (deepest) {
       const holder = deepest.parentElement;
-      if (holder && holder.dataset.orig != null) holder.dataset.orig = text;
-      deepest.textContent = text;
+      if (holder && holder.dataset.orig != null) {
+        // у «рандомизации» текст держится строкой — переносы храним как \n
+        holder.dataset.orig = lines.join('\n');
+        holder.style.whiteSpace = lines.length > 1 ? 'pre-line' : '';
+        deepest.textContent = lines.join('\n');
+      } else {
+        deepest.textContent = lines[0];
+        let after = deepest;
+        for (let i = 1; i < lines.length; i++) {
+          const br = document.createElement('br');
+          br.className = 'g-br';
+          const tn = document.createTextNode(lines[i]);
+          after.after(br, tn);
+          after = tn;
+        }
+      }
       // остальные текстовые куски шаблона убираем
       const rest = [];
       const w2 = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-      while ((t = w2.nextNode())) if (t !== deepest && t.textContent.trim()) rest.push(t);
+      while ((t = w2.nextNode())) if (t !== deepest && t.textContent.trim() && !(t.previousSibling && t.previousSibling.className === 'g-br')) rest.push(t);
       rest.forEach(x => x.remove());
-    } else node.textContent = text;
+    } else {
+      node.textContent = lines[0];
+      for (let i = 1; i < lines.length; i++) {
+        const br = document.createElement('br');
+        br.className = 'g-br';
+        node.append(br, document.createTextNode(lines[i]));
+      }
+    }
   }
   function pick(list, last) {
     if (list.length < 2) return list[0] || '';
