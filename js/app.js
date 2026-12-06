@@ -966,6 +966,9 @@ function normalizeScene(root) {
     if (!block.textContent.trim() && !block.querySelector('img, video, iframe, .player, figure, .insert-wrap')) block.remove();
     changed = true;
   });
+  // 3а. сноска, скопированная и вставленная, приносит вид в style (цвет, пунктир, размер) —
+  //     тогда она всегда жёлтая и крупнее текста; вид сноски задают только стили сайта
+  root.querySelectorAll('.footnote[style], .technique[style]').forEach(el => { el.removeAttribute('style'); changed = true; });
   // 4. строки, оказавшиеся прямо в сцене вне абзаца (вставка в новую сцену), — в абзац:
   //    шрифт, интервал и кнопки форматирования рассчитаны на строки внутри .block
   const inners = root.matches && root.matches('.scene-inner') ? [root] : [...root.querySelectorAll('.scene-inner')];
@@ -1006,7 +1009,12 @@ function pasteToLines(html, text) {
     const tag = n.tagName;
     if (SKIP.test(tag) || n.classList.contains('rate-wrap') || n.classList.contains('bookmark-ribbon')) return '';
     if (tag === 'BR') return LB;
-    if (n.classList.contains('footnote') && n.dataset.note !== undefined) return n.outerHTML; // сноска с сайта
+    if (n.classList.contains('footnote') && n.dataset.note !== undefined) { // сноска с сайта — без «запечённого» вида
+      const c = n.cloneNode(true);
+      c.removeAttribute('style');
+      c.removeAttribute('data-bm-key');
+      return c.outerHTML;
+    }
     const inner = [...n.childNodes].map(inl).join('');
     if (BLOCK.test(tag)) {
       const c = n.classList;
