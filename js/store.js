@@ -53,6 +53,8 @@ async function enterSite(password) {
 
 function apiGet(action) {
   if (/^(content|title|media|comments)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
+  // редактору текст приходит с пометками на полях; читателю сервер их вырезает
+  if (/^content\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
 }
 function apiPost(body) {
@@ -93,7 +95,11 @@ function patchCachedEpisode(ep, scenes, rev) {
 }
 const cachedReady = gateOpen.then(readCachedContent);
 const remoteReady = cachedReady
-  .then(c => apiGet('content' + (c && c.ver ? '&since=' + c.ver : '')).then(data => (data && data.same && c ? c : data)))
+  .then(c => {
+    // копия из кэша годится, только если она того же вида: с пометками для редактора, без — для читателя
+    const fit = c && c.ver && (c.full !== false) === hasToken();
+    return apiGet('content' + (fit ? '&since=' + c.ver : '')).then(data => (data && data.same && fit ? c : data));
+  })
   .then(data => {
     if (data && data.error === 'key') { onKeyRejected(); return null; }
     if (data && data.ok) {
@@ -158,7 +164,8 @@ async function pickEpisodeData(ep) {
   store.fromCache = false;
   if (!remote) {
     const c = await cachedReady;
-    if (c && c.episodes && c.episodes[ep] && !store.remote) {
+    // редактору нельзя показывать копию без пометок: первое же сохранение их бы стёрло
+    if (c && c.episodes && c.episodes[ep] && !store.remote && !(hasToken() && c.full === false)) {
       remote = c;
       store.fromCache = true;
       store.cacheRev = c.episodes[ep].rev;

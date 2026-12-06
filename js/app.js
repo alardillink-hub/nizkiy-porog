@@ -524,6 +524,19 @@ if (passOk) passOk.addEventListener('click', async () => {
   try { res = await login(pass); } catch (e) { res = { ok: false, error: 'network' }; }
   passOk.disabled = false;
   if (res.ok) {
+    // текст был загружен как читателю — без пометок на полях; берём полный, иначе сохранение их сотрёт
+    if (store.remote && store.remote.full === false) {
+      msg.textContent = 'загружаю текст с пометками…';
+      passOk.disabled = true;
+      await refetchRemote(20000);
+      passOk.disabled = false;
+      if (!store.remote || store.remote.full === false) {
+        msg.textContent = 'не загрузился полный текст — попробуйте войти ещё раз';
+        return;
+      }
+      msg.textContent = '';
+      if (currentEpisode != null && document.querySelector('#scene-container .scene-page')) await loadEpisode(currentEpisode);
+    }
     document.getElementById('pass-plaque').style.display = 'none';
     // в браузере могли остаться неотправленные правки: показываем их, а не запасной текст
     if (dirtyEpisodes().length) await loadEpisode(currentEpisode || 2);
@@ -1615,9 +1628,11 @@ function serializeEpisode(ep) {
       clone.querySelectorAll('[data-shake]').forEach(el => { el.style.removeProperty('transform'); });
       if (window.ImageFx) ImageFx.cleanHtml(clone);
       const title = clone.querySelector('.scene-title')?.textContent?.trim() || '';
+      const html = clone.innerHTML;
+      clone.querySelectorAll('.a-note').forEach(el => el.remove()); // пометки на полях — не текст сцены
       return {
         title,
-        html: clone.innerHTML,
+        html,
         text: clone.innerText.trim()
       };
     });

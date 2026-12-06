@@ -1747,3 +1747,101 @@ html[data-theme="light"] .load-wait .lw-title::after { background-color: #c9c6bf
   .load-wait .lw-slow { animation: none; opacity: 1; }
 }
 @media (max-width: 700px) { .load-page { padding-left: 1.25rem; padding-right: 1.25rem; } }
+
+/* ── Пометки автора на полях (только редактор) ───────────── */
+.a-note { display: none; }
+:root {
+  --an-amber: #d9b44a; --an-grey: #9a968e; --an-red: #e07a6e; --an-teal: #63b8ad; --an-lilac: #a996e0;
+}
+html[data-theme="light"] {
+  --an-amber: #8a6a12; --an-grey: #66635c; --an-red: #a8382c; --an-teal: #1f7a6f; --an-lilac: #5e4aa8;
+}
+body.editor-mode .a-note {
+  display: block; position: relative; height: 0; margin: 0;
+  color: var(--an-amber); user-select: none; -webkit-user-select: none;
+}
+body.editor-mode .a-note[data-c="grey"] { color: var(--an-grey); }
+body.editor-mode .a-note[data-c="red"] { color: var(--an-red); }
+body.editor-mode .a-note[data-c="teal"] { color: var(--an-teal); }
+body.editor-mode .a-note[data-c="lilac"] { color: var(--an-lilac); }
+/* с линией: тонкая черта через колонку текста, пометка сидит на ней */
+body.editor-mode .a-note[data-line] { height: 1px; margin: 1.9rem 0 1.5rem; }
+body.editor-mode .a-note[data-line]::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+  background: currentColor; opacity: 0.45;
+}
+body.editor-mode .a-note-t {
+  position: absolute; right: calc(100% + 3.2rem); top: 0.32rem;
+  width: clamp(5rem, calc((100vw - 100%) / 2 - 5.3rem), 15rem);
+  text-align: right; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: balance;
+  font-size: 0.95rem; line-height: 1.3; letter-spacing: 0.01em;
+  cursor: pointer; border-radius: 3px;
+  transition: background-color 0.15s ease;
+}
+body.editor-mode .a-note[data-line] .a-note-t { top: -0.62em; }
+body.editor-mode .a-note[data-s="s"] .a-note-t { font-size: 0.74rem; line-height: 1.35; letter-spacing: 0.03em; }
+body.editor-mode .a-note[data-s="l"] .a-note-t { font-size: 1.65rem; line-height: 1.08; font-weight: 700; letter-spacing: 0; }
+body.editor-mode .a-note .a-note-t:hover,
+body.editor-mode .a-note.an-editing .a-note-t { background: color-mix(in srgb, currentColor 12%, transparent); }
+body.editor-mode .a-note.an-editing .a-note-t:empty::before { content: 'пометка…'; opacity: 0.55; }
+/* слева нет полей — пометка встаёт над строкой */
+@media (max-width: 1100px) {
+  body.editor-mode .a-note { height: auto; margin: 0.6rem 0 0.35rem; }
+  body.editor-mode .a-note[data-line] { height: auto; margin: 1.6rem 0 0.8rem; padding-top: 0.5rem; }
+  body.editor-mode .a-note-t, body.editor-mode .a-note[data-line] .a-note-t {
+    position: static; display: inline-block; width: auto; max-width: 100%; text-align: left;
+  }
+}
+
+/* «+» на полях */
+.an-add {
+  position: fixed; z-index: 60; width: 26px; height: 26px; display: grid; place-items: center;
+  color: var(--text-dim); background: var(--bg); border: 1px solid #3a3a40; border-radius: 50%;
+  cursor: pointer; opacity: 0.75; transition: opacity 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.an-add[hidden] { display: none; }
+.an-add:hover, .an-add:focus-visible { opacity: 1; color: var(--accent); border-color: currentColor; outline: none; }
+html[data-theme="light"] .an-add { border-color: #bdb9b0; }
+
+/* панель пометки */
+.an-pop {
+  position: fixed; z-index: 140; width: 17.5rem; display: none; flex-direction: column; gap: 12px;
+  padding: 12px; background: #1a1a1e; border: 1px solid #333; border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); color: #ddd; font-size: 0.85rem;
+}
+.an-pop.open { display: flex; }
+.an-pop .an-text {
+  width: 100%; min-height: 3.2em; resize: vertical; padding: 8px 10px; font: inherit; font-size: 0.95rem; line-height: 1.4;
+  color: #f0ece4; background: #111114; border: 1px solid #333; border-radius: 5px; caret-color: var(--accent);
+}
+.an-pop .an-text:focus { outline: none; border-color: #5a5236; }
+.an-pop .an-text::placeholder { color: #7d7a74; }
+.an-row { display: flex; gap: 8px; align-items: center; }
+.an-sw {
+  width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0;
+  background: var(--sw) content-box; box-shadow: inset 0 0 0 3px #1a1a1e;
+}
+.an-sw[data-c="amber"] { --sw: #d9b44a; } .an-sw[data-c="grey"] { --sw: #9a968e; } .an-sw[data-c="red"] { --sw: #e07a6e; }
+.an-sw[data-c="teal"] { --sw: #63b8ad; } .an-sw[data-c="lilac"] { --sw: #a996e0; }
+.an-sw[aria-checked="true"] { border-color: var(--sw); }
+.an-sw:focus-visible, .an-sz:focus-visible, .an-foot button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.an-sizes { gap: 0; border: 1px solid #333; border-radius: 5px; overflow: hidden; align-items: stretch; }
+.an-sz {
+  flex: 1; height: 40px; display: grid; place-items: center; font-family: inherit; color: #aaa; background: transparent;
+  border: 0; border-left: 1px solid #333; cursor: pointer; line-height: 1;
+}
+.an-sz:first-child { border-left: 0; }
+.an-sz[data-s="s"] { font-size: 0.72rem; } .an-sz[data-s="m"] { font-size: 0.95rem; } .an-sz[data-s="l"] { font-size: 1.45rem; font-weight: 700; }
+.an-sz:hover { color: #fff; background: #222226; }
+.an-sz[aria-checked="true"] { color: var(--accent); background: #24221a; }
+.an-line { display: flex; gap: 8px; align-items: center; cursor: pointer; color: #bbb; }
+.an-line input { accent-color: var(--accent); width: 15px; height: 15px; }
+.an-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 2px; }
+.an-foot button { font: inherit; font-size: 0.82rem; padding: 6px 12px; border-radius: 4px; cursor: pointer; background: transparent; }
+.an-del { color: #e08a7e; border: 1px solid transparent; }
+.an-del:hover { border-color: #5a2a24; }
+.an-done { color: #eee; border: 1px solid #444; }
+.an-done:hover { border-color: var(--accent); color: var(--accent); }
+
+/* в редакторе закладка не нужна */
+body.editor-mode #bookmark-btn, body.editor-mode .bookmark-ribbon, body.editor-mode .bookmark-arrow, body.editor-mode #bm-band { display: none !important; }

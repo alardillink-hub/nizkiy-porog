@@ -58,7 +58,9 @@ function doGet(e) {
     // в браузере уже лежит эта версия — не читаем и не пересылаем весь файл
     // (сверяем с датой изменения самого файла — так ловится и откат версии прямо на Диске)
     if (prm.since && String(prm.since) === String(storeFile_().getLastUpdated().getTime())) return json_({ ok: true, same: true });
-    return json_(publicContent_());
+    // пометки автора на полях видит только редактор
+    const full = !!(prm.token && checkToken_(prm.token)) || (prm.key !== readerKey_() && !!checkToken_(prm.key));
+    return json_(publicContent_(full));
   }
   if (action === 'title') return json_(readStore_().title || {});
   if (action === 'media') return json_(media_(prm.id));
@@ -291,10 +293,25 @@ function writeStore_(store) {
   PROPS.setProperty('DOC_DIRTY', '1');
 }
 
-function publicContent_() {
+function publicContent_(full) {
   const ver = storeFile_().getLastUpdated().getTime();
   const s = readStore_();
-  return { ok: true, episodes: s.episodes, title: s.title || null, updatedAt: s.updatedAt || 0, ver: ver };
+  let episodes = s.episodes;
+  if (!full) {
+    episodes = {};
+    Object.keys(s.episodes).forEach(function (k) {
+      const e = s.episodes[k];
+      episodes[k] = Object.assign({}, e, {
+        scenes: (e.scenes || []).map(function (sc) { return Object.assign({}, sc, { html: stripAuthorNotes_(sc.html) }); })
+      });
+    });
+  }
+  return { ok: true, episodes: episodes, title: s.title || null, updatedAt: s.updatedAt || 0, ver: ver, full: !!full };
+}
+
+// Пометка автора: <div class="a-note" …><span class="a-note-t">…</span></div> — без вложенных div.
+function stripAuthorNotes_(html) {
+  return String(html || '').replace(/<div class="a-note"[^>]*>[\s\S]*?<\/div>/g, '');
 }
 
 function save_(b) {
@@ -547,7 +564,7 @@ function docHtml_(store) {
     out.push('<h1>' + esc_(ep.name || ('Эпизод ' + n)) + '</h1>');
     (ep.scenes || []).forEach(function (scene) {
       if (scene.title) out.push('<h2>' + esc_(scene.title) + '</h2>');
-      const conv = htmlToLines_(scene.html || '');
+      const conv = htmlToLines_(stripAuthorNotes_(scene.html || ''));
       conv.lines.forEach(function (line) {
         const t = esc_(line.text);
         if (line.kind === 'name') out.push('<p style="margin-left:2in;font-weight:bold;margin-top:8pt;margin-bottom:0;">' + t + '</p>');
