@@ -109,8 +109,23 @@ function writeDraft(ep, scenesData, dirty) {
 
 // Какой текст эпизода показывать: сервер, черновик редактора или запасной scenes.json.
 // Возвращает массив сцен {title, html} либо null (тогда остаётся запасной вариант).
+// Первый запрос текста сорвался (сеть, сервер Google на миг не ответил) — спрашиваем ещё раз,
+// а не показываем «Текст не загрузился» до перезагрузки страницы.
+async function refetchRemote(timeout) {
+  try {
+    const data = await Promise.race([apiGet('content'), new Promise(r => setTimeout(() => r(null), timeout))]);
+    if (data && data.error === 'key') { onKeyRejected(); return null; }
+    if (data && data.ok) {
+      store.remote = data;
+      Object.keys(data.episodes || {}).forEach(ep => { store.rev[ep] = data.episodes[ep].rev; });
+    }
+  } catch (e) {}
+  return store.remote;
+}
+
 async function pickEpisodeData(ep) {
-  const remote = await waitRemote(20000); // запасного текста нет — ждём сервер
+  let remote = await waitRemote(20000); // запасного текста нет — ждём сервер
+  if (!remote || !remote.episodes) remote = await refetchRemote(20000);
   const r = remote && remote.episodes && remote.episodes[ep];
   const draft = hasToken() ? readDraft(ep) : null;
 
@@ -124,7 +139,10 @@ async function pickEpisodeData(ep) {
     writeDraft(ep, r.scenes, false);
     return r.scenes;
   }
-  return r ? r.scenes : null;
+  if (r) return r.scenes;
+  // сервер так и не ответил — показываем последнюю копию из этого браузера, сохранять её не пытаемся
+  if (!remote && draft && draft.scenes.length) { store.offlineCopy = true; return draft.scenes; }
+  return null;
 }
 
 function remoteTitle() {

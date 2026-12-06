@@ -121,10 +121,12 @@ function collectTitle() {
     if (!el) return null;
     const o = readOffset(el);
     const clone = el.cloneNode(true);
+    // эффект «рандомизация» подменяет буквы на лету — в сохранение идёт исходный текст
+    clone.querySelectorAll('[data-orig]').forEach(n => { n.textContent = n.dataset.orig; });
     clone.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(c => c.remove());
     clone.querySelectorAll('.fx-editing').forEach(n => n.classList.remove('fx-editing'));
     clone.removeAttribute('contenteditable');
-    return { text: (el.textContent || el.value || '').trim(), x: o.x, y: o.y, html: clone.innerHTML };
+    return { text: (clone.textContent || el.value || '').trim(), x: o.x, y: o.y, html: clone.innerHTML };
   };
   return {
     h1: pack(p.h1),
@@ -1265,7 +1267,12 @@ async function loadEpisode(ep) {
   renderScenes();
   rebindSongs(); // та же песня в новых сценах — показать её состояние на плашке в тексте
   if (!scenes.length && ep === 2) {
-    sceneContainer.innerHTML = '<div class="scene-page current"><div class="scene-inner load-fail">Текст не загрузился. Проверьте связь и обновите страницу.</div></div>';
+    sceneContainer.innerHTML = '<div class="scene-page current"><div class="scene-inner load-fail">Текст не загрузился: сервер не ответил. Пробую ещё раз… <button type="button" class="load-retry">Загрузить ещё раз</button></div></div>';
+    sceneContainer.querySelector('.load-retry').addEventListener('click', () => loadEpisode(ep));
+    clearTimeout(loadEpisode.retry);
+    loadEpisode.retry = setTimeout(() => { if (currentEpisode === ep && sceneContainer.querySelector('.load-fail')) loadEpisode(ep); }, 8000);
+  } else if (store.offlineCopy && ep === 2) {
+    setSaveStatus('сервер не ответил — показана копия из этого браузера', 'bad');
   }
   populateScenesList();
   rehydrateEffects();

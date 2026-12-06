@@ -6,6 +6,9 @@ let glitchBuf = null;
 
 function scrambleText(el, intensity, chance) {
   if (window.getSelection().toString()) return;
+  // текст сейчас правят — буквы не подменяем, иначе правка смешается с подменой
+  const ae = document.activeElement;
+  if (el.isContentEditable && ae && ae.contains(el)) return;
   if (!el.dataset.orig) el.dataset.orig = el.textContent;
   const orig = el.dataset.orig;
   const chars = [...orig];
@@ -29,6 +32,24 @@ function scrambleText(el, intensity, chance) {
 window.restoreScrambles = function () {
   document.querySelectorAll('[data-orig]').forEach(el => { el.textContent = el.dataset.orig; });
 };
+// Правка текста с «рандомизацией»: перед вводом возвращаем настоящие буквы, после ввода
+// запоминаем новый текст как исходный. Иначе следующее восстановление стирает правку.
+document.addEventListener('focusin', e => {
+  const t = e.target;
+  if (!t || !t.isContentEditable) return;
+  t.querySelectorAll('[data-orig]').forEach(n => { clearTimeout(n._scrambleT); n.textContent = n.dataset.orig; });
+}, true);
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (!t || !t.isContentEditable) return;
+  const sel = window.getSelection();
+  const at = sel && sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+  t.querySelectorAll('[data-orig]').forEach(n => {
+    if (at && !n.contains(at) && n.textContent !== n.dataset.orig) return; // чужой, ещё подменённый кусок не трогаем
+    clearTimeout(n._scrambleT);
+    n.dataset.orig = n.textContent;
+  });
+}, true);
 
 
 function ensureGlitchCanvas() {

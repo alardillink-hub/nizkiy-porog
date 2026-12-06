@@ -1723,3 +1723,5 @@ html[data-theme="light"] .scene-item .si-label + .si-name { color: #7a786f; }
   color: var(--np-ink); background: var(--np-field); border: 1px solid var(--accent); border-radius: 4px; outline: none;
 }
 #toolbar button.tb-label { color: #8b8b92; }
+.load-fail .load-retry { display: block; margin: 18px auto 0; padding: 8px 16px; font: inherit; color: var(--text); background: transparent; border: 1px solid currentColor; border-radius: 6px; cursor: pointer; opacity: .8; }
+.load-fail .load-retry:hover, .load-fail .load-retry:focus-visible { opacity: 1; }
