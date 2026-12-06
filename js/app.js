@@ -966,6 +966,22 @@ function normalizeScene(root) {
     if (!block.textContent.trim() && !block.querySelector('img, video, iframe, .player, figure, .insert-wrap')) block.remove();
     changed = true;
   });
+  // 4. строки, оказавшиеся прямо в сцене вне абзаца (вставка в новую сцену), — в абзац:
+  //    шрифт, интервал и кнопки форматирования рассчитаны на строки внутри .block
+  const inners = root.matches && root.matches('.scene-inner') ? [root] : [...root.querySelectorAll('.scene-inner')];
+  inners.forEach(inner => {
+    let block = null;
+    [...inner.children].forEach(el => {
+      if (el.matches('.block')) { block = el; return; }
+      if (el.matches('.action-line, div.dialogue-line, .name, .a-note')) {
+        if (!block) { block = document.createElement('div'); block.className = 'block'; el.before(block); }
+        block.appendChild(el);
+        changed = true;
+        return;
+      }
+      block = null; // заголовок, плашка, вставка — следующий абзац начнётся заново
+    });
+  });
   if (changed && keepCaret && keepCaret[0].isConnected && keepCaret[2].isConnected) {
     try { sel.setBaseAndExtent(keepCaret[0], Math.min(keepCaret[1], keepCaret[0].length ?? keepCaret[0].childNodes.length), keepCaret[2], Math.min(keepCaret[3], keepCaret[2].length ?? keepCaret[2].childNodes.length)); } catch (e) {}
   }
@@ -1376,7 +1392,7 @@ function renderScenes() {
     const page = document.createElement('div');
     page.className = 'scene-page' + (idx === 0 ? ' current' : ' next');
     page.dataset.idx = idx;
-    const rate = `<div class="rate-wrap">
+    const rate = `<div class="rate-wrap" contenteditable="false">
         <button type="button" class="rate-btn" data-scene="${idx}">оценить сцену</button>
       </div>`;
     if (scene.html != null) {
