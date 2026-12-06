@@ -1499,6 +1499,8 @@ if (nextBtn) nextBtn.addEventListener('click', () => showScene(currentScene + 1,
 document.addEventListener('keydown', e => {
   // по физической клавише: в русской раскладке e.key — «я», а не «z»
   if (editorMode && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') {
+    // на заставке — обычная отмена в её полях; иначе невидимо откатился бы текст сценария
+    if (e.target && e.target.closest && e.target.closest('#gate')) return;
     e.preventDefault();
     undo();
     return;

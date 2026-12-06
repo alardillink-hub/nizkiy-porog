@@ -329,6 +329,14 @@
   // правка текста на экранах
   gate.addEventListener('input', (e) => { if (gate.classList.contains('editing') && e.target.closest('.g-edit')) markDirty(); });
   gate.addEventListener('keydown', (e) => {
+    // Enter в тексте экрана — простой перенос строки, а не новый абзац
+    if (gate.classList.contains('editing') && e.key === 'Enter' && e.target.closest('.g-text, .g-leave, .g-msg')) {
+      e.preventDefault();
+      e.stopPropagation();
+      document.execCommand('insertLineBreak');
+      markDirty();
+      return;
+    }
     // пробел и Enter в подписи кнопки не должны «нажимать» её
     if (gate.classList.contains('editing') && e.target.closest('.g-btn span') && (e.key === ' ' || e.key === 'Enter')) {
       e.stopPropagation();
