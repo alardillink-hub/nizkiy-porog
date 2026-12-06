@@ -336,15 +336,19 @@
   });
 
   // ── Старт ─────────────────────────────────────────────────
-  const gateLoaded = (typeof apiGet === 'function' ? apiGet('gate') : Promise.resolve(null))
-    .then(r => { if (r && r.ok && r.gate) apply(r.gate); })
-    .catch(() => {});
-
   // ?guest в адресе — показать вход так, как его видит посторонний, даже если этот браузер уже впущен.
   // Сохранённый пароль при этом не стирается; после входа метка из адреса убирается.
   const guest = /[?&]guest(?:=|&|$)/.test(location.search);
+  // Впущенному читателю заставка не видна — её настройки просим после текста, чтобы не занимать сервер.
+  const skipGate = !guest && typeof hasAccess === 'function' && hasAccess();
+  const gateLoaded = (typeof apiGet === 'function'
+      ? (skipGate && typeof remoteReady !== 'undefined' ? remoteReady.then(() => apiGet('gate')) : apiGet('gate'))
+      : Promise.resolve(null))
+    .then(r => { if (r && r.ok && r.gate) apply(r.gate); })
+    .catch(() => {});
+
   if (guest) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
-  if (!guest && typeof hasAccess === 'function' && hasAccess()) {
+  if (skipGate) {
     gate.hidden = true;
     if (typeof startRemote === 'function') startRemote();
   } else {

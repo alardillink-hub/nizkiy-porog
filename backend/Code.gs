@@ -54,7 +54,12 @@ function doGet(e) {
   if (action === 'content' || action === 'title' || action === 'media' || action === 'comments') {
     if (!readerOk_(prm.key)) return json_({ ok: false, error: 'key' });
   }
-  if (action === 'content') return json_(publicContent_());
+  if (action === 'content') {
+    // в браузере уже лежит эта версия — не читаем и не пересылаем весь файл
+    // (сверяем с датой изменения самого файла — так ловится и откат версии прямо на Диске)
+    if (prm.since && String(prm.since) === String(storeFile_().getLastUpdated().getTime())) return json_({ ok: true, same: true });
+    return json_(publicContent_());
+  }
   if (action === 'title') return json_(readStore_().title || {});
   if (action === 'media') return json_(media_(prm.id));
   if (action === 'comments') return json_(listComments_(prm.ep));
@@ -287,8 +292,9 @@ function writeStore_(store) {
 }
 
 function publicContent_() {
+  const ver = storeFile_().getLastUpdated().getTime();
   const s = readStore_();
-  return { ok: true, episodes: s.episodes, title: s.title || null, updatedAt: s.updatedAt || 0 };
+  return { ok: true, episodes: s.episodes, title: s.title || null, updatedAt: s.updatedAt || 0, ver: ver };
 }
 
 function save_(b) {

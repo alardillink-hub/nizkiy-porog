@@ -38,6 +38,7 @@ function onKeyRejected() {
   if (store.keyRejected) return;
   store.keyRejected = true;
   setReaderKey('');
+  try { if ('caches' in window) caches.delete(CONTENT_CACHE); } catch (e) {}
   try { location.reload(); } catch (e) {}
 }
 
@@ -65,14 +66,41 @@ function apiPost(body) {
 // ── Загрузка ──────────────────────────────────────────────
 
 // Текст грузится только после заставки: startRemote() зовёт gate.js.
+// Последний полученный текст лежит в кэше браузера: после перезагрузки он показывается сразу,
+// а свежая версия приходит следом. Сервер, узнав версию из кэша, отвечает «без изменений» коротко.
+const CONTENT_CACHE = 'np-content-v1';
 let startRemote;
-const remoteReady = new Promise(res => { startRemote = res; })
-  .then(() => apiGet('content'))
+const gateOpen = new Promise(res => { startRemote = res; });
+function readCachedContent() {
+  if (!('caches' in window)) return Promise.resolve(null);
+  return caches.open(CONTENT_CACHE).then(c => c.match('content')).then(r => r ? r.json() : null)
+    .then(d => (d && d.ok && d.episodes ? d : null)).catch(() => null);
+}
+function writeCachedContent(d) {
+  if (!('caches' in window) || !d || !d.ok) return;
+  caches.open(CONTENT_CACHE)
+    .then(c => c.put('content', new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } })))
+    .catch(() => {});
+}
+// после сохранения правок кэш тоже обновляем, иначе при перезагрузке мелькнёт старая версия
+function patchCachedEpisode(ep, scenes, rev) {
+  readCachedContent().then(d => {
+    if (!d) return;
+    d.episodes[ep] = Object.assign({}, d.episodes[ep] || {}, { scenes, rev });
+    d.ver = 0; // версия с сервера неизвестна — в следующий раз пусть пришлёт целиком
+    writeCachedContent(d);
+  });
+}
+const cachedReady = gateOpen.then(readCachedContent);
+const remoteReady = cachedReady
+  .then(c => apiGet('content' + (c && c.ver ? '&since=' + c.ver : '')).then(data => (data && data.same && c ? c : data)))
   .then(data => {
     if (data && data.error === 'key') { onKeyRejected(); return null; }
     if (data && data.ok) {
       store.remote = data;
       Object.keys(data.episodes || {}).forEach(ep => { store.rev[ep] = data.episodes[ep].rev; });
+      writeCachedContent(data);
+      if (typeof window.onFreshContent === 'function') setTimeout(() => window.onFreshContent(data), 0);
     }
     return store.remote;
   })
@@ -118,13 +146,25 @@ async function refetchRemote(timeout) {
     if (data && data.ok) {
       store.remote = data;
       Object.keys(data.episodes || {}).forEach(ep => { store.rev[ep] = data.episodes[ep].rev; });
+      writeCachedContent(data);
     }
   } catch (e) {}
   return store.remote;
 }
 
 async function pickEpisodeData(ep) {
-  let remote = await waitRemote(20000); // запасного текста нет — ждём сервер
+  // свежий ответ сервера ждём полсекунды; не успел — показываем текст из кэша браузера
+  let remote = await waitRemote(500);
+  store.fromCache = false;
+  if (!remote) {
+    const c = await cachedReady;
+    if (c && c.episodes && c.episodes[ep] && !store.remote) {
+      remote = c;
+      store.fromCache = true;
+      store.cacheRev = c.episodes[ep].rev;
+      if (store.rev[ep] == null) store.rev[ep] = c.episodes[ep].rev;
+    } else remote = await waitRemote(20000);
+  }
   if (!remote || !remote.episodes) remote = await refetchRemote(20000);
   const r = remote && remote.episodes && remote.episodes[ep];
   const draft = hasToken() ? readDraft(ep) : null;
@@ -170,7 +210,7 @@ function saveState() {
     // Текст эпизода ещё не загружен (титул, заставка, «Текст не загрузился») — снимать нечего.
     // Иначе пустой снимок уходит на сервер и затирает сценарий.
     const box = document.getElementById('scene-container');
-    if (!box || box.querySelector('.load-fail') || !box.querySelector('.scene-page')) return;
+    if (!box || box.querySelector('.load-fail, .load-wait') || !box.querySelector('.scene-page')) return;
     const data = serializeEpisode(currentEpisode).map(s => ({ title: s.title, html: s.html }));
     if (!data.length && !store.allowEmpty) return;
     // держим модель в актуальном виде: на неё опираются список сцен и удаление сцены
@@ -246,6 +286,8 @@ async function flushSave() {
         // если за время запроса текст опять поменялся, черновик остаётся «грязным»
         const changed = now && JSON.stringify(now.scenes) !== JSON.stringify(draft.scenes);
         store.ls.set(draftKey(ep), JSON.stringify({ v: 2, ts: Date.now(), dirty: !!changed, baseRev: res.rev, scenes: (now || draft).scenes }));
+        patchCachedEpisode(ep, draft.scenes, res.rev);
+        if (store.remote && store.remote.episodes) store.remote.episodes[ep] = Object.assign({}, store.remote.episodes[ep] || {}, { scenes: draft.scenes, rev: res.rev });
         if (changed) store.again = true;
       }
     }

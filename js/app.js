@@ -1251,12 +1251,61 @@ document.getElementById('episodes-list')?.addEventListener('click', e => {
   });
 });
 
+// Пока текст едет с сервера — страница-заглушка в духе сценария, чтобы не казалось, что сайт пуст.
+// Появляется, только если ожидание дольше 200 мс: из кэша текст встаёт раньше, и мигать нечему.
+function showLoadWait(ep) {
+  const token = (showLoadWait.token = (showLoadWait.token || 0) + 1);
+  clearTimeout(showLoadWait.t1); clearTimeout(showLoadWait.t2);
+  showLoadWait.t1 = setTimeout(() => {
+    if (token !== showLoadWait.token || currentEpisode !== ep) return;
+    sceneContainer.innerHTML =
+      '<div class="load-page" role="status" aria-live="polite"><div class="load-wait">' +
+      '<h2 class="scene-title lw-title">ИНТ. СЕРВЕР — ЗАГРУЗКА</h2>' +
+      '<div class="block action lw-line">Текст едет с сервера<span class="lw-caret" aria-hidden="true"></span></div>' +
+      '<div class="block action lw-slow" hidden>Сервер Google иногда разгоняется до десяти секунд. Ещё немного.</div>' +
+      '</div></div>';
+    showLoadWait.t2 = setTimeout(() => {
+      const slow = token === showLoadWait.token && sceneContainer.querySelector('.lw-slow');
+      if (slow) slow.hidden = false;
+    }, 4500);
+  }, 200);
+}
+function hideLoadWait() { showLoadWait.token = (showLoadWait.token || 0) + 1; clearTimeout(showLoadWait.t1); clearTimeout(showLoadWait.t2); }
+
+// Текст показан из кэша браузера, а сервер прислал другую версию — тихо подменяем,
+// оставаясь на той же сцене. Если в редакторе уже есть несохранённые правки, не трогаем.
+let renderedFromCache = null;
+window.onFreshContent = function (data) {
+  const ep = currentEpisode, was = renderedFromCache;
+  renderedFromCache = null;
+  if (!was || was.ep !== ep) return;
+  const r = data.episodes && data.episodes[ep];
+  if (!r || r.rev === was.rev) return;
+  const d = hasToken() ? readDraft(ep) : null;
+  if (d && d.dirty) return;
+  if (document.activeElement && document.activeElement.isContentEditable) return;
+  const keep = currentScene;
+  episodes[ep] = r.scenes.map(s => ({ title: s.title, html: s.html }));
+  scenes = episodes[ep];
+  if (d) writeDraft(ep, r.scenes, false);
+  keepPlayingSong();
+  renderScenes();
+  rebindSongs();
+  populateScenesList();
+  rehydrateEffects();
+  if (editorMode) document.querySelectorAll('.scene-page').forEach(p => { p.contentEditable = 'true'; p.spellcheck = false; });
+  if (keep > 0 && keep < scenes.length) showScene(keep, 'next');
+};
+
 async function loadEpisode(ep) {
   currentEpisode = ep;
   currentScene = 0;
+  showLoadWait(ep);
   // текст с сервера (или черновик редактора); scenes.json — запасной вариант
   const picked = await pickEpisodeData(ep);
+  hideLoadWait();
   if (ep !== currentEpisode) return; // пока ждали сервер, переключили эпизод
+  renderedFromCache = store.fromCache ? { ep, rev: store.cacheRev } : null;
   if (picked) {
     episodes[ep] = picked.map(s => ({ title: s.title, html: s.html }));
   } else if (ep === 2 && !episodes[2]) {
@@ -1282,6 +1331,8 @@ async function loadEpisode(ep) {
       p.spellcheck = false;
     });
   }
+  // свежая версия пришла, пока рисовали текст из кэша, — сверяем сразу
+  if (renderedFromCache && store.remote) window.onFreshContent(store.remote);
   setTimeout(restoreBookmark, 300);
   setTimeout(() => window.Comments?.onEpisode(ep), 350);
   setTimeout(restoreFromHash, 400);
