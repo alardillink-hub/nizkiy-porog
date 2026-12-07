@@ -669,8 +669,21 @@
       wolf.down = true; wolf.crawl = 0;
       junk = { x: g.bx + (g.left ? g.p * 2 : -g.p * 2), side: wolf.side };
     }
-    if (wolf && wolf.down && r.t > RAID.crawl) wolf.crawl = Math.min(1, (r.t - RAID.crawl) / (RAID.gone - RAID.crawl));
-    if (r.t > RAID.gone) { raid = null; wolf = null; wolfOut = true; }
+    if (wolf && wolf.down && r.t > RAID.crawl) {
+      // шаг за шагом: кадр сменился — тело продвинулось на ход лапы; после цикла передышка
+      const c = wolf.cr || (wolf.cr = { steps: 0, t: -0.35, rest: 0 }); // -0.35 — перевернулся и собрался с силами
+      c.t += dt;
+      if (c.rest > 0) c.rest -= dt;
+      else if (c.t >= CRAWL_FRAME) {
+        c.t -= CRAWL_FRAME;
+        c.steps++;
+        if (c.steps % 2 === 1) c.puff = true;                 // задняя лапа оттолкнулась — пыль
+        if (c.steps % 4 === 0) c.rest = CRAWL_REST * (0.7 + Math.random() * 0.6);
+      }
+      wolf.crawl = 1;
+    }
+    if (r.t > RAID.gone + 6 || (wolf && wolf.cr && wolf.cr.gone)) { raid = null; wolf = null; wolfOut = true; }
+    else if (!wolf && r.t > RAID.gone) { raid = null; wolfOut = true; }
   }
   function drawVan() {
     const v = vanGeom();
@@ -951,6 +964,15 @@
     '....###......###........',
     '...####.....#####.......',
   ];
+  // избитый волк ползёт на брюхе, морда вправо; 4 кадра шага: ближняя передняя вперёд → подтянулся →
+  // дальняя передняя вперёд → подтянулся. Задние лапы толкают в противофазе. Нижний ряд — земля.
+const WOLF_CRAWL = [    ['....................................','....................................','...................#+##+++..........','....................########........','.....................+#######.......','.........#######......####o+#.......','.......##+++++++####.############...','......#############################o','.....##############################.','....#############################++.','..#########wwwwwwww#####wwwwwwwwww..','##.#.#####+wwwwwwwwww#.+###.........','+....++++##...........++..###.......','...+++....##..........++....###.....','++++......###........+++......####..'],
+    ['....................................','....................................','....................................','...................#+##+++..........','....................########........','.....................+#######.......','.........#######......####o+#.......','.......##+++++++####.############...','......#############################o','....###############################.','..#########wwwwwwww##############++.','##.#.#####+wwwwwwwwww#####wwwwwwww..','+......##+..............+##.........','.......##................##.........','.....###..................###.......'],
+    ['....................................','....................................','...................#+##+++..........','....................########........','.....................+#######.......','.........#######......####o+#.......','.......##+++++++####.############...','......#############################o','.....##############################.','....#############################++.','..#########wwwwwwww#####wwwwwwwwww..','##.#.#####+wwwwwwwwww#.+##..........','+....###..++...........##++++.......','...###....++..........##....+++.....','####......+++........###......++++..'],
+    ['....................................','....................................','....................................','...................#+##+++..........','....................########........','.....................+#######.......','.........#######......####o+#.......','.......##+++++++####.############...','......#############################o','....###############################.','..#########wwwwwwww##############++.','##.#.#####+wwwwwwwwww#####wwwwwwww..','+......##+..............+##.........','.......##................##.........','.....###..................###.......']];
+  const CRAWL_STEP = 5;      // на столько клеток спрайта тело уходит вперёд за кадр — ровно ход упёртой лапы
+  const CRAWL_FRAME = 0.15;  // длительность кадра шага, с
+  const CRAWL_REST = 0.32;   // передышка после полного цикла — избит
   const BASKET = [
     'bbbbbbbbbbbbbbbbbb',
     'bdbdbdbdbdbdbdbdbd',
@@ -1527,26 +1549,35 @@
     ctx.setTransform(1, 0, 0, 1, sx, sy);
     drawJunk();
     if (wolf && wolf.down) {
-      // сначала лежит на спине и подёргивается, потом переворачивается на брюхо и ползёт к краю рывками
-      const g = wolfGeom(), H = window.innerHeight, wp = palShade(WOLF_PAL, LOOK.wolf);
-      const crawl = wolf.crawl || 0, out = g.left ? -1 : 1;
+      // сначала лежит на спине и подёргивается, потом переворачивается на брюхо и ползёт к краю
+      const g = wolfGeom(), H = window.innerHeight, W = window.innerWidth, wp = palShade(WOLF_PAL, LOOK.wolf);
+      const out = g.left ? -1 : 1;
       const wc = g.left ? g.x0 + g.ww / 2 : g.x0 - g.ww / 2;
-      const dist = g.wh + Math.abs(wc - (g.left ? 0 : window.innerWidth)) + 20;
-      const ph = clock * 11;                              // шаг ползка
-      const pulse = crawl > 0 ? Math.max(0, Math.sin(ph)) : 0;
-      const cx = wc + out * (crawl * dist + pulse * g.p * 1.5);
-      const lift = crawl > 0 ? Math.abs(Math.sin(ph)) * g.p * 1.4 : 0;
-      const twitch = crawl === 0 && Math.sin(clock * 3.1) > 0.92 ? Math.sin(clock * 60) * 0.08 : 0;
-      const wob = crawl > 0 ? Math.sin(ph) * 0.07 : twitch;
-      ctx.save();
-      ctx.translate(cx, H - g.ww * 0.42 - lift);
-      if (!g.left) ctx.scale(-1, 1);
-      ctx.rotate(-Math.PI / 2 + wob);
-      if (crawl > 0) ctx.scale(-1, 1);                    // на брюхе: морда к земле, голова к краю
-      spriteMulti(WOLF, -g.ww / 2, -g.wh / 2, g.p, wp);
-      ctx.restore();
-      // пыль из-под лап
-      if (crawl > 0 && crawl < 1 && Math.random() < 0.25) sparks.push({ x: cx - fx0 - out * g.wh * 0.4, y: H - 4, vx: -out * (20 + Math.random() * 40), vy: -15 - Math.random() * 25, t: 0.6, c: 'rgba(120,120,128,0.5)', s: 5 + (Math.random() * 4 | 0), g: -10, dust: true });
+      if (!wolf.cr) {
+        const twitch = Math.sin(clock * 3.1) > 0.92 ? Math.sin(clock * 60) * 0.08 : 0;
+        ctx.save();
+        ctx.translate(wc, H - g.ww * 0.3);                 // на спине, заметная часть — за нижним краем
+        if (!g.left) ctx.scale(-1, 1);
+        ctx.rotate(-Math.PI / 2 + twitch);
+        spriteMulti(WOLF, -g.ww / 2, -g.wh / 2, g.p, wp);
+        ctx.restore();
+      } else {
+        const c = wolf.cr, p = g.p, cw = WOLF_CRAWL[0][0].length * p, ch = WOLF_CRAWL[0].length * p;
+        const fr = c.t < 0 ? 1 : c.steps % 4;              // пока собирается — лапы под собой
+        const cx = wc + out * c.steps * CRAWL_STEP * p;     // тело — строго по шагам, лапа на земле не скользит
+        const top = H - ch + p;                              // ступни чуть за нижним краем
+        const left = cx - cw / 2;
+        ctx.save();
+        if (out < 0) { ctx.translate(2 * cx, 0); ctx.scale(-1, 1); } // морда к своему краю
+        spriteMulti(WOLF_CRAWL[fr], Math.round(left / p) * p, top, p, wp);
+        ctx.restore();
+        if (c.puff) {
+          c.puff = false;
+          const heel = cx - out * cw * 0.45;
+          for (let i = 0; i < 2; i++) sparks.push({ x: heel - fx0, y: H - 3, vx: -out * (25 + Math.random() * 45), vy: -12 - Math.random() * 22, t: 0.55, c: 'rgba(120,120,128,0.5)', s: 4 + (Math.random() * 4 | 0), g: -10, dust: true });
+        }
+        if ((out > 0 && left > W + p) || (out < 0 && left + cw < -p)) c.gone = true;
+      }
     }
     // пока фургон стоит на волке — волка не видно совсем (и лап под днищем тоже)
     const covered = raid && raid.t > RAID.stop - 0.08 && raid.t < RAID.rev;
