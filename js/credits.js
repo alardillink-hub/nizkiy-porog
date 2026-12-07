@@ -488,6 +488,7 @@
     if (!fly) fly = newFly();
     fly.retarget = 99;
     purge = { t: 0, next: 0.75, side: fly.x < window.innerWidth / 2 ? -1 : 1, shots: 0, target: null };
+    ui.next = 0.2; ui.rebuild = null; ui.broken.clear(); ui.req = {};
     sfx('charge');
     shake = Math.max(shake, 3); shakeT = 0.5;
   }
@@ -545,6 +546,153 @@
     }
     sfx('missile');
   }
+  // ── Интерфейс под лазером: счёт и стенки стакана режутся на куски, рушатся, потом съезжаются обратно ──
+  const UI_KEYS = ['wallL', 'wallR', 'scoreL', 'scoreN', 'hiL', 'hiN', 'lines'];
+  const ui = { broken: new Set(), req: {}, geo: {}, debris: [], rebuild: null, next: 0 };
+  const uiLeft = () => UI_KEYS.filter(k => ui.geo[k] && !ui.broken.has(k) && !ui.req[k]);
+  function fireUiLaser() {
+    const left = uiLeft();
+    if (!left.length || !fly) return false;
+    const key = left[Math.random() * left.length | 0], g = ui.geo[key];
+    const tx = g.x + g.w * (0.25 + Math.random() * 0.5), ty = g.y + g.h * (0.2 + Math.random() * 0.6);
+    aimA = Math.atan2(fx0 + tx - fly.x, -(ty - fly.y)); // разворот на цель
+    const [hx, hy] = headPos();
+    ui.req[key] = { x: tx, y: ty, ang: Math.atan2(ty - hy, fx0 + tx - hx) };
+    beams.push({ x0: hx, y0: hy, hits: [], pt: [fx0 + tx, ty], t: 0, life: 0.24 });
+    flashes.push({ x: fx0 + tx, y: ty, t: 0, r: C * 0.9 });
+    for (let i = 0; i < 14; i++) {
+      const an = Math.random() * Math.PI * 2, v = 120 + Math.random() * 420;
+      sparks.push({ x: tx, y: ty, vx: Math.cos(an) * v, vy: Math.sin(an) * v - 120, t: 0.25 + Math.random() * 0.4, c: Math.random() < 0.5 ? '#fff6a0' : '#ffb21e', s: 2 + (Math.random() * 3 | 0), g: 500 });
+    }
+    sfx('laser');
+    shake = Math.max(shake, 6); shakeT = Math.max(shakeT, 0.25);
+    return true;
+  }
+  // клетки (x, y, w, h, цвет в координатах поля) → куски: сетка в 3–4 пикселя, разрезанная линией луча
+  function shatter(cells, cut, grid) {
+    const nx = -Math.sin(cut.ang), ny = Math.cos(cut.ang);
+    const groups = new Map();
+    cells.forEach(c => {
+      const cx = c[0] + c[2] / 2, cy = c[1] + c[3] / 2;
+      const side = (cx - cut.x) * nx + (cy - cut.y) * ny < 0 ? -1 : 1;
+      const key = Math.floor(cx / grid) + ',' + Math.floor(cy / grid) + ',' + side;
+      if (!groups.has(key)) groups.set(key, { side, cells: [] });
+      groups.get(key).cells.push(c);
+    });
+    groups.forEach(gr => addChunk(gr.cells, cut, gr.side, nx, ny));
+  }
+  function addChunk(cells, cut, side, nx, ny, extra) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    cells.forEach(c => { x0 = Math.min(x0, c[0]); y0 = Math.min(y0, c[1]); x1 = Math.max(x1, c[0] + c[2]); y1 = Math.max(y1, c[1] + c[3]); });
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const dx = cx - cut.x, dy = cy - cut.y, d = Math.hypot(dx, dy) || 1;
+    const kick = 140 + Math.random() * 200, away = 220 / (1 + d / (C * 2));
+    ui.debris.push(Object.assign({
+      cells: cells.map(c => [c[0] - cx, c[1] - cy, c[2], c[3], c[4]]),
+      x: cx, y: cy, r: Math.max(x1 - x0, y1 - y0) / 2,
+      vx: side * nx * kick + dx / d * away + (Math.random() - 0.5) * 80,
+      vy: side * ny * kick + dy / d * away - 160 - Math.random() * 240,
+      a: 0, va: (Math.random() - 0.5) * 14, delay: d / 2600, hot: 0.3,
+    }, extra || {}));
+  }
+  // текст: пиксели берём прямо из шрифта
+  function textCells(str, X, y, sc, color) {
+    const out = [];
+    [...str].forEach((ch, k) => (GLYPHS[ch] || GLYPHS[ch.toUpperCase()] || GLYPHS[' ']).forEach((row, j) => {
+      for (let i = 0; i < 5; i++) if (row[i] === '#') out.push([X + (k * 6 + i) * sc, y + j * sc, sc, sc, color]);
+    }));
+    return out;
+  }
+  // откуда въезжает каждая часть при сборке
+  function startRebuild() {
+    const W = window.innerWidth, H = window.innerHeight;
+    const dirs = ['L', 'R', 'T', 'B'];
+    const from = {};
+    UI_KEYS.forEach((k, i) => {
+      const g = ui.geo[k] || { x: 0, y: 0, w: 0, h: 0 };
+      const d = k.startsWith('wall') ? (Math.random() < 0.5 ? 'T' : 'B') : dirs[Math.random() * 4 | 0];
+      const dx = d === 'L' ? -(fx0 + g.x + g.w + 40) : d === 'R' ? W - fx0 - g.x + 40 : 0;
+      const dy = d === 'T' ? -(g.y + g.h + 40) : d === 'B' ? H - g.y + 40 : 0;
+      from[k] = { dx, dy, delay: 0.15 + i * 0.09 + Math.random() * 0.12 };
+    });
+    ui.rebuild = { t: 0, from };
+    ui.broken.clear();
+    ui.debris.forEach(d => { d.fade = 0.3 + Math.random() * 0.7; });
+  }
+  function uiOffset(k) {
+    const r = ui.rebuild && ui.rebuild.from[k];
+    if (!r) return null;
+    const q = Math.max(0, Math.min(1, (ui.rebuild.t - r.delay) / 0.7));
+    const s = 1.4, e = 1 + (s + 1) * Math.pow(q - 1, 3) + s * Math.pow(q - 1, 2); // доезжает с лёгким перелётом
+    return [Math.round(r.dx * (1 - e) / 2) * 2, Math.round(r.dy * (1 - e) / 2) * 2];
+  }
+  function stepUi(dt) {
+    if (purge && purge.t > 1.0) {
+      ui.next -= dt;
+      if (ui.next <= 0 && fireUiLaser()) ui.next = 0.3 + Math.random() * 0.35;
+    }
+    if (ui.rebuild) {
+      ui.rebuild.t += dt;
+      const end = Math.max(...Object.values(ui.rebuild.from).map(f => f.delay)) + 0.75;
+      if (ui.rebuild.t > end) ui.rebuild = null;
+    }
+    const H = window.innerHeight;
+    ui.debris.forEach(d => {
+      if (d.hot > 0) d.hot -= dt;
+      if (d.fade != null) d.fade -= dt;
+      if (d.delay > 0) { d.delay -= dt; return; }
+      d.vy += 1500 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.a += d.va * dt;
+      const floor = H - d.r;
+      if (d.y > floor) {
+        d.y = floor;
+        if (d.vy > 110) {
+          if (d.vy > 400 && Math.random() < 0.5) sparks.push({ x: d.x, y: H - 4, vx: (Math.random() - 0.5) * 90, vy: -20 - Math.random() * 30, t: 0.5, c: 'rgba(120,120,128,0.5)', s: 4 + (Math.random() * 3 | 0), g: -10, dust: true });
+          d.vy *= -0.3; d.vx *= 0.65; d.va *= 0.55;
+        } else { d.vy = 0; d.vx *= Math.exp(-dt * 9); d.va *= Math.exp(-dt * 9); }
+      }
+    });
+    ui.debris = ui.debris.filter(d => (d.fade == null || d.fade > 0) && d.x > -fx0 - 200 && d.x < window.innerWidth + 200);
+  }
+  function drawDebris() {
+    const STEP = Math.PI / 8; // поворот ступенями — пиксельный вид
+    ui.debris.forEach(d => {
+      if (d.fade != null && d.fade < 0.45 && (clock * 22 | 0) % 2) return; // гаснет, мигая
+      ctx.save();
+      ctx.translate(Math.round(d.x), Math.round(d.y));
+      ctx.rotate(Math.round(d.a / STEP) * STEP);
+      const hot = d.hot > 0.18;
+      d.cells.forEach(c => { ctx.fillStyle = hot ? '#fff3b0' : c[4]; ctx.fillRect(Math.round(c[0]), Math.round(c[1]), Math.ceil(c[2]), Math.ceil(c[3])); });
+      ctx.restore();
+    });
+  }
+  // часть интерфейса: целая, разрезанная (не рисуется) или въезжает на место
+  function uiPart(key, geo, cells, draw) {
+    ui.geo[key] = geo;
+    const rq = ui.req[key];
+    if (rq) {
+      delete ui.req[key];
+      ui.broken.add(key);
+      if (key.startsWith('wall')) {
+        // стенка: кирпич под лучом колется надвое, остальные валятся следом, дальние — позже
+        cells().forEach(c => {
+          const cy = c[1] + c[3] / 2;
+          if (Math.abs(cy - rq.y) < c[3] * 0.7) {
+            const h1 = Math.max(1, Math.round(rq.y - c[1])), h2 = c[3] - h1;
+            if (h1 > 1) addChunk([[c[0], c[1], c[2], h1, c[4]]], rq, -1, 0, -1);
+            if (h2 > 1) addChunk([[c[0], c[1] + h1, c[2], h2, c[4]]], rq, 1, 0, 1);
+          } else {
+            addChunk([c], rq, cy < rq.y ? -1 : 1, 0, 0, { delay: Math.abs(cy - rq.y) / 1800, vx: (key === 'wallL' ? -1 : 1) * (20 + Math.random() * 90) + (Math.random() - 0.5) * 40, vy: -Math.random() * 60, va: (Math.random() - 0.5) * 7, hot: 0 });
+          }
+        });
+      } else shatter(cells(), rq, geo.h / 1.5);
+      return;
+    }
+    if (ui.broken.has(key)) return;
+    const off = uiOffset(key);
+    if (off) { ctx.save(); ctx.translate(off[0], off[1]); draw(); ctx.restore(); }
+    else draw();
+  }
+
   function stepPurge(dt) {
     const W = window.innerWidth, H = window.innerHeight;
     purge.t += dt;
@@ -608,9 +756,12 @@
     missiles = missiles.filter(m => !m.dead);
     // всё выжжено — бабочка улетает по своим делам, игра продолжается
     const left = filledCells().length;
-    if ((!left && !missiles.length && !beams.length) || purge.t > 8) {
+    const uiDone = !uiLeft().length && !Object.keys(ui.req).length;
+    if ((!left && !missiles.length && !beams.length && uiDone) || purge.t > 9) {
       if (left) for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) smash(x, y, 1);
+      if (!uiDone) { while (fireUiLaser()); return; } // не успела — добивает интерфейс разом
       purge = null;
+      setTimeout(startRebuild, 700); // обломки полежали — интерфейс съезжается обратно
       fly.retarget = 0.8;
       areT = 0.8;
       // стакан чист — волк оправился и снова на связи
@@ -802,8 +953,8 @@
       const last = b.hits.length ? b.hits[b.hits.length - 1] : null;
       const cur = b.hits[Math.min(b.hits.length - 1, Math.floor(b.t / 0.03))] || last;
       if (fly && purge) [b.x0, b.y0] = headPos(); // луч идёт из головы, даже когда бабочка сдвинулась
-      if (!cur) return;
-      const ex = cellX(cur[0]), ey = cellY(cur[1]);
+      if (!cur && !b.pt) return;
+      const ex = b.pt ? b.pt[0] : cellX(cur[0]), ey = b.pt ? b.pt[1] : cellY(cur[1]);
       const fade = 1 - b.t / b.life, wob = 1 + Math.sin(clock * 90) * 0.25;
       ctx.lineCap = 'round';
       [[18, 'rgba(255,225,60,' + (0.18 * fade) + ')'], [9, 'rgba(255,220,40,' + (0.45 * fade) + ')'], [4, 'rgba(255,240,120,' + fade + ')'], [1.6, 'rgba(255,255,240,' + fade + ')']].forEach(([w, c]) => {
@@ -1291,6 +1442,7 @@ const WOLF_CRAWL = [    ['....................#......#.........','..............
     if (areT > 0) areT -= dt;
     if (purge) stepPurge(dt);
     else { beams.forEach(b => { b.t += dt; }); beams = beams.filter(b => b.t < b.life); }
+    stepUi(dt);
     // вспышки гаснут всегда — и после конца боя тоже
     flashes.forEach(f => { f.t += dt; });
     flashes = flashes.filter(f => f.t < (f.boom ? 0.45 : 0.22));
@@ -1454,11 +1606,10 @@ const WOLF_CRAWL = [    ['....................#......#.........','..............
     roll.style.transform = 'translate(calc(-50% + ' + sx.toFixed(1) + 'px), ' + Math.round(H - offset + sy) + 'px)';
     ctx.setTransform(1, 0, 0, 1, fx0 + sx, sy);
     // стенки колодца — кирпичики
-    for (let y = 0; y < rows; y++) {
-      const o = (y % 2) * 3;
-      ctx.fillStyle = shade(y % 2 ? '#29292e' : '#313137', LOOK.walls);
-      ctx.fillRect(-9 - o, y * C, 6, C - 2); ctx.fillRect(cols * C + 3 + o, y * C, 6, C - 2);
-    }
+    [['wallL', o => -9 - o], ['wallR', o => cols * C + 3 + o]].forEach(([key, bx]) => {
+      const bricks = () => { const out = []; for (let y = 0; y < rows; y++) { const o = (y % 2) * 3; out.push([bx(o), y * C, 6, C - 2, shade(y % 2 ? '#29292e' : '#313137', LOOK.walls)]); } return out; };
+      uiPart(key, { x: bx(3), y: 0, w: 9, h: rows * C }, bricks, () => bricks().forEach(b => { ctx.fillStyle = b[4]; ctx.fillRect(b[0], b[1], b[2], b[3]); }));
+    });
     const gone = clearing ? Math.min(CLEAR_STEPS, Math.floor(clearing.t / CLEAR_STEP) + 1) * Math.ceil(cols / 2 / CLEAR_STEPS) : 0;
     const mid = (cols - 1) / 2;
     for (let y = 0; y < rows; y++) {
@@ -1515,11 +1666,16 @@ const WOLF_CRAWL = [    ['....................#......#.........','..............
       if (r && r.width && r.right > fx0 && r.left < fx0 + cols * C) top0 = Math.max(top0, r.bottom + 6);
     });
     const z = (n, k) => String(n).padStart(k, '0');
-    drawText('СЧЁТ<1>', pad, top0, ts, '#e9e9e2');
-    drawText(z(score, 6), pad, top0 + lh + ts * 2, ts, '#ffffff');
-    drawText('РЕКОРД', fw / 2, top0, ts, '#e9e9e2', 'center');
-    drawText(z(hi, 6), fw / 2, top0 + lh + ts * 2, ts, '#ffffff', 'center');
-    drawText('РЯДЫ-' + z(lines, 3), fw - pad, top0, ts, '#e9e9e2', 'right');
+    const hud = (key, str, x, y, color, align) => {
+      const w = pixelText(str, color).width * ts, X = Math.round(align === 'center' ? x - w / 2 : align === 'right' ? x - w : x);
+      uiPart(key, { x: X, y, w, h: 7 * ts }, () => textCells(str, X, y, ts, color), () => drawText(str, x, y, ts, color, align));
+    };
+    hud('scoreL', 'СЧЁТ<1>', pad, top0, '#e9e9e2');
+    hud('scoreN', z(score, 6), pad, top0 + lh + ts * 2, '#ffffff');
+    hud('hiL', 'РЕКОРД', fw / 2, top0, '#e9e9e2', 'center');
+    hud('hiN', z(hi, 6), fw / 2, top0 + lh + ts * 2, '#ffffff', 'center');
+    hud('lines', 'РЯДЫ-' + z(lines, 3), fw - pad, top0, '#e9e9e2', 'right');
+    drawDebris();
     // всплывающие очки — там, где заработаны
     pops.forEach(q => {
       ctx.save(); ctx.globalAlpha = Math.max(0, 1 - Math.max(0, q.t - 0.6) / 0.5);
@@ -1565,7 +1721,7 @@ const WOLF_CRAWL = [    ['....................#......#.........','..............
         const c = wolf.cr, p = g.p, cw = WOLF_CRAWL[0][0].length * p, ch = WOLF_CRAWL[0].length * p;
         const fr = c.t < 0 ? 1 : c.steps % 4;              // пока собирается — лапы под собой
         const cx = wc + out * c.steps * CRAWL_STEP * p;     // тело — строго по шагам, лапа на земле не скользит
-        const top = H - ch + p;                              // ступни чуть за нижним краем
+        const top = H - ch;                                  // ступни — ровно на нижней кромке экрана
         const left = cx - cw / 2;
         ctx.save();
         if (out < 0) { ctx.translate(2 * cx, 0); ctx.scale(-1, 1); } // морда к своему краю
@@ -1677,7 +1833,7 @@ const WOLF_CRAWL = [    ['....................#......#.........','..............
     lookTouched: () => lookTouched,
     setLook: o => { if (!o) return; LOOK = Object.assign({}, LOOK_DEF); for (const k in LOOK_DEF) if (isFinite(+o[k])) LOOK[k] = Math.max(0, Math.min(250, +o[k])); const tp = root && root.querySelector('.credits-tune'); if (tp && tp._sync) tp._sync(); },
     _pick: pickKey,
-    _state: () => ({ raid, wolfOut, dollarsCaught, junk, voice, purge, beams, flashes, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
+    _state: () => ({ ui, raid, wolfOut, dollarsCaught, junk, voice, purge, beams, flashes, missiles, aimA, gameT, fall: fallInterval(), active, offset, extra, cols, rows, fx0, C, piece, board, wolf, bullets, clearing, areT, shake, sucks, sparks, fly, clock, lastAct, score, lines, hi, hintNow, hintsShown }),
     _clock: v => { clock = v; },
     _set: o => { if ('piece' in o) piece = o.piece; if ('gameT' in o) gameT = o.gameT; if ('dollarsCaught' in o) dollarsCaught = o.dollarsCaught; },
     _audio: () => { if (!actx || !meter) return null; const d = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(d); let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); return { state: actx.state, peak: m };
