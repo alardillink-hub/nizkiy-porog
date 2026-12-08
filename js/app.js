@@ -1669,6 +1669,17 @@ function serializeEpisode(ep) {
       // подсветка обсуждений читателей и служебные классы эффектов — не часть текста
       clone.querySelectorAll('.cm-anchor').forEach(el => el.replaceWith(...el.childNodes));
       clone.querySelectorAll('.glx-live, .fx-editing, .cm-has').forEach(el => el.classList.remove('glx-live', 'fx-editing', 'cm-has'));
+      // сноски: сдвиг картинок (дрожание, старые остатки) не сохраняем
+      clone.querySelectorAll('.footnote[data-note], .technique[data-note]').forEach(sp => {
+        if (!/translate\(/.test(sp.dataset.note)) return;
+        sp.dataset.note = sp.dataset.note.replace(/(<img\b[^>]*?)\s*transform:\s*translate\([^)]*\);?/g, '$1').replace(/ style="\s*"/g, '');
+      });
+      // дрожание: текущий сдвиг и шлейф — не часть текста
+      clone.querySelectorAll('[data-shake]').forEach(el => {
+        el.style.transform = '';
+        if (window.stripTrail) el.style.textShadow = stripTrail(el.style.textShadow);
+        if (!el.getAttribute('style')) el.removeAttribute('style');
+      });
       clone.querySelectorAll('.np-blank').forEach(el => { el.classList.remove('np-blank'); if (!el.className) el.removeAttribute('class'); });
       // дрожание каждый кадр двигает слова — в текст это не сохраняем
       clone.querySelectorAll('[data-shake]').forEach(el => { el.style.removeProperty('transform'); });
@@ -2568,7 +2579,7 @@ const FX_DEFS = {
   censor: { name: 'Цензура', flag: null, fields: [['censor', 'размер пикселя', 2, 20, 6, ' px']] },
   bloom: { name: 'Бирюза', flag: 'bloom', fields: [['bloomRadius', 'радиус свечения', 1, 30, 8, ' px'], ['bloomInt', 'сила свечения', 0, 100, 60, '%'], ['bloomBright', 'яркость', 0, 100, 70, '%']] },
   amber: { name: 'Жёлтый', flag: 'amber', fields: [['amberRadius', 'радиус свечения', 1, 30, 8, ' px'], ['amberInt', 'сила свечения', 0, 100, 60, '%'], ['amberBright', 'яркость', 0, 100, 70, '%']] },
-  shake: { name: 'Дрожание', flag: 'shake', fields: [['shakeAmp', 'амплитуда', 1, 12, 2, ' px'], ['shakeSpeed', 'частота', 1, 20, 8, '']] }
+  shake: { name: 'Дрожание', flag: 'shake', fields: [['shakeAmp', 'амплитуда', 1, 12, 2, ' px'], ['shakeSpeed', 'частота', 1, 20, 8, ''], ['shakeTrail', 'шлейф', 0, 4, 3, ' кадр.']] }
 };
 const FX_IDS = Object.keys(FX_DEFS);
 const FX_HOST_SEL = '.fx-scramble, .fx-glitch, .fx-censor, .fx-bloom, .fx-amber, .fx-shake, [data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]';

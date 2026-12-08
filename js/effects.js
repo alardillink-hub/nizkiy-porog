@@ -343,7 +343,14 @@ function attachLocalGlitch(el, source) {
   const st = { canvas, el, host, f: 0, vis: false, t: performance.now(), seed: 1, last: 0, base: null, bw: 0, bh: 0, dirty: true, on: false };
   localGlitches.set(el, st);
   const mark = () => { st.dirty = true; };
-  st.mo = new MutationObserver(ms => { if (ms.some(m => m.target !== canvas)) mark(); });
+  // своя смена класса glx-live (эффект прячет настоящий текст) — не правка, растр не пересобираем
+  const clsKey = () => (el.getAttribute('class') || '').split(/\s+/).filter(c => c && c !== 'glx-live').sort().join(' ');
+  st.cls = clsKey();
+  st.mo = new MutationObserver(ms => {
+    if (ms.every(m => m.target === canvas || (m.type === 'attributes' && m.attributeName === 'class' && m.target === el && clsKey() === st.cls))) return;
+    st.cls = clsKey();
+    mark();
+  });
   st.mo.observe(el, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(mark);
 }
@@ -429,7 +436,7 @@ function tgSlice(s, d, W, H, amount, rand, dpr, textW) {
   const band = Math.round((4 + ((rand() * 10) | 0)) * dpr);
   const max = Math.max(2 * dpr, Math.round(Math.max(textW, 160 * dpr) * 0.12 * amount));
   for (let y = 0; y < H; y += band) {
-    if (rand() > 0.25 + amount * 0.55) continue;
+    if (rand() > 0.06 + amount * 0.74) continue; // на малой силе — редкие полосы, но не ноль
     const shift = ((rand() * max) | 0) * (rand() > 0.5 ? 1 : -1);
     const end = Math.min(H, y + band);
     for (let yy = y; yy < end; yy++) {
@@ -505,11 +512,11 @@ function tgRender(st, g) {
   const rand = tgRnd(st.seed);
   let from = S, to = st.A;
   const pass = fn => { fn(from, to); const next = to; to = from === S ? st.B : from; from = next; };
-  if (g.shift * g.amt > 0.02) pass((s, d) => tgShift(s, d, Wc, H, Math.max(1, Math.round(g.shift * g.amt * 16 * dpr)), 0.35 + g.shift * 0.55));
-  if (g.wave * g.amt > 0.02) pass((s, d) => tgWave(s, d, Wc, H, Math.round(g.wave * g.amt * 26 * dpr), st.seed * 0.17, dpr));
-  if (g.slice * g.amt > 0.02) pass((s, d) => tgSlice(s, d, Wc, H, g.slice * g.amt, rand, dpr, st.bw));
-  if (g.sort * g.amt > 0.02) pass((s, d) => tgSort(s, d, Wc, H, g.sort * g.amt, rand, dpr));
-  if (g.rot * g.amt > 0.02) pass((s, d) => tgCorrupt(s, d, Wc, H, g.rot * g.amt, rand, dpr, st.bg));
+  if (g.shift * g.amt > 0.003) pass((s, d) => tgShift(s, d, Wc, H, Math.max(1, Math.round(g.shift * g.amt * 16 * dpr)), 0.35 + g.shift * 0.55));
+  if (g.wave * g.amt > 0.003) pass((s, d) => tgWave(s, d, Wc, H, Math.round(g.wave * g.amt * 26 * dpr), st.seed * 0.17, dpr));
+  if (g.slice * g.amt > 0.003) pass((s, d) => tgSlice(s, d, Wc, H, g.slice * g.amt, rand, dpr, st.bw));
+  if (g.sort * g.amt > 0.003) pass((s, d) => tgSort(s, d, Wc, H, g.sort * g.amt, rand, dpr));
+  if (g.rot * g.amt > 0.003) pass((s, d) => tgCorrupt(s, d, Wc, H, g.rot * g.amt, rand, dpr, st.bg));
   const out = st.img.data;
   for (let i = 0; i < N; i += 4) {
     const a = from[i + 3];
@@ -548,7 +555,10 @@ function tickLocalGlitches() {
     st.f = inView ? Math.min(1, dt / Math.max(100, ramp)) : Math.max(0, 1 - dt / Math.max(100, ramp));
     const g = tgParams(el);
     g.amt *= st.f;
-    const off = !effectsEnabled || st.f < 0.02 || g.amt < 0.01 || tgPaused(el) || document.hidden;
+    if (!st.nextBurst) st.nextBurst = now + 800 + Math.random() * 2500;
+    if (now > st.nextBurst) { st.burst = 3 + (Math.random() * 4 | 0); st.nextBurst = now + 1500 + Math.random() * 2500; }
+    if (st.burst > 0) { st.burst--; g.amt = Math.min(Math.max(g.amt, 0.6), g.amt * 3 + 0.08); }
+    const off = !effectsEnabled || st.f < 0.02 || g.amt <= 0.001 || tgPaused(el) || document.hidden;
     if (off) {
       if (st.on) { st.on = false; st.canvas.style.opacity = '0'; el.classList.remove('glx-live'); }
       return;
@@ -715,6 +725,53 @@ window.censorCanvas = el => censorState.get(el)?.canvas || null;
 new MutationObserver(() => setTimeout(() => censorState.forEach(censorBuild), 400))
   .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
+// Шлейф дрожания: слово оставляет за собой 2–4 бледнеющие копии в прошлых положениях.
+// Копии — это тени текста со сдвигом «прошлое место − нынешнее»; тени свечения сохраняются.
+const TRAIL_ALPHA = [0.42, 0.26, 0.15, 0.08];
+// тени шлейфа узнаются по своим прозрачностям — так их не тащит в сохранённый текст и не копит
+// (браузер переписывает тени по-своему: «rgba(…) 1px 2px 0px» — узнаём оба порядка)
+const TRAIL_ONE = /^\s*(?:-?[\d.]+px\s+-?[\d.]+px\s+0(?:px)?\s+rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\.(?:42|26|15|08)\s*\)|rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\.(?:42|26|15|08)\s*\)\s+-?[\d.]+px\s+-?[\d.]+px\s+0(?:px)?)\s*$/;
+function stripTrail(sh) {
+  // тени делим по запятым верхнего уровня (внутри rgba тоже запятые)
+  const parts = [], s = String(sh || '');
+  let depth = 0, cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && !depth) { parts.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts.filter(p => p.trim() && !TRAIL_ONE.test(p)).map(p => p.trim()).join(', ');
+}
+window.stripTrail = stripTrail;
+function shakeTrail(el, x, y) {
+  const n = el.dataset.shakeTrail === undefined || el.dataset.shakeTrail === '' ? 3 : Math.max(0, Math.min(4, parseInt(el.dataset.shakeTrail) || 0));
+  const base = stripTrail(el.style.textShadow);
+  const hist = el._trail || (el._trail = []);
+  if (x === null) { // стоит на месте: самая старая копия гаснет
+    if (!hist.length) return;
+    hist.pop();
+    x = el._pos ? el._pos[0] : 0; y = el._pos ? el._pos[1] : 0;
+    const parts = hist.slice(1).map((p, i) => (p[0] - x).toFixed(2) + 'px ' + (p[1] - y).toFixed(2) + 'px 0 rgba(' + el._trailRgb + ',' + TRAIL_ALPHA[i] + ')');
+    el.style.textShadow = [base].concat(parts).filter(Boolean).join(', ');
+    return;
+  }
+  el._pos = [x, y];
+  if (!n || !effectsEnabled || el.classList.contains('glx-live')) {
+    hist.length = 0;
+    if (el.style.textShadow !== base) el.style.textShadow = base;
+    return;
+  }
+  if (!el._trailRgb || el._trailRgbAt !== (el.style.color || '')) {
+    const m = getComputedStyle(el).color.match(/\d+(\.\d+)?/g) || [200, 200, 200];
+    el._trailRgb = m.slice(0, 3).join(','); el._trailRgbAt = el.style.color || '';
+  }
+  const parts = hist.slice(0, n).map((p, i) => (p[0] - x).toFixed(2) + 'px ' + (p[1] - y).toFixed(2) + 'px 0 rgba(' + el._trailRgb + ',' + TRAIL_ALPHA[i] + ')');
+  hist.unshift([x, y]);
+  hist.length = Math.min(hist.length, n + 1);
+  el.style.textShadow = [base].concat(parts).filter(Boolean).join(', ');
+}
+
 function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);
   window._fxInterval = setInterval(() => {
@@ -723,11 +780,12 @@ function startEffects() {
     document.querySelectorAll('[data-shake]').forEach(el => {
       const amp = parseFloat(el.dataset.shakeAmp) || 2;
       const speed = parseFloat(el.dataset.shakeSpeed) || 8;
-      if (Math.random() > speed / 20) return;
+      if (Math.random() > speed / 20) { shakeTrail(el, null); return; } // стоит — шлейф тает
       const j = amp * (0.4 + Math.random() * 0.6);
       const x = (Math.random() - 0.5) * 2 * j;
       const y = (Math.random() - 0.5) * 2 * j;
       el.style.transform = 'translate(' + x.toFixed(2) + 'px,' + y.toFixed(2) + 'px)';
+      shakeTrail(el, x, y);
     });
     if (!effectsEnabled) return;
     document.querySelectorAll('[data-scramble]').forEach(el => {

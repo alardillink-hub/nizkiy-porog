@@ -106,6 +106,11 @@
     box.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
     stripStyles(box);
     box.querySelectorAll('[draggable]').forEach(n => n.removeAttribute('draggable'));
+    // дрожание: сдвиг кадра и шлейф — не часть сноски
+    box.querySelectorAll('[data-shake], img').forEach(n => {
+      n.style.removeProperty('transform');
+      if (window.stripTrail) n.style.textShadow = stripTrail(n.style.textShadow);
+    });
     box.querySelectorAll('[class=""]').forEach(n => n.removeAttribute('class'));
     box.querySelectorAll('[style=""]').forEach(n => n.removeAttribute('style'));
     box.querySelectorAll('.np-blank').forEach(n => { n.classList.remove('np-blank'); if (!n.className) n.removeAttribute('class'); });

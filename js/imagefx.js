@@ -450,6 +450,7 @@
       img.style.removeProperty('opacity');
       img.style.removeProperty('filter');
       img.style.removeProperty('animation');
+      if (img.dataset.shake) img.style.removeProperty('transform');
       img.style.removeProperty('image-rendering');
       img.classList.remove('fx-selected', 'has-fx', 'fx-glitch', 'fx-bloom', 'fx-shake', 'fx-censor');
       img.removeAttribute('data-fx-tip');
