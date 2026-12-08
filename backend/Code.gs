@@ -92,6 +92,7 @@ function doPost(e) {
       case 'save':           return json_(authed_(b, save_));
       case 'delete_episode': return json_(authed_(b, deleteEpisode_));
       case 'upload':         return json_(authed_(b, upload_));
+      case 'image':          return json_(imagePut_(b));
       case 'doc':            return json_(authed_(b, function () { buildDocIfDirty_(true); return { ok: true }; }));
       case 'export':         return json_(authed_(b, export_));
       case 'catalog':        return json_(authed_(b, catalogOp_));
@@ -1257,4 +1258,54 @@ function richDocHtml_(meta, episodes, comments, _) {
   }
   out.push('</body></html>');
   return out.join('\n');
+}
+
+
+/* ───────────── Картинки на Google Диске ─────────────
+ * Любая картинка — файлом, из буфера или по ссылке — перед вставкой ложится в папку
+ * «Низкий порог — картинки» (доступ по ссылке), а в текст идёт её адрес на Диске.
+ * По ссылке скачивает сам скрипт. Одинаковые картинки не дублируются.
+ * Класть могут редактор и вошедшие читатели (картинки в обсуждениях).
+ */
+const IMAGES_FOLDER = 'Низкий порог — картинки';
+const IMAGE_MAX = 15 * 1024 * 1024;
+function imageUrl_(id) { return 'https://lh3.googleusercontent.com/d/' + id + '=w1600'; }
+function imagesFolder_() {
+  const id = PROPS.getProperty('IMAGES_FOLDER');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const f = storeFolder_().createFolder(IMAGES_FOLDER);
+  PROPS.setProperty('IMAGES_FOLDER', f.getId());
+  return f;
+}
+function imagePut_(b) {
+  const editor = !!checkToken_(b.token);
+  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  let blob;
+  if (b.url) {
+    const url = String(b.url);
+    if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'bad_url' };
+    let r;
+    try {
+      r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NizkiyPorog/1.0)', 'Accept': 'image/*,*/*;q=0.8' } });
+    } catch (e) { return { ok: false, error: 'fetch' }; }
+    if (r.getResponseCode() >= 300) return { ok: false, error: 'fetch_' + r.getResponseCode() };
+    blob = r.getBlob();
+  } else if (typeof b.data === 'string' && b.data) {
+    blob = Utilities.newBlob(Utilities.base64Decode(b.data), String(b.type || 'image/jpeg'));
+  } else return { ok: false, error: 'bad_request' };
+  const bytes = blob.getBytes();
+  const type = String(blob.getContentType() || '');
+  if (!/^image\//.test(type)) return { ok: false, error: 'not_image' };
+  if (bytes.length > IMAGE_MAX) return { ok: false, error: 'too_big' };
+  const hash = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes)).replace(/=+$/, '');
+  const known = PROPS.getProperty('IMG_' + hash);
+  if (known) {
+    try { if (!DriveApp.getFileById(known).isTrashed()) return { ok: true, id: known, url: imageUrl_(known), reused: true }; } catch (e) {}
+  }
+  const ext = (type.split('/')[1] || 'jpg').replace('jpeg', 'jpg').replace(/\W.*$/, '');
+  const name = String(b.name || 'картинка').replace(/[\\/:*?"<>|]+/g, '_').replace(/\.\w{2,5}$/, '').slice(0, 80) + ' ' + Utilities.formatDate(new Date(), 'Asia/Karachi', 'yyyy-MM-dd HH-mm') + '.' + ext;
+  const file = imagesFolder_().createFile(Utilities.newBlob(bytes, type, name));
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  PROPS.setProperty('IMG_' + hash, file.getId());
+  return { ok: true, id: file.getId(), url: imageUrl_(file.getId()) };
 }

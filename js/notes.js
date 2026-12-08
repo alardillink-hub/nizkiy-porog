@@ -689,6 +689,7 @@
         el.alt = '';
         insertBlock(makeFigure('img', el));
         hideUrl();
+        driveSwap(el);
       };
       img.onerror = () => setHint('Картинка не загрузилась. Проверь, что ссылка ведёт прямо на файл картинки.', true);
       img.src = url;
@@ -742,15 +743,21 @@
 
   async function insertImageFile(file) {
     try {
-      const url = await resizeToDataUrl(file);
+      const url = await resizeToDataUrl(file, 1600, 1600);
       const el = document.createElement('img');
       el.src = url;
       el.alt = '';
       insertBlock(makeFigure('img', el));
       hideUrl();
+      driveSwap(el);
     } catch (e) {
       setHint('Не получилось прочитать файл картинки.', true);
     }
+  }
+  // картинка уже в тексте — кладём на Google Диск и подменяем адрес
+  function driveSwap(el) {
+    if (typeof adoptImageEl !== 'function') return;
+    adoptImageEl(el, () => { if (typeof updateSave === 'function') updateSave(); body.dispatchEvent(new Event('input', { bubbles: true })); });
   }
 
   // Любой файл: картинка встраивается в текст, аудио и видео уходят на Диск.

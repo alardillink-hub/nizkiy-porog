@@ -2007,3 +2007,5 @@ html.works-open .title-home { visibility: hidden; }
 .xp-live { color: #b8a070; text-decoration: underline; text-underline-offset: 3px; }
 .xp-live:hover { color: var(--accent); }
 .xp-live[hidden], .xp-live-t[hidden] { display: none; }
+/* картинка ещё летит на Google Диск */
+img.img-uploading { opacity: 0.55; filter: grayscale(0.35); transition: opacity 0.3s ease, filter 0.3s ease; }

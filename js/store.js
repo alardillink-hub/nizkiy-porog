@@ -583,3 +583,83 @@ function onAuthLost() {
     } catch (e) { console.error(e); say('Не получилось: ' + e.message + '. Проверьте связь и повторите.', true); }
   });
 })();
+
+// ── Картинки — на Google Диск ─────────────────────────────
+// Любая картинка (файл, буфер, ссылка) кладётся в папку «Низкий порог — картинки», а в текст
+// идёт её адрес на Диске. Картинка сразу встаёт локальной копией, адрес подменяется, когда она
+// легла на Диск. Не легла — остаётся встроенной копией, как раньше.
+const DRIVE_IMG = /^https:\/\/lh3\.googleusercontent\.com\/d\//;
+function isDriveImage(src) { return DRIVE_IMG.test(src || ''); }
+function imageAuth() { const t = getToken(), k = getReaderKey(); return Object.assign({}, t ? { token: t } : {}, k ? { key: k } : {}); }
+// чужая картинка, которую скрипт скачать не смог (сайт не пускает), — копируем через браузер
+function urlToDataUrl(src, max) {
+  return new Promise(res => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try {
+        const k = Math.min((max || 1600) / im.naturalWidth, (max || 1600) / im.naturalHeight, 1);
+        const c = document.createElement('canvas');
+        c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.88));
+      } catch (e) { res(null); }
+    };
+    im.onerror = () => res(null);
+    im.src = src;
+  });
+}
+function blobToDataUrl(b) {
+  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(b); });
+}
+// адрес с Диска подставляем, только когда картинка по нему действительно открывается
+function canLoadImage(url, ms) {
+  return new Promise(res => {
+    const im = new Image(); let done = false;
+    const end = v => { if (!done) { done = true; res(v); } };
+    im.onload = () => end(im.naturalWidth > 0);
+    im.onerror = () => end(false);
+    setTimeout(() => end(false), ms || 20000);
+    im.src = url;
+  });
+}
+async function driveImage(input, name) {
+  if (typeof input === 'string' && isDriveImage(input)) return { ok: true, url: input };
+  const send = async (dataUrl) => {
+    const m = /^data:(image\/[\w.+-]+);base64,(.+)$/.exec(dataUrl || '');
+    if (!m) return null;
+    return apiPost(Object.assign({ action: 'image', data: m[2], type: m[1], name: name || 'картинка' }, imageAuth()));
+  };
+  let r = null;
+  try {
+    if (input instanceof Blob) r = await send(await blobToDataUrl(input));
+    else if (/^data:image\//.test(input)) r = await send(input);
+    else if (/^https?:\/\//i.test(input)) {
+      r = await apiPost(Object.assign({ action: 'image', url: input, name: name || 'картинка' }, imageAuth()));
+      if (!r || !r.ok) r = await send(await urlToDataUrl(input));
+    }
+  } catch (e) { r = null; }
+  if (!(r && r.ok && r.url)) return null;
+  return (await canLoadImage(r.url)) ? r : null;
+}
+// одна картинка на странице: пока грузится — полупрозрачная, потом адрес с Диска
+async function adoptImageEl(img, onChange) {
+  const src = img.getAttribute('src') || '';
+  if (!src || isDriveImage(src) || img.dataset.adopting || !/^(data:image\/|https?:\/\/)/i.test(src)) return null;
+  img.dataset.adopting = '1';
+  img.classList.add('img-uploading');
+  const up = await driveImage(src, img.alt || 'картинка');
+  img.classList.remove('img-uploading');
+  delete img.dataset.adopting;
+  if (up && up.url && img.getAttribute('src') === src) {
+    img.src = up.url;
+    if (up.id) img.dataset.drive = up.id;
+    if (onChange) onChange(img);
+  }
+  return up;
+}
+function adoptImages(root, onChange) {
+  if (!root) return Promise.resolve([]);
+  const imgs = [...root.querySelectorAll('img')].filter(i => !i.closest('.np-dock, #works-screen, #gate, #title-screen'));
+  return Promise.all(imgs.map(i => adoptImageEl(i, onChange)));
+}

@@ -814,7 +814,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
         const src = URL.createObjectURL(selectedFile);
         img.onload = () => {
           URL.revokeObjectURL(src);
-          const k = Math.min(960 / img.width, 960 / img.height, 1);
+          const k = Math.min(1600 / img.width, 1600 / img.height, 1);
           const c = document.createElement('canvas');
           c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
           c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -847,7 +847,10 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
   if (type === 'song') {
     put(buildPlayer(pendingInsert.drive ? '' : url, pendingInsert.drive, pendingInsert.name));
   } else if (type === 'image') {
-    put(makeMediaInsert('image', url));
+    const node = makeMediaInsert('image', url);
+    put(node);
+    // картинка — на Google Диск; адрес подменится, когда ляжет, и правка сохранится
+    if (typeof adoptImages === 'function') adoptImages(node.matches && node.matches('img') ? node.parentNode : node, () => saveState());
   } else if (type === 'link') {
     const a = document.createElement('a');
     a.href = url;
@@ -1965,6 +1968,7 @@ document.getElementById('url-ok')?.addEventListener('click', async () => {
   const box = document.getElementById('rate-comment');
   const node = makeMediaInsert(rateInsertType, url);
   insertAtCursor(box, node);
+  if (rateInsertType === 'img' && typeof adoptImages === 'function') adoptImages(box);
   document.getElementById('url-plaque').style.display = 'none';
   rateInsertType = null;
   fileMode = false;
