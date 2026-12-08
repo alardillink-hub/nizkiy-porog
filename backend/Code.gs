@@ -89,6 +89,7 @@ function doPost(e) {
       case 'delete_episode': return json_(authed_(b, deleteEpisode_));
       case 'upload':         return json_(authed_(b, upload_));
       case 'doc':            return json_(authed_(b, function () { buildDocIfDirty_(true); return { ok: true }; }));
+      case 'export':         return json_(authed_(b, export_));
       case 'comment':        return json_(addComment_(b));
       case 'comment_delete': return json_(authed_(b, deleteComment_));
     }
@@ -584,8 +585,10 @@ function docHtml_(store) {
 }
 
 /** HTML сцены → строки сценария + сноски. Без DOM: разметка сайта простая. */
-function htmlToLines_(html) {
+function htmlToLines_(html, clean) {
   const notes = [];
+  // короткое название сцены — служебное, в текст не идёт
+  html = html.replace(/<div\b[^>]*class="[^"]*\bscene-label\b[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');
   // заголовок сцены пишется отдельно
   // (только первый — он и есть название; остальные заголовки внутри сцены остаются строками)
   html = html.replace(/<h2\b[^>]*class="[^"]*scene-title[^"]*"[^>]*>[\s\S]*?<\/h2>/i, '');
@@ -595,6 +598,7 @@ function htmlToLines_(html) {
   html = html.replace(/<span\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/span>/gi, function (m, attrs, inner) {
     const nm = attrs.match(/\bdata-note="([^"]*)"/);
     if (!nm || !/footnote|technique/.test(attrs)) return m;
+    if (clean) return inner; // чистая выгрузка: слово остаётся, сноска — нет
     const noteHtml = decode_(nm[1]);
     const noteText = decode_(noteHtml
       .replace(/<img\b[^>]*>/gi, ' [картинка] ')
@@ -630,7 +634,7 @@ function htmlToLines_(html) {
     // на сайте реплика после имени часто размечена как обычная строка
     const prev = lines[lines.length - 1];
     if (kind === 'action' && prev && (prev.kind === 'name' || prev.kind === 'paren')) kind = 'dialogue';
-    if (kind === 'media' && prev && prev.kind === 'media' && prev.text === s) return; // один плеер — одна строка
+    if (kind === 'media' && (clean || (prev && prev.kind === 'media' && prev.text === s))) return; // один плеер — одна строка; в чистой выгрузке медиа нет
     lines.push({ kind: kind, text: s });
   });
   return { lines: lines, notes: notes };
@@ -642,4 +646,96 @@ function decode_(s) {
     .replace(/&mdash;/g, '—').replace(/&ndash;/g, '–').replace(/&hellip;/g, '…')
     .replace(/&#x([0-9a-f]+);/gi, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }).replace(/&#(\d+);/g, function (m, d) { return String.fromCharCode(+d); })
     .replace(/&amp;/g, '&');
+}
+
+
+// ── Выгрузка эпизода или сцены в отдельный Google Документ ─────────────
+// Чистый текст: заголовки, действие, имена, ремарки, реплики. Без сносок, медиа, пометок и комментариев.
+// У каждого эпизода и каждой сцены свой документ: повторная выгрузка заменяет в нём текст, ссылка та же.
+function export_(b) {
+  const ep = String(b.ep || '');
+  const scenes = Array.isArray(b.scenes) ? b.scenes : [];
+  if (!ep || !scenes.length) return { ok: false, error: 'нечего выгружать' };
+  const whole = !!b.whole;
+  const epName = String(b.epName || ('Эпизод ' + ep)).slice(0, 120);
+  const sceneTitle = String(scenes[0].title || 'Сцена без названия').slice(0, 160);
+  const name = 'Низкий порог — ' + epName + (whole ? '' : ' — ' + sceneTitle);
+  const key = whole ? 'ep:' + ep : 'scene:' + ep + ':' + String(b.sceneKey || sceneTitle).slice(0, 200);
+  const html = exportHtml_(epName, scenes, whole);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const map = JSON.parse(PROPS.getProperty('EXPORTS') || '{}');
+    let file = null;
+    if (map[key]) {
+      try { file = DriveApp.getFileById(map[key]); if (file.isTrashed()) file = null; } catch (e) { file = null; }
+    }
+    const existed = !!file;
+    let id;
+    if (file) {
+      id = file.getId();
+      driveUpload_('https://www.googleapis.com/upload/drive/v3/files/' + id + '?uploadType=media&supportsAllDrives=true', 'patch', 'text/html; charset=utf-8', Utilities.newBlob(html, 'text/html', 'doc.html').getBytes());
+      if (file.getName() !== name) file.setName(name);
+    } else {
+      const boundary = 'np' + Date.now();
+      const meta = { name: name, mimeType: 'application/vnd.google-apps.document', parents: [exportFolder_().getId()] };
+      const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) +
+        '\r\n--' + boundary + '\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n' + html + '\r\n--' + boundary + '--';
+      const res = driveUpload_('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true', 'post',
+        'multipart/related; boundary=' + boundary, Utilities.newBlob(body).getBytes());
+      id = JSON.parse(res.getContentText()).id;
+      map[key] = id;
+      PROPS.setProperty('EXPORTS', JSON.stringify(map));
+    }
+    return { ok: true, url: 'https://docs.google.com/document/d/' + id + '/edit', name: name, updated: existed };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function driveUpload_(url, method, type, bytes) {
+  const res = UrlFetchApp.fetch(url, {
+    method: method, contentType: type, payload: bytes,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() >= 300) throw new Error('Drive ' + res.getResponseCode() + ': ' + res.getContentText().slice(0, 300));
+  return res;
+}
+
+// папка «Низкий порог — выгрузки» рядом с данными сайта
+function exportFolder_() {
+  const id = PROPS.getProperty('EXPORT_FOLDER');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const parents = storeFile_().getParents();
+  const parent = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+  const f = parent.createFolder('Низкий порог — выгрузки');
+  PROPS.setProperty('EXPORT_FOLDER', f.getId());
+  return f;
+}
+
+function exportHtml_(epName, scenes, whole) {
+  const out = [];
+  const P = 'font-family:\'Courier New\',monospace;font-size:12pt;line-height:1.15;';
+  out.push('<html><head><meta charset="utf-8"></head><body style="' + P + '">');
+  if (whole) {
+    out.push('<p style="' + P + 'font-size:10pt;color:#777777;margin:0 0 4pt;">Низкий порог</p>');
+    out.push('<h1 style="font-family:\'Courier New\',monospace;font-size:20pt;font-weight:bold;margin:0 0 18pt;">' + esc_(epName) + '</h1>');
+  } else {
+    out.push('<p style="' + P + 'font-size:10pt;color:#777777;margin:0 0 4pt;">Низкий порог · ' + esc_(epName) + '</p>');
+  }
+  scenes.forEach(function (scene) {
+    const title = String(scene.title || '').trim();
+    if (title) out.push('<h2 style="font-family:\'Courier New\',monospace;font-size:' + (whole ? '13pt' : '16pt') + ';font-weight:bold;margin:' + (whole ? '24pt' : '0') + ' 0 12pt;">' + esc_(title) + '</h2>');
+    const conv = htmlToLines_(stripAuthorNotes_(String(scene.html || '')), true);
+    conv.lines.forEach(function (line) {
+      const t = esc_(line.text);
+      if (line.kind === 'name') out.push('<p style="' + P + 'margin:12pt 0 0 2.2in;font-weight:bold;">' + t + '</p>');
+      else if (line.kind === 'paren') out.push('<p style="' + P + 'margin:0 1.5in 0 1.6in;font-style:italic;">' + t + '</p>');
+      else if (line.kind === 'dialogue') out.push('<p style="' + P + 'margin:0 1.4in 0 1in;">' + t + '</p>');
+      else out.push('<p style="' + P + 'margin:12pt 0 0;">' + t + '</p>');
+    });
+  });
+  out.push('</body></html>');
+  return out.join('\n');
 }

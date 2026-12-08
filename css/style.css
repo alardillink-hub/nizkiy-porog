@@ -1845,3 +1845,50 @@ html[data-theme="light"] .an-add { border-color: #bdb9b0; }
 
 /* в редакторе закладка не нужна */
 body.editor-mode #bookmark-btn, body.editor-mode .bookmark-ribbon, body.editor-mode .bookmark-arrow, body.editor-mode #bm-band { display: none !important; }
+
+/* ── Выгрузка в Google Документ (редактор) ─────────────── */
+#editor-group button[hidden] { display: none !important; }
+.xp-pop {
+  position: fixed; z-index: 140; width: 21rem; max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column; gap: 14px; padding: 16px;
+  background: #1a1a1e; border: 1px solid #333; border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); color: #ddd; font-size: 0.85rem; line-height: 1.4;
+}
+.xp-pop[hidden] { display: none; }
+.xp-head { font-size: 0.95rem; color: #f0ece4; }
+.xp-opts { display: flex; flex-direction: column; gap: 6px; }
+.xp-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 10px; border: 1px solid #2e2e33; border-radius: 6px; cursor: pointer; transition: border-color 0.12s ease, background-color 0.12s ease; }
+.xp-opt:hover { border-color: #45454c; }
+.xp-opt:has(input:checked) { border-color: #6a5f30; background: #222019; }
+.xp-opt input { margin: 3px 0 0; accent-color: var(--accent); width: 15px; height: 15px; flex: none; }
+.xp-opt input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.xp-o { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.xp-o-t { color: #eee; }
+.xp-o-d { color: #8f8a80; font-size: 0.78rem; overflow-wrap: anywhere; }
+.xp-o-last { color: #b8a070; font-size: 0.78rem; text-decoration: underline; text-underline-offset: 3px; width: max-content; }
+.xp-o-last:hover { color: var(--accent); }
+.xp-o-last[hidden] { display: none; }
+.xp-note { margin: 0; color: #8f8a80; font-size: 0.76rem; }
+.xp-go {
+  align-self: stretch; height: 38px; font: inherit; font-size: 0.88rem; cursor: pointer;
+  color: #15130c; background: var(--accent); border: 0; border-radius: 5px;
+  transition: filter 0.12s ease;
+}
+.xp-go:hover { filter: brightness(1.08); }
+.xp-go:disabled { cursor: progress; filter: saturate(0.4) brightness(0.8); }
+.xp-go:focus-visible, .xp-copy:focus-visible, .xp-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.xp-res { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid #2e2e33; }
+.xp-res[hidden] { display: none; }
+.xp-res-st { color: #9bc29b; font-size: 0.78rem; }
+.xp-res-name { color: #eee; overflow-wrap: anywhere; }
+.xp-res-act { display: flex; gap: 8px; margin-top: 8px; }
+.xp-open, .xp-copy {
+  flex: 1; height: 34px; display: grid; place-items: center; font: inherit; font-size: 0.82rem;
+  border-radius: 5px; cursor: pointer; text-decoration: none; background: transparent;
+}
+.xp-open { color: #15130c; background: #e8e2cf; border: 1px solid #e8e2cf; }
+.xp-open:hover { background: #fff; }
+.xp-copy { color: #ddd; border: 1px solid #444; }
+.xp-copy:hover { border-color: var(--accent); color: var(--accent); }
+.xp-err { color: #e08a7e; font-size: 0.8rem; }
+.xp-err[hidden] { display: none; }

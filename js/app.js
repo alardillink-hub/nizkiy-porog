@@ -326,6 +326,7 @@ function exitEditor() {
   if (window.Notes && !Notes.closeEditor(false)) return;
   if (window.Gate && Gate.isEditing()) Gate.stopEdit();
   const gb = document.getElementById('gate-edit-btn'); if (gb) gb.hidden = true;
+  const xb = document.getElementById('export-btn'); if (xb) xb.hidden = true;
   if (window.Notes) Notes.closeSceneImageFx();
   editorMode = false;
   editorToggle.classList.remove('active');
@@ -351,6 +352,7 @@ function exitEditor() {
 function enterEditor() {
   editorMode = true;
   const gb = document.getElementById('gate-edit-btn'); if (gb) gb.hidden = false;
+  const xb = document.getElementById('export-btn'); if (xb) xb.hidden = false;
   editorToggle.classList.add('active');
   document.body.classList.add('editor-mode'); if (window.markEffectSpans) window.markEffectSpans();
   editorClose.style.display = 'block';
