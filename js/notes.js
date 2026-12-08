@@ -970,7 +970,7 @@
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideUrl(); restoreCaret(); }
   });
 
-  body.addEventListener('input', () => { stripStyles(body); updateSave(); });
+  body.addEventListener('input', () => { if (typeof fixEllipses === 'function') fixEllipses(body); stripStyles(body); updateSave(); });
   // Backspace в начале абзаца / Delete в конце: пустую строку рядом убираем сами,
   // а картинку не трогаем (раньше браузер мог стереть её вместе со строкой).
   body.addEventListener('keydown', (e) => {

@@ -889,6 +889,7 @@ const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx
 const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background(-[a-z-]+)?|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
 function normalizeScene(root) {
   if (!root) return false;
+  const ell = fixEllipses(root); // «…» → «...»
   const sel = window.getSelection();
   const keepCaret = sel.rangeCount && root.contains(sel.anchorNode) ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
   let changed = false;
@@ -1008,7 +1009,7 @@ function normalizeScene(root) {
   if (changed && keepCaret && keepCaret[0].isConnected && keepCaret[2].isConnected) {
     try { sel.setBaseAndExtent(keepCaret[0], Math.min(keepCaret[1], keepCaret[0].length ?? keepCaret[0].childNodes.length), keepCaret[2], Math.min(keepCaret[3], keepCaret[2].length ?? keepCaret[2].childNodes.length)); } catch (e) {}
   }
-  return changed;
+  return changed || ell;
 }
 
 // ── Вставка в сцену ──────────────────────────────────────
@@ -1103,6 +1104,7 @@ function dropEmptyTitles(page) {
 document.addEventListener('input', e => {
   if (!editorMode) return;
   if (e.target.closest('.scene-page')) {
+    if (e.data && e.data.indexOf('\u2026') >= 0 || /insertReplacementText|insertText|insertFromPaste|insertFromDrop/.test(e.inputType || '')) fixEllipses(e.target.closest('.scene-page'));
     dropEmptyTitles(e.target.closest('.scene-page'));
     if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') normalizeScene(e.target.closest('.scene-page'));
     clearTimeout(window._saveTimer);

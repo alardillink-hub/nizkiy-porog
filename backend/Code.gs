@@ -719,7 +719,7 @@ function decode_(s) {
     .replace(/&#39;|&apos;/g, "'").replace(/&laquo;/g, '«').replace(/&raquo;/g, '»')
     .replace(/&mdash;/g, '—').replace(/&ndash;/g, '–').replace(/&hellip;/g, '…')
     .replace(/&#x([0-9a-f]+);/gi, function (m, h) { return String.fromCharCode(parseInt(h, 16)); }).replace(/&#(\d+);/g, function (m, d) { return String.fromCharCode(+d); })
-    .replace(/&amp;/g, '&');
+    .replace(/&amp;/g, '&').replace(/\u2026/g, '...');
 }
 
 

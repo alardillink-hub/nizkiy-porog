@@ -663,3 +663,30 @@ function adoptImages(root, onChange) {
   const imgs = [...root.querySelectorAll('img')].filter(i => !i.closest('.np-dock, #works-screen, #gate, #title-screen'));
   return Promise.all(imgs.map(i => adoptImageEl(i, onChange)));
 }
+
+// ── Многоточие — три точки ────────────────────────────────
+// Автозамена (Mac, Google Документы, телефоны) склеивает «...» в один знак «…», у которого точки
+// стоят плотно. На сайте он всегда становится тремя обычными точками; курсор остаётся на месте.
+function fixEllipses(root) {
+  if (!root) return false;
+  let changed = false;
+  const sel = window.getSelection();
+  const a = sel && sel.rangeCount ? [sel.anchorNode, sel.anchorOffset, sel.focusNode, sel.focusOffset] : null;
+  const shift = (node, off) => off + 2 * (node.data.slice(0, off).split('…').length - 1);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  for (let n; (n = walker.nextNode());) if (n.data.indexOf('…') >= 0 && !(n.parentElement && n.parentElement.closest('canvas, script, style'))) hits.push(n);
+  hits.forEach(n => {
+    const na = a && a[0] === n ? shift(n, a[1]) : null, nf = a && a[2] === n ? shift(n, a[3]) : null;
+    n.data = n.data.replace(/…/g, '...');
+    changed = true;
+    if (na !== null || nf !== null) {
+      try { sel.setBaseAndExtent(a[0], na !== null ? na : a[1], a[2], nf !== null ? nf : a[3]); } catch (e) {}
+    }
+  });
+  // текст сносок лежит в атрибуте
+  if (root.querySelectorAll) root.querySelectorAll('[data-note]').forEach(sp => {
+    if (sp.dataset.note.indexOf('…') >= 0) { sp.dataset.note = sp.dataset.note.replace(/…/g, '...'); changed = true; }
+  });
+  return changed;
+}
