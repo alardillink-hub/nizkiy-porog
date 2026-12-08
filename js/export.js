@@ -6,7 +6,7 @@
 (function () {
   const btn = document.getElementById('export-btn');
   if (!btn) return;
-  const LAST = 'np-export-last';
+  const LAST = scopedKey('np-export-last');
   const lastAll = () => { try { return JSON.parse(localStorage.getItem(LAST) || '{}'); } catch (e) { return {}; } };
   const remember = (key, r) => { const m = lastAll(); m[key] = { url: r.url, name: r.name, at: Date.now() }; try { localStorage.setItem(LAST, JSON.stringify(m)); } catch (e) {} };
 

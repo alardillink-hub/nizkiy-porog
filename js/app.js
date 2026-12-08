@@ -46,12 +46,26 @@ if (enterBtn) enterBtn.addEventListener('click', (e) => {
   if (nameInput && nameInput.value.trim()) setReaderName(nameInput.value);
   titleScreen.classList.add('hidden');
   setTimeout(() => window.Credits?.sync(), 0);
-  loadEpisode(2);
+  startFirstEpisode();
 });
+
+// с какого эпизода начинать: первый со сценами (в основной редакции «Низкого порога» это 2-й)
+async function startFirstEpisode() {
+  currentEpisode = IS_MAIN_SCOPE ? 2 : 1;
+  showLoadWait(currentEpisode);
+  const fresh = await Promise.race([remoteReady, new Promise(r => setTimeout(() => r(null), 500))]);
+  const data = fresh || (await cachedReady) || (await remoteReady);
+  const order = [...document.querySelectorAll('#episodes-list .episode-item')].map(n => +n.dataset.ep);
+  const has = n => data && data.episodes && data.episodes[n] && (data.episodes[n].scenes || []).length;
+  const keys = data && data.episodes ? Object.keys(data.episodes).map(Number).sort((a, b) => a - b) : [];
+  const ep = order.find(has) || keys.find(has) || (IS_MAIN_SCOPE ? 2 : 1);
+  document.querySelectorAll('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep));
+  loadEpisode(ep);
+}
 
 // If title already hidden (refresh / hash), still load
 if (titleScreen.classList.contains('hidden')) {
-  loadEpisode(2);
+  startFirstEpisode();
 }
 
 function layoutSidePanels() {
@@ -91,7 +105,8 @@ const toolbar = document.getElementById('toolbar');
 
 
 
-const TITLE_KEY = 'nizkiy-title-html';
+const TITLE_KEY = workKey('nizkiy-title-html');
+const TITLE_DIRTY = workKey('np-title-dirty');
 function titleParts() {
   return {
     h1: document.querySelector('#title-screen h1'),
@@ -155,12 +170,12 @@ function saveTitle() {
   if (window.restoreScrambles) window.restoreScrambles();
   if (window.Gate && Gate.isEditing()) { Gate.markDirty(); return; } // правится заставка, а не титул
   safeLS.setItem(TITLE_KEY, JSON.stringify(collectTitle()));
-  store.ls.set('np-title-dirty', '1');
+  store.ls.set(TITLE_DIRTY, '1');
   if (editorMode) scheduleSave();
 }
 // Оформление титула запоминается в браузере: при следующих входах он сразу встаёт как надо,
 // а не в стандартной заготовке, которая потом перескакивает, когда придёт ответ сервера.
-const TITLE_CACHE = 'np-title-cache';
+const TITLE_CACHE = workKey('np-title-cache');
 function loadTitle() {
   let shown = false;
   const show = () => { if (!shown) { shown = true; document.documentElement.classList.add('title-ready'); } };
@@ -188,7 +203,7 @@ function loadTitle() {
     .catch(() => show());
 }
 function pushTitleToSite() {
-  if (store.ls.get('np-title-dirty') === '1') flushSave();
+  if (store.ls.get(TITLE_DIRTY) === '1') flushSave();
 }
 function publishTitle() {
   saveTitle();
@@ -1378,6 +1393,8 @@ async function loadEpisode(ep) {
 }
 
 // Эпизоды, которые есть на сервере, но не в стандартном меню (добавлены кнопкой «+ эпизод»).
+// в других редакциях и произведениях эпизоды берутся только из их данных — заготовка меню не нужна
+if (!IS_MAIN_SCOPE) { const b = document.getElementById('episodes-list'); if (b) b.innerHTML = ''; }
 remoteEpisodeList().then(list => {
   const box = document.getElementById('episodes-list');
   if (!box) return;
@@ -1388,7 +1405,7 @@ remoteEpisodeList().then(list => {
       item = document.createElement('div');
       item.className = 'episode-item';
       item.dataset.ep = n;
-      item.innerHTML = '<strong></strong><small>Новый</small>';
+      item.innerHTML = '<strong></strong><small>' + (IS_MAIN_SCOPE ? 'Новый' : '') + '</small>';
       box.appendChild(item);
     }
     if (r && r.name) item.querySelector('strong').textContent = r.name;
@@ -1613,7 +1630,7 @@ function closeNote() {
 
 let currentRating = 0;
 let ratingSceneIdx = null;
-const RATINGS_KEY = 'nizkiy-porog-ratings';
+const RATINGS_KEY = scopedKey('nizkiy-porog-ratings');
 
 function getReaderId() {
   try {
@@ -1634,7 +1651,7 @@ function setReaderName(name) {
   }
 }
 
-const VERSIONS_KEY = 'nizkiy-porog-versions';
+const VERSIONS_KEY = scopedKey('nizkiy-porog-versions');
 const SHEET_TOKEN = 'np-7k3m9x2q';
 
 const SITE_VERSION = 'v20261130-0626'; // обновляется при синхронизации
@@ -1990,7 +2007,7 @@ document.getElementById('gate-edit-btn')?.addEventListener('click', () => { if (
 
 
 
-const COMMENTS_KEY = 'nizkiy-porog-comments';
+const COMMENTS_KEY = scopedKey('nizkiy-porog-comments');
 let commentsEnabled = false;
 function resetCommentField() {
   const ta = document.getElementById('comment-input');

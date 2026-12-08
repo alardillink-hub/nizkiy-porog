@@ -51,20 +51,23 @@ function doGet(e) {
   // открыто всем: только заставка и состояние сборки документа
   if (action === 'gate') return json_({ ok: true, gate: readStore_().gate || null });
   // текст, титул и песни — только с ключом читателя (или входом редактора)
-  if (action === 'content' || action === 'title' || action === 'media' || action === 'comments') {
+  if (action === 'content' || action === 'title' || action === 'media' || action === 'comments' || action === 'catalog') {
     if (!readerOk_(prm.key)) return json_({ ok: false, error: 'key' });
   }
+  if (action === 'catalog') return json_({ ok: true, works: publicCatalog_() });
   if (action === 'content') {
+    const scope = scopeOf_(prm.scope);
+    if (!scopeExists_(scope)) return json_({ ok: false, error: 'no_scope' });
     // в браузере уже лежит эта версия — не читаем и не пересылаем весь файл
-    // (сверяем с датой изменения самого файла — так ловится и откат версии прямо на Диске)
-    if (prm.since && String(prm.since) === String(storeFile_().getLastUpdated().getTime())) return json_({ ok: true, same: true });
+    // (сверяем с датой изменения файлов — так ловится и откат версии прямо на Диске)
+    if (prm.since && String(prm.since) === String(scopeVer_(scope))) return json_({ ok: true, same: true });
     // пометки автора на полях видит только редактор
     const full = !!(prm.token && checkToken_(prm.token)) || (prm.key !== readerKey_() && !!checkToken_(prm.key));
-    return json_(publicContent_(full));
+    return json_(publicContent_(full, scope));
   }
-  if (action === 'title') return json_(readStore_().title || {});
+  if (action === 'title') return json_(workTitle_(workOf_(scopeOf_(prm.scope))) || {});
   if (action === 'media') return json_(media_(prm.id));
-  if (action === 'comments') return json_(listComments_(prm.ep));
+  if (action === 'comments') return json_(listComments_(prm.ep, scopeOf_(prm.scope)));
   if (action === 'status') return json_({
     ok: true,
     docBuiltAt: Number(PROPS.getProperty('DOC_BUILT_AT') || 0),
@@ -90,6 +93,7 @@ function doPost(e) {
       case 'upload':         return json_(authed_(b, upload_));
       case 'doc':            return json_(authed_(b, function () { buildDocIfDirty_(true); return { ok: true }; }));
       case 'export':         return json_(authed_(b, export_));
+      case 'catalog':        return json_(authed_(b, catalogOp_));
       case 'comment':        return json_(addComment_(b));
       case 'comment_delete': return json_(authed_(b, deleteComment_));
     }
@@ -294,9 +298,10 @@ function writeStore_(store) {
   PROPS.setProperty('DOC_DIRTY', '1');
 }
 
-function publicContent_(full) {
-  const ver = storeFile_().getLastUpdated().getTime();
-  const s = readStore_();
+function publicContent_(full, scope) {
+  scope = scope || DEFAULT_SCOPE;
+  const ver = scopeVer_(scope);
+  const s = readScope_(scope);
   let episodes = s.episodes;
   if (!full) {
     episodes = {};
@@ -307,7 +312,7 @@ function publicContent_(full) {
       });
     });
   }
-  return { ok: true, episodes: episodes, title: s.title || null, updatedAt: s.updatedAt || 0, ver: ver, full: !!full };
+  return { ok: true, scope: scope, episodes: episodes, title: (isMain_(scope) ? s.title : workTitle_(workOf_(scope))) || null, updatedAt: s.updatedAt || 0, ver: ver, full: !!full };
 }
 
 // Пометка автора: <div class="a-note" …><span class="a-note-t">…</span></div> — без вложенных div.
@@ -319,7 +324,9 @@ function save_(b) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const store = readStore_();
+    const scope = scopeOf_(b.scope);
+    if (!scopeExists_(scope)) return { ok: false, error: 'no_scope' };
+    const store = readScope_(scope);
     const out = { ok: true };
     if (b.scenes) {
       const ep = String(b.episode);
@@ -340,9 +347,14 @@ function save_(b) {
       out.rev = rev;
       out.updatedAt = store.episodes[ep].updatedAt;
     }
-    if (b.title && typeof b.title === 'object') store.title = b.title;
-    if (b.gate && typeof b.gate === 'object') store.gate = b.gate;
-    writeStore_(store);
+    // титул — у произведения; заставка — общая для сайта, лежит в основном файле
+    const main = isMain_(scope) ? store : null;
+    if (b.title && typeof b.title === 'object') {
+      if (workOf_(scope) === MAIN_WORK) { if (main) main.title = b.title; else { const m = readStore_(); m.title = b.title; writeStore_(m); } }
+      else setWorkTitle_(workOf_(scope), b.title);
+    }
+    if (b.gate && typeof b.gate === 'object') { if (main) main.gate = b.gate; else { const m = readStore_(); m.gate = b.gate; writeStore_(m); } }
+    if (b.scenes || main) writeScope_(scope, store);
     return out;
   } finally {
     lock.releaseLock();
@@ -353,9 +365,11 @@ function deleteEpisode_(b) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const store = readStore_();
+    const scope = scopeOf_(b.scope);
+    if (!scopeExists_(scope)) return { ok: false, error: 'no_scope' };
+    const store = readScope_(scope);
     delete store.episodes[String(b.episode)];
-    writeStore_(store);
+    writeScope_(scope, store);
     return { ok: true };
   } finally {
     lock.releaseLock();
@@ -411,8 +425,9 @@ function writeComments_(c) {
   }
   f.setContent(JSON.stringify(c));
 }
-function listComments_(ep) {
-  const items = readComments_().items;
+function listComments_(ep, scope) {
+  scope = scope || DEFAULT_SCOPE;
+  const items = readComments_().items.filter(function (x) { return (x.scope || DEFAULT_SCOPE) === scope; });
   return { ok: true, items: ep ? items.filter(function (x) { return String(x.ep) === String(ep); }) : items };
 }
 function addComment_(b) {
@@ -432,6 +447,7 @@ function addComment_(b) {
     if (thread && !root && thread.indexOf('legacy:') !== 0) return { ok: false, error: 'no_thread' };
     const item = {
       id: id,
+      scope: root ? (root.scope || DEFAULT_SCOPE) : scopeOf_(b.scope),
       thread: thread || id,
       ep: String(root ? root.ep : it.ep || ''),
       scene: Number(root ? root.scene : it.scene) || 0,
@@ -660,7 +676,8 @@ function export_(b) {
   const epName = String(b.epName || ('Эпизод ' + ep)).slice(0, 120);
   const sceneTitle = String(scenes[0].title || 'Сцена без названия').slice(0, 160);
   const name = 'Низкий порог — ' + epName + (whole ? '' : ' — ' + sceneTitle);
-  const key = whole ? 'ep:' + ep : 'scene:' + ep + ':' + String(b.sceneKey || sceneTitle).slice(0, 200);
+  const sc = scopeOf_(b.scope), pre = sc === DEFAULT_SCOPE ? '' : sc + '|';
+  const key = pre + (whole ? 'ep:' + ep : 'scene:' + ep + ':' + String(b.sceneKey || sceneTitle).slice(0, 200));
   const html = exportHtml_(epName, scenes, whole);
 
   const lock = LockService.getScriptLock();
@@ -738,4 +755,218 @@ function exportHtml_(epName, scenes, whole) {
   });
   out.push('</body></html>');
   return out.join('\n');
+}
+
+
+/* ───────────── Произведения и редакции ─────────────
+ * Каталог «Низкий порог — каталог.json»: произведения, у каждого — редакции.
+ * Область текста (scope) — «произведение/редакция». «np/main» — исторический основной файл данных:
+ * его текст, титул и заставка остаются на месте. Остальные редакции — каждая в своём файле
+ * в папке «Низкий порог — редакции». Удалённые файлы уходят в корзину Диска (30 дней можно вернуть).
+ */
+const MAIN_WORK = 'np';
+const DEFAULT_SCOPE = 'np/main';
+const CATALOG_NAME = 'Низкий порог — каталог.json';
+const REDS_FOLDER = 'Низкий порог — редакции';
+
+function scopeOf_(s) {
+  s = String(s || '');
+  return /^[a-z0-9]{1,16}\/[a-z0-9]{1,16}$/.test(s) ? s : DEFAULT_SCOPE;
+}
+function workOf_(scope) { return scope.split('/')[0]; }
+function redOf_(scope) { return scope.split('/')[1]; }
+function isMain_(scope) { return scope === DEFAULT_SCOPE; }
+
+function catalogFile_() {
+  const id = PROPS.getProperty('CATALOG_ID');
+  if (id) { try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  return null;
+}
+function defaultCatalog_() {
+  return { works: [{ id: MAIN_WORK, name: 'Низкий порог', kind: 'мультфильм', reds: [{ id: 'main', name: 'Основная редакция' }] }] };
+}
+function readCatalog_() {
+  const f = catalogFile_();
+  if (!f) return defaultCatalog_();
+  try {
+    const c = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+    if (!Array.isArray(c.works)) return defaultCatalog_();
+    return c;
+  } catch (e) { return defaultCatalog_(); }
+}
+function writeCatalog_(c) {
+  c.updatedAt = Date.now();
+  let f = catalogFile_();
+  if (!f) {
+    f = storeFolder_().createFile(CATALOG_NAME, JSON.stringify(c), 'application/json');
+    PROPS.setProperty('CATALOG_ID', f.getId());
+  } else f.setContent(JSON.stringify(c));
+}
+function storeFolder_() {
+  const p = storeFile_().getParents();
+  return p.hasNext() ? p.next() : DriveApp.getRootFolder();
+}
+function redsFolder_() {
+  const id = PROPS.getProperty('REDS_FOLDER');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const f = storeFolder_().createFolder(REDS_FOLDER);
+  PROPS.setProperty('REDS_FOLDER', f.getId());
+  return f;
+}
+function findWork_(c, id) { return c.works.filter(function (w) { return w.id === id; })[0] || null; }
+function findRed_(w, id) { return w && (w.reds || []).filter(function (r) { return r.id === id; })[0] || null; }
+function scopeExists_(scope) {
+  if (isMain_(scope)) return true;
+  const w = findWork_(readCatalog_(), workOf_(scope));
+  const r = findRed_(w, redOf_(scope));
+  return !!(r && r.file);
+}
+function scopeFileOf_(scope) {
+  if (isMain_(scope)) return storeFile_();
+  const r = findRed_(findWork_(readCatalog_(), workOf_(scope)), redOf_(scope));
+  return DriveApp.getFileById(r.file);
+}
+function readScope_(scope) {
+  if (isMain_(scope)) return readStore_();
+  try {
+    const d = JSON.parse(scopeFileOf_(scope).getBlob().getDataAsString('UTF-8'));
+    if (!d.episodes) d.episodes = {};
+    return d;
+  } catch (e) { return { episodes: {} }; }
+}
+function writeScope_(scope, data) {
+  if (isMain_(scope)) return writeStore_(data);
+  data.updatedAt = Date.now();
+  scopeFileOf_(scope).setContent(JSON.stringify({ episodes: data.episodes, updatedAt: data.updatedAt }));
+}
+// версия области: меняется и от текста, и от титула/каталога
+function scopeVer_(scope) {
+  let v = scopeFileOf_(scope).getLastUpdated().getTime();
+  const cf = catalogFile_();
+  if (cf) v = Math.max(v, cf.getLastUpdated().getTime());
+  if (workOf_(scope) === MAIN_WORK && !isMain_(scope)) v = Math.max(v, storeFile_().getLastUpdated().getTime());
+  return v;
+}
+function workTitle_(work) {
+  if (work === MAIN_WORK) return readStore_().title || null;
+  const w = findWork_(readCatalog_(), work);
+  return (w && w.title) || null;
+}
+function setWorkTitle_(work, title) {
+  const c = readCatalog_();
+  const w = findWork_(c, work);
+  if (!w) return;
+  w.title = title;
+  writeCatalog_(c);
+}
+// читателям — без служебного: id файлов и титулы им не нужны
+function publicCatalog_() {
+  return readCatalog_().works.map(function (w) {
+    return { id: w.id, name: w.name, kind: w.kind || '', note: w.note || '', reds: (w.reds || []).map(function (r) { return { id: r.id, name: r.name }; }) };
+  });
+}
+function cleanName_(s, max) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 80); }
+function newId_(prefix, taken) {
+  let id;
+  do { id = prefix + Math.random().toString(36).slice(2, 8); } while (taken.indexOf(id) >= 0);
+  return id;
+}
+function emptyEpisodes_() {
+  return { '1': { rev: 1, updatedAt: Date.now(), name: 'Эпизод 1', scenes: [{ title: 'НОВАЯ СЦЕНА', html: '<div class="scene-inner"><h2 class="scene-title">НОВАЯ СЦЕНА</h2><div class="block"><div class="action-line"><br></div></div></div>' }] } };
+}
+function newRedFile_(work, name, episodes) {
+  const data = { episodes: episodes, updatedAt: Date.now() };
+  return redsFolder_().createFile(work + ' — ' + name + '.json', JSON.stringify(data), 'application/json').getId();
+}
+// подтверждение удаления: имя набрано полностью (регистр и лишние пробелы не важны)
+function sameName_(a, b) { return cleanName_(a).toLowerCase() === cleanName_(b).toLowerCase(); }
+
+function catalogOp_(b) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const c = readCatalog_();
+    const op = String(b.op || '');
+    const out = { ok: true };
+    if (op === 'work_add') {
+      const name = cleanName_(b.name);
+      if (!name) return { ok: false, error: 'Нужно название' };
+      const id = newId_('w', c.works.map(function (w) { return w.id; }));
+      c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
+      out.work = id; out.red = 'r1';
+    } else if (op === 'work_edit') {
+      const w = findWork_(c, b.id);
+      if (!w) return { ok: false, error: 'Нет такого произведения' };
+      if (b.name != null) { const n = cleanName_(b.name); if (!n) return { ok: false, error: 'Нужно название' }; w.name = n; }
+      if (b.kind != null) w.kind = cleanName_(b.kind, 40);
+      if (b.note != null) w.note = cleanName_(b.note, 160);
+    } else if (op === 'work_delete') {
+      const w = findWork_(c, b.id);
+      if (!w) return { ok: false, error: 'Нет такого произведения' };
+      if (w.id === MAIN_WORK) return { ok: false, error: '«' + w.name + '» — основное произведение сайта, его удалить нельзя' };
+      if (!sameName_(b.confirm, w.name)) return { ok: false, error: 'Название набрано не так' };
+      (w.reds || []).forEach(function (r) { if (r.file) { try { DriveApp.getFileById(r.file).setTrashed(true); } catch (e) {} } });
+      c.works = c.works.filter(function (x) { return x !== w; });
+    } else if (op === 'work_move') {
+      const i = c.works.findIndex(function (w) { return w.id === b.id; }), j = i + (Number(b.dir) < 0 ? -1 : 1);
+      if (i >= 0 && j >= 0 && j < c.works.length) { const t = c.works[i]; c.works[i] = c.works[j]; c.works[j] = t; }
+    } else if (op === 'red_add') {
+      const w = findWork_(c, b.work);
+      if (!w) return { ok: false, error: 'Нет такого произведения' };
+      const name = cleanName_(b.name);
+      if (!name) return { ok: false, error: 'Нужно название' };
+      const id = newId_('r', (w.reds || []).map(function (r) { return r.id; }));
+      let episodes = emptyEpisodes_();
+      const from = b.from ? findRed_(w, String(b.from)) : null;
+      if (b.from && !from) return { ok: false, error: 'Нет исходной редакции' };
+      if (from) {
+        const src = readScope_(w.id + '/' + from.id).episodes || {};
+        episodes = JSON.parse(JSON.stringify(src));
+        Object.keys(episodes).forEach(function (k) { episodes[k].rev = 1; episodes[k].updatedAt = Date.now(); });
+      }
+      w.reds.push({ id: id, name: name, file: newRedFile_(w.id, name, episodes), from: from ? from.id : '', createdAt: Date.now() });
+      if (from) copyComments_(w.id + '/' + from.id, w.id + '/' + id);
+      out.work = w.id; out.red = id;
+    } else if (op === 'red_edit') {
+      const r = findRed_(findWork_(c, b.work), b.id);
+      if (!r) return { ok: false, error: 'Нет такой редакции' };
+      const n = cleanName_(b.name);
+      if (!n) return { ok: false, error: 'Нужно название' };
+      r.name = n;
+    } else if (op === 'red_delete') {
+      const w = findWork_(c, b.work), r = findRed_(w, b.id);
+      if (!r) return { ok: false, error: 'Нет такой редакции' };
+      if (w.id + '/' + r.id === DEFAULT_SCOPE) return { ok: false, error: 'Основную редакцию «Низкого порога» удалить нельзя — в ней исходный текст сайта' };
+      if (w.reds.length < 2) return { ok: false, error: 'Это единственная редакция — удалите произведение целиком' };
+      if (!sameName_(b.confirm, r.name)) return { ok: false, error: 'Название набрано не так' };
+      if (r.file) { try { DriveApp.getFileById(r.file).setTrashed(true); } catch (e) {} }
+      w.reds = w.reds.filter(function (x) { return x !== r; });
+    } else if (op === 'red_move') {
+      const w = findWork_(c, b.work);
+      const i = w ? w.reds.findIndex(function (r) { return r.id === b.id; }) : -1, j = i + (Number(b.dir) < 0 ? -1 : 1);
+      if (i >= 0 && j >= 0 && j < w.reds.length) { const t = w.reds[i]; w.reds[i] = w.reds[j]; w.reds[j] = t; }
+    } else return { ok: false, error: 'unknown_op' };
+    writeCatalog_(c);
+    out.works = publicCatalog_();
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+// обсуждения переезжают в копию редакции вместе с текстом
+function copyComments_(fromScope, toScope) {
+  const cm = readComments_();
+  const src = cm.items.filter(function (x) { return (x.scope || DEFAULT_SCOPE) === fromScope; });
+  if (!src.length) return;
+  const map = {};
+  src.forEach(function (x) { map[x.id] = Utilities.getUuid().slice(0, 12); });
+  src.forEach(function (x) {
+    const y = JSON.parse(JSON.stringify(x));
+    y.id = map[x.id];
+    y.thread = map[x.thread] || x.thread;
+    y.replyTo = map[x.replyTo] || x.replyTo;
+    y.scope = toScope;
+    cm.items.push(y);
+  });
+  writeComments_(cm);
 }

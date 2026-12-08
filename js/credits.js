@@ -249,7 +249,7 @@
         saveTitle();
         st.textContent = 'Сохраняю…';
         Promise.resolve(flushSave()).then(() => {
-          const ok = typeof store !== 'undefined' && store.ls.get('np-title-dirty') !== '1';
+          const ok = typeof store !== 'undefined' && store.ls.get(workKey('np-title-dirty')) !== '1';
           st.textContent = ok ? 'Сохранено — так игру увидят все.' : 'Не сохранилось. Проверьте связь и нажмите ещё раз.';
         });
       }

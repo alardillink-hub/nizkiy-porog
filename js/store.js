@@ -22,7 +22,33 @@ const store = {
   retryTimer: null
 };
 
-function draftKey(ep) { return 'nizkiy-porog-ep' + ep; }
+// ── Произведение и редакция ───────────────────────────────
+// Область текста — «произведение/редакция». Берётся из адреса (?w=…&r=…), иначе — последняя открытая.
+// «np/main» — «Низкий порог», основная редакция: исторические ключи хранения у неё без метки.
+const SCOPE_DEFAULT = 'np/main';
+const SCOPE = (function () {
+  const ok = s => /^[a-z0-9]{1,16}\/[a-z0-9]{1,16}$/.test(s || '');
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const q = new URLSearchParams(location.search);
+  const w = q.get('w');
+  let r = q.get('r');
+  if (w && !r) {
+    // выбрали произведение — открываем редакцию, в которой были в прошлый раз, иначе первую
+    r = get('np-red@' + w);
+    if (!r) { try { const c = JSON.parse(get('np-catalog') || 'null'); const wk = c && c.find(x => x.id === w); r = wk && wk.reds[0] && wk.reds[0].id; } catch (e) {} }
+    if (!r) r = w === 'np' ? 'main' : 'r1';
+  }
+  if (w && ok(w + '/' + r)) return w + '/' + r;
+  const saved = get('np-scope');
+  return ok(saved) ? saved : SCOPE_DEFAULT;
+})();
+const SCOPE_WORK = SCOPE.split('/')[0], SCOPE_RED = SCOPE.split('/')[1];
+const IS_MAIN_SCOPE = SCOPE === SCOPE_DEFAULT;
+function scopedKey(k) { return IS_MAIN_SCOPE ? k : k + '@' + SCOPE; }      // своё у каждой редакции
+function workKey(k) { return SCOPE_WORK === 'np' ? k : k + '@' + SCOPE_WORK; } // своё у каждого произведения
+try { localStorage.setItem('np-scope', SCOPE); localStorage.setItem('np-red@' + SCOPE_WORK, SCOPE_RED); } catch (e) {}
+
+function draftKey(ep) { return scopedKey('nizkiy-porog-ep' + ep); }
 function getToken() { return store.ls.get(TOKEN_KEY) || ''; }
 function setToken(t) { if (t) store.ls.set(TOKEN_KEY, t); else store.ls.del(TOKEN_KEY); if (typeof syncEditorAccess === 'function') syncEditorAccess(); }
 function hasToken() { return !!getToken(); }
@@ -52,12 +78,15 @@ async function enterSite(password) {
 }
 
 function apiGet(action) {
-  if (/^(content|title|media|comments)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
+  if (/^(content|title|media|comments|catalog)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
+  if (/^(content|title|comments)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
   // редактору текст приходит с пометками на полях; читателю сервер их вырезает
   if (/^content\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
 }
+const SCOPED_ACTIONS = ['save', 'delete_episode', 'comment', 'export'];
 function apiPost(body) {
+  if (!IS_MAIN_SCOPE && body && SCOPED_ACTIONS.includes(body.action) && !body.scope) body.scope = SCOPE;
   return fetch(API_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -75,13 +104,13 @@ let startRemote;
 const gateOpen = new Promise(res => { startRemote = res; });
 function readCachedContent() {
   if (!('caches' in window)) return Promise.resolve(null);
-  return caches.open(CONTENT_CACHE).then(c => c.match('content')).then(r => r ? r.json() : null)
+  return caches.open(CONTENT_CACHE).then(c => c.match(scopedKey('content'))).then(r => r ? r.json() : null)
     .then(d => (d && d.ok && d.episodes ? d : null)).catch(() => null);
 }
 function writeCachedContent(d) {
   if (!('caches' in window) || !d || !d.ok) return;
   caches.open(CONTENT_CACHE)
-    .then(c => c.put('content', new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } })))
+    .then(c => c.put(scopedKey('content'), new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } })))
     .catch(() => {});
 }
 // после сохранения правок кэш тоже обновляем, иначе при перезагрузке мелькнёт старая версия
@@ -102,6 +131,11 @@ const remoteReady = cachedReady
   })
   .then(data => {
     if (data && data.error === 'key') { onKeyRejected(); return null; }
+    if (data && data.error === 'no_scope') { // редакцию удалили — к списку произведений
+      try { localStorage.setItem('np-scope', SCOPE_DEFAULT); localStorage.removeItem('np-red@' + SCOPE_WORK); } catch (e) {}
+      location.replace(location.pathname);
+      return null;
+    }
     if (data && data.ok) {
       store.remote = data;
       Object.keys(data.episodes || {}).forEach(ep => { store.rev[ep] = data.episodes[ep].rev; });
@@ -239,7 +273,9 @@ function scheduleSave() {
 function dirtyEpisodes() {
   const out = [];
   for (let i = 0; i < localStorage.length; i++) {
-    const m = (localStorage.key(i) || '').match(/^nizkiy-porog-ep(\d+)$/);
+    const k = localStorage.key(i) || '';
+    const m = k.match(/^nizkiy-porog-ep(\d+)(?:@(.+))?$/);
+    if (m && (m[2] || SCOPE_DEFAULT) !== SCOPE) continue; // черновики других редакций сохраняются там, не здесь
     if (m) { const d = readDraft(m[1]); if (d && d.dirty) out.push(m[1]); }
   }
   return out;
@@ -254,7 +290,7 @@ async function flushSave() {
   setSaveStatus('сохраняю…', 'wait');
   try {
     let eps = dirtyEpisodes();
-    const titleDirty = store.ls.get('np-title-dirty') === '1';
+    const titleDirty = store.ls.get(workKey('np-title-dirty')) === '1';
     const gateDirty = store.ls.get('np-gate-dirty') === '1';
     if (!eps.length && (titleDirty || gateDirty)) eps = [null];
     for (const ep of eps) {
@@ -285,7 +321,7 @@ async function flushSave() {
         continue;
       }
       if (!res.ok) throw new Error(res.error || 'save failed');
-      store.ls.del('np-title-dirty');
+      store.ls.del(workKey('np-title-dirty'));
       if (gateDirty) store.ls.del('np-gate-dirty');
       if (draft) {
         store.rev[ep] = res.rev;
@@ -300,7 +336,7 @@ async function flushSave() {
     }
     store.forceNext = false;
     store.allowEmpty = false;
-    setSaveStatus('сохранено · гугл-док обновится через минуту', 'ok');
+    setSaveStatus(IS_MAIN_SCOPE ? 'сохранено · гугл-док обновится через минуту' : 'сохранено', 'ok');
     scheduleDocSync();
   } catch (e) {
     console.error(e);
@@ -366,7 +402,7 @@ document.addEventListener('visibilitychange', () => {
   dirtyEpisodes().forEach(ep => {
     const d = readDraft(ep);
     if (!d || d.legacy || !Array.isArray(d.scenes) || (!d.scenes.length && !store.allowEmpty)) return;
-    const body = JSON.stringify({ action: 'save', token: getToken(), episode: ep, scenes: d.scenes, baseRev: d.baseRev, name: episodeName(ep) });
+    const body = JSON.stringify({ action: 'save', token: getToken(), episode: ep, scenes: d.scenes, baseRev: d.baseRev, name: episodeName(ep), scope: IS_MAIN_SCOPE ? undefined : SCOPE });
     try { navigator.sendBeacon(API_URL, new Blob([body], { type: 'text/plain;charset=utf-8' })); } catch (e) {}
   });
 });

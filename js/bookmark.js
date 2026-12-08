@@ -5,7 +5,7 @@
 // (эпизод, сцена, строка, символ), хранится в браузере читателя, по ней же делается ярлык.
 
 (function () {
-  const KEY = 'nizkiy-porog-bookmarks';
+  const KEY = scopedKey('nizkiy-porog-bookmarks');
   const LINE_SEL = '.scene-title, .action-line, .dialogue-line, .name, .plaque';
   const btn = document.getElementById('bookmark-btn');
   if (!btn) return;
@@ -453,7 +453,7 @@
 
   // ── Ярлык на компьютер ────────────────────────────────────
   function markUrl(m) {
-    return location.origin + location.pathname + '#bm=' + [m.episode, m.scene, m.line, m.off].join('-');
+    return location.origin + location.pathname + (IS_MAIN_SCOPE ? '' : '?w=' + SCOPE_WORK + '&r=' + SCOPE_RED) + '#bm=' + [m.episode, m.scene, m.line, m.off].join('-');
   }
   // Safari пишет файл под временным именем «….download» и дописывает его, пока ссылка жива.
   // Раньше ссылку гасили через полсекунды — файл так и оставался недокачанным «.download».
