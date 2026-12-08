@@ -334,14 +334,14 @@ body::after {
   margin: 1.2rem 0 0.3rem;
   letter-spacing: 0.05em;
 }
+/* имя говорящего: только цвет и начертание — строка той же высоты, что и обычная,
+   иначе после «реплики» интервал до слов персонажа растёт */
 .block .dialogue-line {
   color: #d4af37;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  margin-bottom: 0.5rem;
   background: transparent;
-  padding: 0.15rem 0;
 }
 .plaque {
   background: #1a1810;
