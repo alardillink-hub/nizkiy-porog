@@ -51,10 +51,11 @@ function doGet(e) {
   // открыто всем: только заставка и состояние сборки документа
   if (action === 'gate') return json_({ ok: true, gate: readStore_().gate || null });
   // текст, титул и песни — только с ключом читателя (или входом редактора)
-  if (action === 'content' || action === 'title' || action === 'media' || action === 'comments' || action === 'catalog') {
+  if (action === 'content' || action === 'title' || action === 'media' || action === 'comments' || action === 'catalog' || action === 'scopedoc') {
     if (!readerOk_(prm.key)) return json_({ ok: false, error: 'key' });
   }
   if (action === 'catalog') return json_({ ok: true, works: publicCatalog_() });
+  if (action === 'scopedoc') return json_({ ok: true, url: scopeDocUrl_(scopeOf_(prm.scope)) });
   if (action === 'content') {
     const scope = scopeOf_(prm.scope);
     if (!scopeExists_(scope)) return json_({ ok: false, error: 'no_scope' });
@@ -528,28 +529,81 @@ function media_(id) {
 function обновитьДок() { buildDocIfDirty_(false); }
 function собратьДокСейчас() { PROPS.setProperty('DOC_DIRTY', '1'); buildDocIfDirty_(false); }
 
+function markDocDirty_(scope) {
+  if (isMain_(scope)) { PROPS.setProperty('DOC_DIRTY', '1'); return; }
+  const q = JSON.parse(PROPS.getProperty('DOC_QUEUE') || '[]');
+  if (q.indexOf(scope) < 0) { q.push(scope); PROPS.setProperty('DOC_QUEUE', JSON.stringify(q)); }
+}
 function buildDocIfDirty_(fromSite) {
-  if (PROPS.getProperty('DOC_DIRTY') !== '1') return;
+  const queue = JSON.parse(PROPS.getProperty('DOC_QUEUE') || '[]');
+  if (PROPS.getProperty('DOC_DIRTY') !== '1' && !queue.length) return;
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(fromSite ? 1000 : 30000)) return;
   try {
-    PROPS.deleteProperty('DOC_DIRTY');
-    buildDoc_(readStore_());
-    PROPS.setProperty('DOC_BUILT_AT', String(Date.now()));
-    PROPS.deleteProperty('DOC_ERROR');
-  } catch (err) {
-    PROPS.setProperty('DOC_DIRTY', '1');
-    PROPS.setProperty('DOC_ERROR', new Date().toISOString() + ' ' + String(err && err.message || err).slice(0, 500));
-    throw err;
+    if (PROPS.getProperty('DOC_DIRTY') === '1') {
+      PROPS.deleteProperty('DOC_DIRTY');
+      try { buildDoc_(readStore_()); PROPS.setProperty('DOC_BUILT_AT', String(Date.now())); PROPS.deleteProperty('DOC_ERROR'); }
+      catch (err) { PROPS.setProperty('DOC_DIRTY', '1'); PROPS.setProperty('DOC_ERROR', new Date().toISOString() + ' ' + String(err && err.message || err).slice(0, 500)); }
+    }
+    // документы «в работе» остальных редакций — по очереди, пока хватает времени
+    const t0 = Date.now();
+    let q = JSON.parse(PROPS.getProperty('DOC_QUEUE') || '[]');
+    while (q.length && Date.now() - t0 < 200e3) {
+      const scope = q.shift();
+      PROPS.setProperty('DOC_QUEUE', JSON.stringify(q));
+      try { if (scopeExists_(scope)) buildScopeDoc_(scope); }
+      catch (err) { PROPS.setProperty('DOC_ERROR', new Date().toISOString() + ' ' + scope + ': ' + String(err && err.message || err).slice(0, 400)); markDocDirty_(scope); break; }
+      q = JSON.parse(PROPS.getProperty('DOC_QUEUE') || '[]');
+    }
   } finally {
     lock.releaseLock();
   }
+}
+// у каждой редакции свой документ «в работе» в папке «Низкий порог — документы»
+function buildScopeDoc_(scope) {
+  const label = scopeLabel_(scope);
+  const html = richDocHtml_({ work: label.work, red: label.red, auto: true }, readScope_(scope).episodes, listComments_('', scope).items, null);
+  const name = label.work + ' — ' + label.red + ' (в работе)';
+  const map = JSON.parse(PROPS.getProperty('SCOPE_DOCS') || '{}');
+  let file = null;
+  if (map[scope]) { try { file = DriveApp.getFileById(map[scope]); if (file.isTrashed()) file = null; } catch (e) { file = null; } }
+  if (file) {
+    driveUpload_('https://www.googleapis.com/upload/drive/v3/files/' + file.getId() + '?uploadType=media&supportsAllDrives=true', 'patch', 'text/html; charset=utf-8', Utilities.newBlob(html, 'text/html', 'doc.html').getBytes());
+    if (file.getName() !== name) file.setName(name);
+  } else {
+    map[scope] = createDoc_(name, html, docsFolder_());
+    PROPS.setProperty('SCOPE_DOCS', JSON.stringify(map));
+  }
+}
+function scopeDocUrl_(scope) {
+  if (isMain_(scope)) return 'https://docs.google.com/document/d/' + DOC_ID + '/edit';
+  const id = JSON.parse(PROPS.getProperty('SCOPE_DOCS') || '{}')[scope];
+  return id ? 'https://docs.google.com/document/d/' + id + '/edit' : '';
+}
+function trashScopeDoc_(scope) {
+  const map = JSON.parse(PROPS.getProperty('SCOPE_DOCS') || '{}');
+  if (map[scope]) { try { DriveApp.getFileById(map[scope]).setTrashed(true); } catch (e) {} delete map[scope]; PROPS.setProperty('SCOPE_DOCS', JSON.stringify(map)); }
+}
+function docsFolder_() {
+  const id = PROPS.getProperty('DOCS_FOLDER');
+  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const f = storeFolder_().createFolder('Низкий порог — документы');
+  PROPS.setProperty('DOCS_FOLDER', f.getId());
+  return f;
+}
+function createDoc_(name, html, folder) {
+  const boundary = 'np' + Date.now();
+  const meta = { name: name, mimeType: 'application/vnd.google-apps.document', parents: [folder.getId()] };
+  const body = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + JSON.stringify(meta) +
+    '\r\n--' + boundary + '\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n' + html + '\r\n--' + boundary + '--';
+  const res = driveUpload_('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true', 'post', 'multipart/related; boundary=' + boundary, Utilities.newBlob(body).getBytes());
+  return JSON.parse(res.getContentText()).id;
 }
 
 // Документ собирается одним запросом: HTML → Google Doc через Drive API.
 // Построчная сборка через DocumentApp на всём сценарии не укладывалась в лимит времени.
 function buildDoc_(store) {
-  const html = docHtml_(store);
+  const html = richDocHtml_({ work: 'Низкий порог', red: 'Основная редакция', auto: true }, store.episodes, listComments_('', DEFAULT_SCOPE).items, null);
   const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + DOC_ID + '?uploadType=media&supportsAllDrives=true', {
     method: 'patch',
     contentType: 'text/html; charset=utf-8',
@@ -603,6 +657,7 @@ function docHtml_(store) {
 /** HTML сцены → строки сценария + сноски. Без DOM: разметка сайта простая. */
 function htmlToLines_(html, clean) {
   const notes = [];
+  html = html.replace(/<span\b([^>]*class="[^"]*\bdialogue-line\b[^"]*"[^>]*)>/gi, '\u0005<span$1>'); // имя персонажа
   // короткое название сцены — служебное, в текст не идёт
   html = html.replace(/<div\b[^>]*class="[^"]*\bscene-label\b[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');
   // заголовок сцены пишется отдельно
@@ -645,6 +700,8 @@ function htmlToLines_(html, clean) {
     const m = s.match(/^\u0001([NDPQM])/);
     if (m) { kind = kinds[m[1]]; s = s.slice(2); }
     s = s.replace(/\u0001[NDPQM]/g, '').replace(/[ \t ]+/g, ' ').trim();
+    if (s.charAt(0) === '\u0005' && kind === 'action') kind = 'name';
+    s = s.replace(/\u0005/g, '').trim();
     if (!s) return;
     if (kind === 'dialogue' && /^\(.*\)$/.test(s)) kind = 'paren';
     // на сайте реплика после имени часто размечена как обычная строка
@@ -675,10 +732,19 @@ function export_(b) {
   const whole = !!b.whole;
   const epName = String(b.epName || ('Эпизод ' + ep)).slice(0, 120);
   const sceneTitle = String(scenes[0].title || 'Сцена без названия').slice(0, 160);
-  const name = 'Низкий порог — ' + epName + (whole ? '' : ' — ' + sceneTitle);
+  const workName = scopeLabel_(scopeOf_(b.scope)).work;
+  const name = workName + ' — ' + epName + (whole ? '' : ' — ' + sceneTitle) + (b.full ? ' (полная)' : '');
   const sc = scopeOf_(b.scope), pre = sc === DEFAULT_SCOPE ? '' : sc + '|';
-  const key = pre + (whole ? 'ep:' + ep : 'scene:' + ep + ':' + String(b.sceneKey || sceneTitle).slice(0, 200));
-  const html = exportHtml_(epName, scenes, whole);
+  const key = pre + (whole ? 'ep:' + ep : 'scene:' + ep + ':' + String(b.sceneKey || sceneTitle).slice(0, 200)) + (b.full ? '|full' : '');
+  const full = !!b.full;
+  let html;
+  if (full) {
+    const label = scopeLabel_(sc);
+    const eps = {}; eps[ep] = { name: epName, scenes: scenes };
+    let items = listComments_(ep, sc).items;
+    if (!whole) items = items.filter(function (x) { return Number(x.scene) === Number(b.sceneIndex); });
+    html = richDocHtml_({ work: label.work, red: label.red, epName: epName, single: !whole, sceneIndex: whole ? null : Number(b.sceneIndex) }, eps, items, null);
+  } else html = exportHtml_(epName, scenes, whole);
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -769,6 +835,7 @@ const DEFAULT_SCOPE = 'np/main';
 const CATALOG_NAME = 'Низкий порог — каталог.json';
 const REDS_FOLDER = 'Низкий порог — редакции';
 
+function w2scope_(w, r) { return String(w) + '/' + String(r); }
 function scopeOf_(s) {
   s = String(s || '');
   return /^[a-z0-9]{1,16}\/[a-z0-9]{1,16}$/.test(s) ? s : DEFAULT_SCOPE;
@@ -837,7 +904,34 @@ function readScope_(scope) {
 function writeScope_(scope, data) {
   if (isMain_(scope)) return writeStore_(data);
   data.updatedAt = Date.now();
-  scopeFileOf_(scope).setContent(JSON.stringify({ episodes: data.episodes, updatedAt: data.updatedAt }));
+  const f = scopeFileOf_(scope);
+  backupScopeIfDue_(scope, f);
+  f.setContent(JSON.stringify({ episodes: data.episodes, updatedAt: data.updatedAt }));
+  markDocDirty_(scope);
+}
+// раз в час — копия файла редакции в «резервные копии / редакции / <произведение> — <редакция>», последние 72
+function backupScopeIfDue_(scope, file) {
+  const key = 'LAST_BACKUP@' + scope;
+  if (Date.now() - Number(PROPS.getProperty(key) || 0) < 3600e3) return;
+  try {
+    const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+    const root = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+    const sub = (function (parent, name) { const i = parent.getFoldersByName(name); return i.hasNext() ? i.next() : parent.createFolder(name); });
+    const reds = sub(root, 'редакции');
+    const label = scopeLabel_(scope);
+    const folder = sub(reds, label.work + ' — ' + label.red + ' (' + scope.replace('/', '-') + ')');
+    file.makeCopy(label.red + ' ' + Utilities.formatDate(new Date(), 'Asia/Karachi', 'yyyy-MM-dd HH-mm') + '.json', folder);
+    PROPS.setProperty(key, String(Date.now()));
+    const files = [];
+    const fi = folder.getFiles();
+    while (fi.hasNext()) files.push(fi.next());
+    files.sort(function (a, b) { return b.getDateCreated() - a.getDateCreated(); });
+    files.slice(BACKUP_KEEP).forEach(function (f) { f.setTrashed(true); });
+  } catch (e) {}
+}
+function scopeLabel_(scope) {
+  const w = findWork_(readCatalog_(), workOf_(scope)), r = findRed_(w, redOf_(scope));
+  return { work: w ? w.name : workOf_(scope), red: r ? r.name : redOf_(scope) };
 }
 // версия области: меняется и от текста, и от титула/каталога
 function scopeVer_(scope) {
@@ -893,6 +987,7 @@ function catalogOp_(b) {
       if (!name) return { ok: false, error: 'Нужно название' };
       const id = newId_('w', c.works.map(function (w) { return w.id; }));
       c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
+      markDocDirty_(id + '/r1');
       out.work = id; out.red = 'r1';
     } else if (op === 'work_edit') {
       const w = findWork_(c, b.id);
@@ -905,7 +1000,7 @@ function catalogOp_(b) {
       if (!w) return { ok: false, error: 'Нет такого произведения' };
       if (w.id === MAIN_WORK) return { ok: false, error: '«' + w.name + '» — основное произведение сайта, его удалить нельзя' };
       if (!sameName_(b.confirm, w.name)) return { ok: false, error: 'Название набрано не так' };
-      (w.reds || []).forEach(function (r) { if (r.file) { try { DriveApp.getFileById(r.file).setTrashed(true); } catch (e) {} } });
+      (w.reds || []).forEach(function (r) { if (r.file) { try { DriveApp.getFileById(r.file).setTrashed(true); } catch (e) {} } trashScopeDoc_(w.id + '/' + r.id); });
       c.works = c.works.filter(function (x) { return x !== w; });
     } else if (op === 'work_move') {
       const i = c.works.findIndex(function (w) { return w.id === b.id; }), j = i + (Number(b.dir) < 0 ? -1 : 1);
@@ -926,6 +1021,7 @@ function catalogOp_(b) {
       }
       w.reds.push({ id: id, name: name, file: newRedFile_(w.id, name, episodes), from: from ? from.id : '', createdAt: Date.now() });
       if (from) copyComments_(w.id + '/' + from.id, w.id + '/' + id);
+      markDocDirty_(w.id + '/' + id);
       out.work = w.id; out.red = id;
     } else if (op === 'red_edit') {
       const r = findRed_(findWork_(c, b.work), b.id);
@@ -933,6 +1029,7 @@ function catalogOp_(b) {
       const n = cleanName_(b.name);
       if (!n) return { ok: false, error: 'Нужно название' };
       r.name = n;
+      markDocDirty_(w2scope_(b.work, r.id));
     } else if (op === 'red_delete') {
       const w = findWork_(c, b.work), r = findRed_(w, b.id);
       if (!r) return { ok: false, error: 'Нет такой редакции' };
@@ -940,6 +1037,7 @@ function catalogOp_(b) {
       if (w.reds.length < 2) return { ok: false, error: 'Это единственная редакция — удалите произведение целиком' };
       if (!sameName_(b.confirm, r.name)) return { ok: false, error: 'Название набрано не так' };
       if (r.file) { try { DriveApp.getFileById(r.file).setTrashed(true); } catch (e) {} }
+      trashScopeDoc_(w.id + '/' + r.id);
       w.reds = w.reds.filter(function (x) { return x !== r; });
     } else if (op === 'red_move') {
       const w = findWork_(c, b.work);
@@ -969,4 +1067,194 @@ function copyComments_(fromScope, toScope) {
     cm.items.push(y);
   });
   writeComments_(cm);
+}
+
+/* ───────────── Полный документ: разметка, эффекты, сноски, картинки, обсуждения ─────────────
+ * Эффекты сайта (глитч, свечение, тряска…) Google Документ не умеет — такие места подсвечены,
+ * рядом мелкая подпись, какой эффект. Сноски — нумерованные примечания в конце сцены, с картинками.
+ * Песни и видео — подписью со ссылкой. Пометки на полях — отдельной строкой. Обсуждения — в конце.
+ */
+const FX_NAMES = { glitch: 'глитч', shake: 'тряска', bloom: 'свечение', amber: 'жёлтое свечение', censor: 'цензура', scramble: 'рандомизация', blur: 'размытие', wave: 'волна' };
+// у каждого эффекта своя подсветка; легенда — в начале документа
+const FX_COLORS = { 'свечение': '#d6f1ed', 'жёлтое свечение': '#fbefc6', 'тряска': '#eedcf5', 'глитч': '#f9d9d4', 'цензура': '#dddddd', 'рандомизация': '#dbe6fa', 'размытие': '#e6e6e6', 'волна': '#e2f0d9' };
+
+function htmlToRich_(html) {
+  const notes = [];
+  let label = '';
+  html = String(html || '');
+  html = html.replace(/<span\b([^>]*class="[^"]*\bdialogue-line\b[^"]*"[^>]*)>/gi, '\u0005<span$1>'); // имя персонажа
+  html = html.replace(/<div\b[^>]*class="[^"]*\bscene-label\b[^"]*"[^>]*>([\s\S]*?)<\/div>/i, function (m, t) { label = decode_(t.replace(/<[^>]+>/g, '')).trim(); return ''; });
+  html = html.replace(/<h2\b[^>]*class="[^"]*scene-title[^"]*"[^>]*>[\s\S]*?<\/h2>/i, '');
+  html = html.replace(/<button\b[\s\S]*?<\/button>/gi, '');
+  // пометки автора на полях
+  html = html.replace(/<div class="a-note"[^>]*>[\s\S]*?<span class="a-note-t">([\s\S]*?)<\/span>[\s\S]*?<\/div>/g, function (m, t) {
+    return '\n\u0001A' + decode_(t.replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() + '\n';
+  });
+  // span'ы — изнутри наружу: сноски → номер, эффекты → подсветка, прочее — просто текст
+  const SPAN = /<span\b((?:[^>"']|"[^"]*"|'[^']*')*)>((?:(?!<span\b)[\s\S])*?)<\/span>/i;
+  let guard = 0;
+  while (SPAN.test(html) && guard++ < 20000) {
+    html = html.replace(SPAN, function (m, attrs, inner) {
+      const nm = attrs.match(/\bdata-note="([^"]*)"/);
+      if (nm && /footnote|technique/.test(attrs)) {
+        notes.push(noteRich_(decode_(nm[1])));
+        return inner + '\u0002n' + notes.length + '\u0003';
+      }
+      const kinds = [];
+      const cls = (attrs.match(/\bclass="([^"]*)"/) || [])[1] || '';
+      cls.replace(/\bfx-([a-z]+)/g, function (x, k) { if (FX_NAMES[k] && kinds.indexOf(FX_NAMES[k]) < 0) kinds.push(FX_NAMES[k]); });
+      Object.keys(FX_NAMES).forEach(function (k) { if (new RegExp('\\bdata-' + k + '\\b').test(attrs) && kinds.indexOf(FX_NAMES[k]) < 0) kinds.push(FX_NAMES[k]); });
+      if (/\bdata-orig=/.test(attrs) && kinds.indexOf('рандомизация') < 0) kinds.push('рандомизация');
+      if (!kinds.length || !inner.replace(/<[^>]+>/g, '').trim()) return inner;
+      return '\u0002e' + kinds.join(', ') + '\u0003' + inner + '\u0002x\u0003';
+    });
+  }
+  // медиа
+  html = html.replace(/<div\b[^>]*class="[^"]*\bplayer\b[^"]*"[\s\S]*?<\/div>\s*<\/div>/gi, function (m) {
+    const id = (m.match(/data-drive="([^"]+)"/) || [])[1];
+    const src = (m.match(/<(?:audio|source)\b[^>]*\bsrc="([^"]+)"/) || [])[1];
+    const t = decode_((m.match(/class="[^"]*\b(?:player-title|p-title|title)\b[^"]*"[^>]*>([^<]*)</) || [])[1] || '').trim();
+    return '\n\u0001M♪ ' + (t || 'Песня') + '\u0004' + (id ? 'https://drive.google.com/file/d/' + id + '/view' : (src && /^https?:/.test(src) ? src : '')) + '\n';
+  });
+  html = html.replace(/<audio\b([^>]*)>[\s\S]*?<\/audio>/gi, function (m, a) {
+    const id = (a.match(/data-drive="([^"]+)"/) || [])[1];
+    return '\n\u0001M♪ Песня\u0004' + (id ? 'https://drive.google.com/file/d/' + id + '/view' : '') + '\n';
+  });
+  html = html.replace(/<(iframe|video)\b([^>]*)>[\s\S]*?<\/\1>/gi, function (m, tag, a) {
+    const src = (a.match(/\bsrc="([^"]+)"/) || [])[1] || '';
+    return '\n\u0001M▶ Видео\u0004' + (/^https?:/.test(src) ? decode_(src) : '') + '\n';
+  });
+  html = html.replace(/<img\b([^>]*)>/gi, function (m, a) {
+    const src = (a.match(/\bsrc="([^"]+)"/) || [])[1] || '';
+    return src ? '\n\u0001I' + decode_(src) + '\n' : '';
+  });
+  html = html.replace(/<div\b[^>]*class="([^"]*)"[^>]*>/gi, function (m, cls) {
+    if (/\bname\b/.test(cls)) return '\n\u0001N';
+    if (/\bdialogue-line\b/.test(cls)) return '\n\u0001D';
+    if (/\bparen/.test(cls)) return '\n\u0001P';
+    if (/\bplaque\b/.test(cls)) return '\n\u0001Q';
+    return '\n';
+  });
+  html = html.replace(/<br\s*\/?>|<\/(div|p|h\d|li)>|<(p|li|h\d)\b[^>]*>/gi, '\n');
+  const text = decode_(html.replace(/<[^>]+>/g, ''));
+  const kinds = { N: 'name', D: 'dialogue', P: 'paren', Q: 'plaque', M: 'media', I: 'image', A: 'anote' };
+  const lines = [];
+  text.split('\n').forEach(function (raw) {
+    let kind = 'action', s = raw;
+    const m = s.match(/^\u0001([NDPQMIA])/);
+    if (m) { kind = kinds[m[1]]; s = s.slice(2); }
+    s = s.replace(/\u0001[NDPQMIA]/g, '');
+    if (kind !== 'image' && kind !== 'media') s = s.replace(/[ \t ]+/g, ' ').trim();
+    if (kind === 'action' && s.replace(/^(\u0002e[^\u0003]*\u0003)+/, '').charAt(0) === '\u0005') kind = 'name';
+    s = s.replace(/\u0005/g, '');
+    if (!s.replace(/\u0002[^\u0003]*\u0003/g, '').trim() && kind !== 'image') return;
+    if (kind === 'dialogue' && /^\(.*\)$/.test(s)) kind = 'paren';
+    const prev = lines[lines.length - 1];
+    if (kind === 'action' && prev && (prev.kind === 'name' || prev.kind === 'paren')) kind = 'dialogue';
+    if (kind === 'media' && prev && prev.kind === 'media' && prev.text === s) return;
+    lines.push({ kind: kind, text: s });
+  });
+  return { lines: lines, notes: notes, label: label };
+}
+// сноска: текст и картинки
+function noteRich_(h) {
+  const imgs = [];
+  h.replace(/<img\b[^>]*\bsrc="([^"]+)"/gi, function (m, src) { imgs.push(decode_(src)); return m; });
+  const text = decode_(h.replace(/<img\b[^>]*>/gi, ' ')
+    .replace(/<div\b[^>]*class="[^"]*player[^"]*"[\s\S]*?<\/div>\s*<\/div>/gi, ' [песня] ')
+    .replace(/<(iframe|video)\b[\s\S]*?<\/\1>/gi, ' [видео] ')
+    .replace(/<br\s*\/?>|<\/(div|p|figure)>/gi, ' ')
+    .replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+  return { text: text, imgs: imgs };
+}
+function imgTag_(src, w) {
+  if (!/^(https?:|data:image\/)/.test(src)) return '';
+  return '<img src="' + String(src).replace(/"/g, '&quot;') + '" style="max-width:' + w + 'px;width:' + w + 'px;height:auto;">';
+}
+// текст строки с маркерами → HTML: подсветка эффектов, номера сносок
+function richInline_(s) {
+  const stack = [];
+  // соседние места с одним и тем же эффектом (на сайте он часто стоит на каждом слове) — одним куском
+  const JOIN = /\u0002e([^\u0003]*)\u0003((?:(?!\u0002[ex])[\s\S])*)\u0002x\u0003([\s.,;:!?…—–«»"()-]{0,6})\u0002e\1\u0003/;
+  let g = 0;
+  while (JOIN.test(s) && g++ < 2000) s = s.replace(JOIN, '\u0002e$1\u0003$2$3');
+  return esc_(s)
+    .replace(/\u0002n(\d+)\u0003/g, '<sup style="color:#8a6d1a;">[$1]</sup>')
+    .replace(/\u0002e([^\u0003]*)\u0003|\u0002x\u0003/g, function (m, k) {
+      if (k !== undefined) { stack.push(k); return '<span style="background-color:' + (FX_COLORS[k.split(', ')[0]] || '#eeeeee') + ';">'; }
+      stack.pop();
+      return '</span>';
+    });
+}
+function richDocHtml_(meta, episodes, comments, _) {
+  const P = 'font-family:\'Courier New\',monospace;font-size:12pt;line-height:1.15;';
+  const G = 'font-family:Arial,sans-serif;font-size:9pt;color:#777777;';
+  const out = [];
+  out.push('<html><head><meta charset="utf-8"></head><body style="' + P + '">');
+  const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  const fmt = function (ts) {
+    const d = new Date(ts);
+    return Number(Utilities.formatDate(d, 'Asia/Karachi', 'd')) + ' ' + months[Number(Utilities.formatDate(d, 'Asia/Karachi', 'M')) - 1] + ' ' + Utilities.formatDate(d, 'Asia/Karachi', 'yyyy, HH:mm');
+  };
+  out.push('<p style="' + P + 'font-size:22pt;font-weight:bold;margin:0;">' + esc_(meta.work) + '</p>');
+  out.push('<p style="' + G + 'font-size:10pt;margin:4pt 0 0;">' + esc_(meta.red) + (meta.epName ? ' · ' + esc_(meta.epName) : '') + ' · на ' + esc_(fmt(Date.now())) + '</p>');
+  out.push('<p style="' + G + 'margin:6pt 0 4pt;">' + (meta.auto ? 'Документ собирается автоматически после правок на сайте: всё, что исправлено здесь, перезапишется. Править нужно на сайте. ' : '') +
+    '[1], [2]… — сноски, их текст в конце сцены. ✎ — пометки автора на полях. Подсветкой отмечены эффекты на сайте:</p>');
+  out.push('<p style="' + G + 'margin:0 0 18pt;">' + ['свечение', 'жёлтое свечение', 'тряска', 'глитч', 'рандомизация', 'цензура'].map(function (k) {
+    return '<span style="background-color:' + FX_COLORS[k] + ';color:#333333;">&nbsp;' + k + '&nbsp;</span>';
+  }).join(' ') + '</p>');
+  const eps = Object.keys(episodes || {}).map(Number).sort(function (a, b) { return a - b; });
+  eps.forEach(function (n) {
+    const ep = episodes[String(n)];
+    if (!meta.single) out.push('<h1 style="' + P + 'font-size:18pt;font-weight:bold;margin:26pt 0 10pt;">' + esc_(ep.name || ('Эпизод ' + n)) + '</h1>');
+    (ep.scenes || []).forEach(function (scene, si) {
+      if (meta.single && meta.sceneIndex != null && si !== 0) return;
+      const conv = htmlToRich_(scene.html);
+      if (conv.label) out.push('<p style="' + G + 'margin:22pt 0 2pt;">' + esc_(conv.label) + '</p>');
+      if (scene.title) out.push('<h2 style="' + P + 'font-size:13pt;font-weight:bold;margin:' + (conv.label ? '0' : '22pt') + ' 0 10pt;">' + esc_(scene.title) + '</h2>');
+      conv.lines.forEach(function (line) {
+        const t = richInline_(line.text);
+        if (line.kind === 'name') out.push('<p style="' + P + 'margin:12pt 0 0 2.2in;font-weight:bold;">' + t + '</p>');
+        else if (line.kind === 'paren') out.push('<p style="' + P + 'margin:0 1.5in 0 1.6in;font-style:italic;">' + t + '</p>');
+        else if (line.kind === 'dialogue') out.push('<p style="' + P + 'margin:0 1.4in 0 1in;">' + t + '</p>');
+        else if (line.kind === 'plaque') out.push('<p style="' + P + 'margin:12pt 0 0;font-style:italic;">' + t + '</p>');
+        else if (line.kind === 'anote') out.push('<p style="' + G + 'color:#9a5b12;margin:14pt 0 0;border-top:1px solid #e6c9a0;padding-top:3pt;">✎ ' + esc_(line.text) + '</p>');
+        else if (line.kind === 'image') out.push('<p style="margin:10pt 0 0;">' + imgTag_(line.text, 360) + '</p>');
+        else if (line.kind === 'media') {
+          const parts = line.text.split('\u0004');
+          out.push('<p style="' + G + 'font-size:10pt;margin:10pt 0 0;">' + esc_(parts[0]) + (parts[1] ? ' — <a href="' + esc_(parts[1]) + '">' + esc_(parts[1]) + '</a>' : '') + '</p>');
+        }
+        else out.push('<p style="' + P + 'margin:12pt 0 0;">' + t + '</p>');
+      });
+      if (conv.notes.length) {
+        out.push('<p style="' + G + 'margin:14pt 0 2pt;border-top:1px solid #dddddd;padding-top:4pt;">Сноски</p>');
+        conv.notes.forEach(function (note, i) {
+          out.push('<p style="' + G + 'font-size:10pt;color:#444444;margin:2pt 0 0;">[' + (i + 1) + '] ' + esc_(note.text) + '</p>');
+          note.imgs.forEach(function (src) { out.push('<p style="margin:4pt 0 0;">' + imgTag_(src, 220) + '</p>'); });
+        });
+      }
+    });
+  });
+  // обсуждения читателей — по сценам, ветками
+  const items = (comments || []).slice().sort(function (a, b) { return a.ts - b.ts; });
+  if (items.length) {
+    out.push('<h1 style="' + P + 'font-size:18pt;font-weight:bold;margin:30pt 0 6pt;">Обсуждения читателей</h1>');
+    const roots = items.filter(function (x) { return x.thread === x.id || String(x.thread).indexOf('legacy:') === 0 && !items.some(function (y) { return y.id === x.thread; }); });
+    const seen = {};
+    roots.sort(function (a, b) { return (Number(a.ep) - Number(b.ep)) || (a.scene - b.scene) || (a.ts - b.ts); }).forEach(function (r) {
+      if (seen[r.thread]) return;
+      seen[r.thread] = 1;
+      const thread = items.filter(function (x) { return x.thread === r.thread; });
+      out.push('<p style="' + G + 'font-size:10pt;margin:16pt 0 2pt;">' + esc_((episodes[String(r.ep)] && episodes[String(r.ep)].name) || ('Эпизод ' + r.ep)) + ' · ' + esc_(r.sceneTitle || ('сцена ' + (Number(r.scene) + 1))) + '</p>');
+      if (r.quote) out.push('<p style="' + P + 'font-style:italic;color:#555555;margin:0 0 4pt;border-left:2px solid #dddddd;padding-left:6pt;">«' + esc_(r.quote) + '»</p>');
+      thread.forEach(function (c, i) {
+        const body = noteRich_(String(c.html || ''));
+        out.push('<p style="font-family:Arial,sans-serif;font-size:10pt;margin:' + (i ? '6pt 0 0 0.4in' : '4pt 0 0') + ';"><b>' + esc_(c.name || 'аноним') + (c.editor ? ' (автор)' : '') + '</b> <span style="color:#888888;">· ' + esc_(fmt(c.ts)) + '</span></p>');
+        if (body.text) out.push('<p style="font-family:Arial,sans-serif;font-size:10pt;margin:1pt 0 0 ' + (i ? '0.4in' : '0') + ';">' + esc_(body.text) + '</p>');
+        body.imgs.forEach(function (src) { out.push('<p style="margin:3pt 0 0 ' + (i ? '0.4in' : '0') + ';">' + imgTag_(src, 200) + '</p>'); });
+      });
+    });
+  }
+  out.push('</body></html>');
+  return out.join('\n');
 }

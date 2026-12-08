@@ -21,14 +21,20 @@
       '<label class="xp-opt"><input type="radio" name="xp-what" value="ep" checked><span class="xp-o"><span class="xp-o-t">Весь эпизод</span><span class="xp-o-d" data-d="ep"></span><a class="xp-o-last" data-l="ep" target="_blank" rel="noopener" hidden>открыть прошлую выгрузку</a></span></label>' +
       '<label class="xp-opt"><input type="radio" name="xp-what" value="scene"><span class="xp-o"><span class="xp-o-t">Только эта сцена</span><span class="xp-o-d" data-d="scene"></span><a class="xp-o-last" data-l="scene" target="_blank" rel="noopener" hidden>открыть прошлую выгрузку</a></span></label>' +
     '</div>' +
-    '<p class="xp-note">Чистый текст: заголовки, действие, реплики. Без сносок, медиа и пометок. Повторная выгрузка обновит тот же документ.</p>' +
+    '<div class="xp-mode" role="radiogroup" aria-label="Вид документа">' +
+      '<label><input type="radio" name="xp-mode" value="clean" checked><span>Чистый текст</span></label>' +
+      '<label><input type="radio" name="xp-mode" value="full"><span>Полная</span></label>' +
+    '</div>' +
+    '<p class="xp-note" data-n="clean">Заголовки, действие, реплики. Без сносок, медиа, пометок и обсуждений.</p>' +
+    '<p class="xp-note" data-n="full" hidden>Всё: сноски с картинками, песни и видео ссылками, пометки на полях, обсуждения читателей. Эффекты отмечены цветной подсветкой.</p>' +
     '<button type="button" class="xp-go">Выгрузить</button>' +
     '<div class="xp-res" hidden aria-live="polite">' +
       '<div class="xp-res-st"></div>' +
       '<div class="xp-res-name"></div>' +
       '<div class="xp-res-act"><a class="xp-open" target="_blank" rel="noopener">Открыть</a><button type="button" class="xp-copy">Скопировать ссылку</button></div>' +
     '</div>' +
-    '<div class="xp-err" hidden role="alert"></div>';
+    '<div class="xp-err" hidden role="alert"></div>' +
+    '<p class="xp-auto">Повторная выгрузка обновит тот же документ. <a class="xp-live" target="_blank" rel="noopener" hidden>Документ «в работе»</a><span class="xp-live-t" hidden> этой редакции обновляется сам после правок.</span></p>';
   document.body.appendChild(pop);
   const go = pop.querySelector('.xp-go'), res = pop.querySelector('.xp-res'), err = pop.querySelector('.xp-err');
   const openA = pop.querySelector('.xp-open'), copyB = pop.querySelector('.xp-copy');
@@ -47,7 +53,8 @@
     const n = pages.slice(0, i).filter(p => titleOf(p) === title).length;
     return { i, title, key: title + '#' + n, count: pages.length };
   }
-  const keyFor = (what, sp) => what === 'ep' ? 'ep:' + currentEpisode : 'scene:' + currentEpisode + ':' + sp.key;
+  const mode = () => (pop.querySelector('input[name="xp-mode"]:checked') || {}).value || 'clean';
+  const keyFor = (what, sp) => (what === 'ep' ? 'ep:' + currentEpisode : 'scene:' + currentEpisode + ':' + sp.key) + (mode() === 'full' ? '|full' : '');
 
   function fill() {
     const sp = scenePick();
@@ -66,8 +73,15 @@
     pop.style.top = Math.round(r.bottom + 8) + 'px';
     pop.style.left = Math.round(Math.max(12, Math.min(window.innerWidth - w - 12, r.right - w))) + 'px';
   }
+  let liveAsked = false;
   function open() {
     fill();
+    if (!liveAsked) {
+      liveAsked = true;
+      apiGet('scopedoc').then(r => {
+        if (r && r.ok && r.url) { const a = pop.querySelector('.xp-live'); a.href = r.url; a.hidden = false; pop.querySelector('.xp-live-t').hidden = false; }
+      }).catch(() => {});
+    }
     res.hidden = true; err.hidden = true;
     go.disabled = false; go.textContent = 'Выгрузить';
     pop.hidden = false;
@@ -85,7 +99,11 @@
   document.addEventListener('mousedown', (e) => { if (!pop.hidden && !pop.contains(e.target) && !btn.contains(e.target)) close(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { close(); btn.focus(); } });
   window.addEventListener('resize', () => { if (!pop.hidden) place(); });
-  pop.addEventListener('change', () => { res.hidden = true; err.hidden = true; go.disabled = false; go.textContent = 'Выгрузить'; });
+  pop.addEventListener('change', () => {
+    res.hidden = true; err.hidden = true; go.disabled = false; go.textContent = 'Выгрузить';
+    pop.querySelectorAll('.xp-note').forEach(n => { n.hidden = n.dataset.n !== mode(); });
+    fill();
+  });
 
   go.addEventListener('click', async () => {
     const what = pop.querySelector('input[name="xp-what"]:checked').value;
@@ -98,7 +116,7 @@
     res.hidden = true; err.hidden = true;
     let r;
     try {
-      r = await apiPost({ action: 'export', token: getToken(), ep: currentEpisode, whole: what === 'ep', epName: epName(), sceneKey: sp.key, scenes });
+      r = await apiPost({ action: 'export', token: getToken(), ep: currentEpisode, whole: what === 'ep', full: mode() === 'full', sceneIndex: sp.i, epName: epName(), sceneKey: sp.key, scenes });
     } catch (e) { r = { ok: false, error: 'нет связи с сервером' }; }
     go.textContent = 'Выгрузить';
     go.disabled = false;

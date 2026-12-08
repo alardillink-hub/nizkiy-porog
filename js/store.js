@@ -78,8 +78,8 @@ async function enterSite(password) {
 }
 
 function apiGet(action) {
-  if (/^(content|title|media|comments|catalog)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
-  if (/^(content|title|comments)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
+  if (/^(content|title|media|comments|catalog|scopedoc)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
+  if (/^(content|title|comments|scopedoc)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
   // редактору текст приходит с пометками на полях; читателю сервер их вырезает
   if (/^content\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
@@ -336,7 +336,7 @@ async function flushSave() {
     }
     store.forceNext = false;
     store.allowEmpty = false;
-    setSaveStatus(IS_MAIN_SCOPE ? 'сохранено · гугл-док обновится через минуту' : 'сохранено', 'ok');
+    setSaveStatus('сохранено · гугл-док обновится через минуту', 'ok');
     scheduleDocSync();
   } catch (e) {
     console.error(e);
