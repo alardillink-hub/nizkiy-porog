@@ -139,7 +139,7 @@ function collectTitle() {
     // эффект «рандомизация» подменяет буквы на лету — в сохранение идёт исходный текст
     clone.querySelectorAll('[data-orig]').forEach(n => { n.textContent = n.dataset.orig; });
     clone.querySelectorAll('.local-glitch, canvas, .censor-layer').forEach(c => c.remove());
-    clone.querySelectorAll('.fx-editing').forEach(n => n.classList.remove('fx-editing'));
+    clone.querySelectorAll('.fx-editing, .glx-live').forEach(n => n.classList.remove('fx-editing', 'glx-live'));
     clone.removeAttribute('contenteditable');
     return { text: (clone.textContent || el.value || '').trim(), x: o.x, y: o.y, html: clone.innerHTML };
   };

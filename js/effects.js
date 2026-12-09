@@ -319,6 +319,17 @@ function drawRealGlitch(g) {
 // Настоящий текст остаётся на месте (выделяется, ищется, читается вслух) — пока идёт
 // глитч, его заливка прозрачная. Картинки этот код не трогает: их глитч — в imagefx.js.
 const localGlitches = new Map();
+// Защита от «отпечатков» в браузере (Firefox, Brave, расширения) может отдавать пустой или зашумлённый холст:
+// тогда глитч буквами не рисуем, текст остаётся обычным.
+const TG_READBACK = (() => {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 4;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = 'rgb(200,40,120)'; x.fillRect(0, 0, 2, 4);
+    const d = x.getImageData(0, 0, 4, 4).data;
+    return Math.abs(d[0] - 200) < 8 && Math.abs(d[1] - 40) < 8 && d[3] > 240 && d[11] < 8;
+  } catch (e) { return false; }
+})();
 const TG_FRAME_MS = 120;
 function lineBox(el) {
   return el.closest('.action-line, .dialogue-line, .name, .scene-title, .scene-inner, .credits-text, p') || el.parentElement || el;
@@ -333,6 +344,7 @@ function attachLocalGlitch(el, source) {
     : (el.tagName === 'IMG' ? el : (el.classList?.contains('insert-wrap') ? el.querySelector('img') : null));
   if (img || el.classList?.contains('insert-wrap')) { if (img && window.ImageFx) ImageFx.sync(img); return; }
   if (localGlitches.has(el)) return;
+  el.classList.remove('glx-live'); // класс мог попасть в сохранённый текст — без холста он только прячет буквы
   const canvas = document.createElement('canvas');
   canvas.className = 'local-glitch';
   canvas.setAttribute('aria-hidden', 'true');
@@ -402,6 +414,9 @@ function tgBuild(st) {
     const a = im[i + 3] / 255;
     base[i] = im[i] * a; base[i + 1] = im[i + 1] * a; base[i + 2] = im[i + 2] * a; base[i + 3] = im[i + 3];
   }
+  let ink = 0;
+  for (let i = 3; i < im.length; i += 16) if (im[i] > 24 && ++ink > 8) break;
+  st.ink = ink > 8 || !/\S/.test(el.textContent);
   st.base = base; st.bw = c.width; st.bh = c.height; st.dpr = dpr; st.cssW = w; st.cssH = h; st.rw = Math.ceil(r.width); st.rh = Math.ceil(r.height);
   st.lines = rects.length; st.dirty = false;
   st.bg = (() => { for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const m = getComputedStyle(n).backgroundColor.match(/rgba?\(([^)]+)\)/); if (m) { const v = m[1].split(',').map(parseFloat); if (v.length < 4 || v[3] > 0.5) return v; } } return [17, 17, 19]; })();
@@ -518,9 +533,11 @@ function tgRender(st, g) {
   if (g.sort * g.amt > 0.003) pass((s, d) => tgSort(s, d, Wc, H, g.sort * g.amt, rand, dpr));
   if (g.rot * g.amt > 0.003) pass((s, d) => tgCorrupt(s, d, Wc, H, g.rot * g.amt, rand, dpr, st.bg));
   const out = st.img.data;
+  let ink = 0;
   for (let i = 0; i < N; i += 4) {
     const a = from[i + 3];
     if (a < 1) { out[i + 3] = 0; continue; }
+    if (a > 24) ink++;
     const k = 255 / a;
     out[i] = from[i] * k; out[i + 1] = from[i + 1] * k; out[i + 2] = from[i + 2] * k; out[i + 3] = a;
   }
@@ -528,6 +545,7 @@ function tgRender(st, g) {
   if (c.width !== Wc || c.height !== H) { c.width = Wc; c.height = H; }
   c.getContext('2d').putImageData(st.img, 0, 0);
   st.M = M;
+  return ink > 8;
 }
 function tgParams(el) {
   const v = (k, dflt) => { const x = el.dataset[k]; return x === undefined || x === '' || isNaN(+x) ? dflt : +x; };
@@ -563,9 +581,17 @@ function tickLocalGlitches() {
       if (st.on) { st.on = false; st.canvas.style.opacity = '0'; el.classList.remove('glx-live'); }
       return;
     }
-    if (st.dirty || Math.abs(Math.ceil(r.width) - st.rw) > 1 || Math.abs(Math.ceil(r.height) - st.rh) > 1 || el.getClientRects().length !== st.lines) tgBuild(st);
-    if (!st.base) return;
-    tgRender(st, g);
+    if (st.dirty || Math.abs(Math.ceil(r.width) - st.rw) > 1 || Math.abs(Math.ceil(r.height) - st.rh) > 1 || el.getClientRects().length !== st.lines || (!st.ink && now > (st.retry || 0))) {
+      try { tgBuild(st); } catch (e) { st.base = null; el.classList.remove('glx-live'); }
+      if (!st.ink) st.retry = now + 1500;
+    }
+    // растр не получился (браузер не дал прочитать холст, шрифт не успел, текст вне вёрстки) —
+    // показываем настоящий текст без эффекта, а не пустое место
+    const hide = () => { if (st.on) { st.on = false; st.canvas.style.opacity = '0'; } el.classList.remove('glx-live'); };
+    if (!st.base || !st.ink || !TG_READBACK) { hide(); return; }
+    let drawn = false;
+    try { drawn = tgRender(st, g); } catch (e) { drawn = false; }
+    if (!drawn) { hide(); return; }
     const hr = st.host.getBoundingClientRect();
     const c = st.canvas;
     c.style.left = (r.left - hr.left - st.M - st.host.clientLeft) + 'px';
