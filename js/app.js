@@ -523,6 +523,14 @@ document.addEventListener('keydown', e => {
     if (!editorMode) editorToggle?.click();
   }
 });
+// на планшете без клавиатуры сочетания нет: адрес сайта с #edit на конце открывает вход в редактор
+function editorFromHash() {
+  if (!/^#edit$/i.test(location.hash)) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  setTimeout(() => { if (!editorMode) editorToggle?.click(); }, 400);
+}
+window.addEventListener('hashchange', editorFromHash);
+setTimeout(editorFromHash, 0);
 if (editorToggle) editorToggle.addEventListener('click', () => {
   if (editorMode) return;
   if (hasToken()) { enterEditor(); checkTokenInBackground(); return; }

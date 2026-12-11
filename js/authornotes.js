@@ -63,6 +63,22 @@
       placeAdd(el, inner);
     });
   });
+  // сенсорный экран: мыши нет — «+» встаёт у строки, где стоит курсор
+  let lastKey = 0;
+  document.addEventListener('keydown', () => { lastKey = Date.now(); }, true);
+  document.addEventListener('selectionchange', () => {
+    if (!window.matchMedia('(hover: none)').matches || !on() || pop.classList.contains('open')) return;
+    if (Date.now() - lastKey < 800) return; // печатают — не мельтешим
+    const sel = window.getSelection();
+    const inner = currentInner();
+    if (!inner || !sel || !sel.rangeCount || !inner.contains(sel.anchorNode)) return;
+    const rr = sel.getRangeAt(0).getBoundingClientRect();
+    const y = rr.height ? rr.top + rr.height / 2 : (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement).getBoundingClientRect().top + 8;
+    const el = rowAt(inner, y);
+    if (!el) return;
+    row = el;
+    placeAdd(el, inner);
+  });
   box.addEventListener('scroll', () => { add.hidden = true; }, true);
   document.addEventListener('keydown', (e) => { if (!pop.contains(e.target)) add.hidden = true; });
 

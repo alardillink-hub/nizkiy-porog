@@ -245,7 +245,8 @@
     const span = findSpan(it);
     if (!span) { render(); return; }
     markCurrent(keyOf(it));
-    if (narrow()) close();
+    // правка сноски открывается справа: на экранах уже 1500 px двум панелям и тексту места не хватит
+    if (narrow() || (edit && window.innerWidth < 1500)) close();
     setTimeout(() => {
       // страница сцены может ещё ехать (переход между сценами) — считаем от неё, а не от экрана
       const page = span.closest('.scene-page');

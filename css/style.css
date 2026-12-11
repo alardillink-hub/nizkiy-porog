@@ -399,6 +399,8 @@ em { font-style: italic; }
 #note-panel h3 { color: var(--accent); margin-bottom: 1rem; font-size: 1.1rem; }
 #note-content { line-height: 1.6; color: #ddd; }
 #main.note-open { margin-right: 380px; transition: margin-right 0.4s; }
+/* планшеты: колонке текста не хватит места рядом с панелью — панель ложится поверх */
+@media (max-width: 1099px) { #main.note-open { margin-right: 0; } }
 /* места в тексте, к которым есть обсуждение; видны, когда включены комментарии */
 .comment-mark, .cm-anchor { border-bottom: none; cursor: inherit; }
 body.comments-on .comment-mark, body.comments-on .cm-anchor {
@@ -1353,7 +1355,8 @@ html[data-theme="light"] #editor-group .top-ico.is-on { color: #7a5f12 !importan
   font-size: 0.75rem; letter-spacing: 0; text-transform: none; white-space: nowrap;
   padding: 0.3rem 0.5rem; opacity: 0; pointer-events: none; transition: opacity 0.15s; z-index: 80;
 }
-#editor-group [data-tip]:hover::after, #editor-group [data-tip]:focus-visible::after { opacity: 1; transition-delay: 0.35s; }
+@media (hover: hover) { #editor-group [data-tip]:hover::after { opacity: 1; transition-delay: 0.35s; } }
+#editor-group [data-tip]:focus-visible::after { opacity: 1; transition-delay: 0.35s; }
 html[data-theme="light"] #editor-group [data-tip]::after { background: #fbfaf6; color: #2a2925; border-color: #d8d3c6; }
 #fx-toggle::after { content: attr(data-tip); }
 #editor-toggle { position: relative; top: auto; }
@@ -2170,3 +2173,28 @@ html[data-theme="light"] .fi-card[data-type="technique"] .fi-word { color: #3f64
 html[data-theme="light"] .rt-stars-on, html[data-theme="light"] .rt-bar span { color: #7a5f12; background-color: transparent; }
 html[data-theme="light"] .rt-bar span { background: #7a5f12; }
 html[data-theme="light"] .rt-row.is-open .rt-row-name, html[data-theme="light"] .rt-chip:hover { color: #7a5f12; }
+
+
+/* ── Планшеты и сенсорные экраны ─────────────────────────── */
+/* панель форматирования не шире экрана: лишнее переносится на вторую строку */
+#toolbar { max-width: calc(100vw - 16px); flex-wrap: wrap; }
+/* стрелки сцен в редакторе поднимаются над нижней строкой «отменить / сохранено» */
+body.editor-mode .nav-arrows { bottom: 4.6rem; }
+/* текст, уезжающий под верхние кнопки, растворяется, а не наползает на них */
+#scene-container::after {
+  content: ''; position: absolute; left: 0; right: 14px; top: 0; height: 4.2rem; z-index: 11; pointer-events: none;
+  background: linear-gradient(var(--bg) 68%, transparent);
+}
+/* без мыши кнопки карточек и строк видны сразу */
+@media (hover: none) {
+  .fi-act, .rt-go { opacity: 1; }
+  .fn-body .note-media .media-tools { opacity: 1; }
+  .fxs-grip { opacity: 0.85; }
+}
+/* сноски + правка сноски вместе: на средних экранах колонка текста не сжимается в полоску */
+@media (max-width: 1499px) { #main.fi-open.note-open { margin-left: 0; } }
+/* пальцу нужна зона касания побольше, чем у мелких текстовых ссылок */
+@media (pointer: coarse) {
+  .fi-word, .fi-more, .np-link, .sb-home, .xp-live { padding-block: 8px; margin-block: -8px; }
+  .fi-more { margin-top: -2px; }
+}
