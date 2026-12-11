@@ -1765,6 +1765,10 @@ function saveRating(stars, comment) {
   try { safeLS.setItem(RATINGS_KEY, JSON.stringify(ratings)); } catch(e) {}
   console.log('Rating saved:', entry);
 
+  // на сервер сайта — отсюда оценки видит редактор (панель «Оценки»)
+  apiPost({ action: 'rate', key: accessKey(), token: hasToken() ? getToken() : undefined,
+    item: { ep: currentEpisode, scene: ratingSceneIdx, sceneTitle: entry.sceneTitle, stars, comment: entry.comment, name: entry.reader, version } })
+    .then(r => { if (r && r.ok && window.Ratings) Ratings.added(r.item); }).catch(() => {});
   // Send to Google Sheet if webapp URL is set
   if (SHEET_WEBAPP_URL) {
     fetch(SHEET_WEBAPP_URL, {

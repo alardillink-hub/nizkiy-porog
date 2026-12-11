@@ -79,12 +79,12 @@ async function enterSite(password) {
 
 function apiGet(action) {
   if (/^(content|title|media|comments|catalog|scopedoc)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
-  if (/^(content|title|comments|scopedoc)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
+  if (/^(content|title|comments|scopedoc|ratings)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
   // редактору текст приходит с пометками на полях; читателю сервер их вырезает
   if (/^content\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
 }
-const SCOPED_ACTIONS = ['save', 'delete_episode', 'comment', 'export'];
+const SCOPED_ACTIONS = ['save', 'delete_episode', 'comment', 'export', 'rate'];
 function apiPost(body) {
   if (!IS_MAIN_SCOPE && body && SCOPED_ACTIONS.includes(body.action) && !body.scope) body.scope = SCOPE;
   return fetch(API_URL, {

@@ -261,6 +261,7 @@
   // ── Открытие, события ────────────────────────────────────
 
   function open() {
+    window.Ratings && Ratings.close();
     document.getElementById('scenes-panel')?.classList.remove('open');
     document.getElementById('menu')?.classList.remove('open');
     if (typeof layoutSidePanels === 'function') layoutSidePanels();
@@ -275,7 +276,7 @@
   function close() {
     if (panel.hidden) return;
     panel.classList.remove('open');
-    document.getElementById('main')?.classList.remove('fi-open');
+    if (!(window.Ratings && Ratings.isOpen())) document.getElementById('main')?.classList.remove('fi-open');
     btn.classList.remove('is-on');
     btn.setAttribute('aria-expanded', 'false');
     setTimeout(() => { if (!panel.classList.contains('open')) { panel.hidden = true; unmountBodies(); list.innerHTML = ''; } }, 320);

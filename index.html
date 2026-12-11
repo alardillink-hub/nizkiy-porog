@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
 <link rel="preload" href="fonts/courier-prime.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=90">
+<link rel="stylesheet" href="css/style.css?v=91">
 <style>#title-screen .title-block,#title-screen .enter-block{opacity:0}html.title-ready #title-screen .title-block,html.title-ready #title-screen .enter-block{opacity:1}</style></head>
 <body>
 <div id="align-guides" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:110;"></div>
@@ -56,6 +56,7 @@
   <button id="fx-toggle" class="top-ico is-on" type="button" aria-pressed="true" aria-label="эффекты в тексте: включены" data-tip="эффекты включены"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.2c.7 3.4 1.6 4.3 5 5-3.4.7-4.3 1.6-5 5-.7-3.4-1.6-4.3-5-5 3.4-.7 4.3-1.6 5-5z"/><path d="M14 12.2c.25 1.2.6 1.55 1.8 1.8-1.2.25-1.55.6-1.8 1.8-.25-1.2-.6-1.55-1.8-1.8 1.2-.25 1.55-.6 1.8-1.8z"/></svg></button>
   <button id="theme-toggle" class="top-ico" type="button" aria-label="включить светлую тему" data-tip="светлая тема"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="i-moon"><path d="M14.5 11.2A6 6 0 0 1 6.8 3.5a6 6 0 1 0 7.7 7.7z"/></g><g class="i-sun"><circle cx="9" cy="9" r="3.2"/><path d="M9 1.8v1.6M9 14.6v1.6M1.8 9h1.6M14.6 9h1.6M3.9 3.9l1.1 1.1M13 13l1.1 1.1M14.1 3.9 13 5M5 13l-1.1 1.1"/></g></svg></button>
   <button id="comments-toggle" class="top-ico" type="button" aria-pressed="false" aria-label="комментарии читателей: скрыты" data-tip="показать комментарии"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.2h12v7.6H8.2L5 14.6v-2.8H3z"/><path class="i-off" d="M2.5 2.5l13 13"/></svg></button>
+  <button id="ratings-btn" class="top-ico" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="rt-panel" aria-label="оценки сцен" data-tip="оценки сцен"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M9 2.4l1.95 4.1 4.45.55-3.27 3.08.84 4.42L9 12.4l-3.97 2.15.84-4.42L2.6 7.05l4.45-.55z"/></svg></button>
   <button id="fnindex-btn" class="top-ico" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="fn-index" aria-label="все сноски" data-tip="все сноски"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4.5h7.3M7.5 9h7.3M7.5 13.5h7.3"/><path d="M3.6 3v3M2.3 3.75l2.6 1.5M2.3 5.25l2.6-1.5"/><circle cx="3.6" cy="9" r=".55" fill="currentColor"/><circle cx="3.6" cy="13.5" r=".55" fill="currentColor"/></svg></button>
   <button id="export-btn" class="top-ico" type="button" hidden aria-haspopup="dialog" aria-expanded="false" aria-label="выгрузить в Google Документ" data-tip="в Google Документ"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.2H5a1.3 1.3 0 0 0-1.3 1.3v11a1.3 1.3 0 0 0 1.3 1.3h8a1.3 1.3 0 0 0 1.3-1.3V6z"/><path d="M10.5 2.2V6h3.8"/><path d="M9 13.2V8.4M6.9 10.4 9 8.3l2.1 2.1"/></svg></button>
   <button id="gate-edit-btn" hidden>заставка</button>
@@ -305,9 +306,9 @@
 
 <script src="js/effects.js?v=35"></script>
 <script src="js/imagefx.js?v=2"></script>
-<script src="js/store.js?v=23"></script>
+<script src="js/store.js?v=24"></script>
 <script src="js/format.js?v=6"></script>
-<script src="js/app.js?v=146"></script>
+<script src="js/app.js?v=147"></script>
 <script src="js/notes.js?v=13"></script>
 <script src="js/comments.js?v=1"></script>
 <script src="js/bookmark.js?v=10"></script>
@@ -317,7 +318,8 @@
 <script src="js/export.js?v=4"></script>
 <script src="js/works.js?v=2"></script>
 <script src="js/images.js?v=2"></script>
-<script src="js/fnindex.js?v=1"></script>
+<script src="js/fnindex.js?v=2"></script>
+<script src="js/ratings.js?v=1"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>

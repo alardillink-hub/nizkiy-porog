@@ -38,6 +38,9 @@ const BACKUP_KEEP = 72;
 const MEDIA_FOLDER = 'Низкий порог — медиа';
 const MEDIA_MAX = 35 * 1024 * 1024;   // Google ограничивает размер запроса к скрипту
 const COMMENTS_NAME = 'Низкий порог — комментарии.json';
+const RATINGS_NAME = 'Низкий порог — оценки сцен.json';
+// старые оценки уходили только в таблицу «Низкий порог: отзывы» — забираем их оттуда один раз
+const RATINGS_SHEET_ID = '1Y_f6Kvr8OWtYmrUuG3elL1qE64Tz43kU7ukc4EgiGA4';
 const COMMENTS_BACKUP_FOLDER = 'Низкий порог — резервные копии комментариев';
 const COMMENT_MAX = 1500000;          // один комментарий с картинками, символов HTML
 
@@ -69,6 +72,11 @@ function doGet(e) {
   if (action === 'title') return json_(workTitle_(workOf_(scopeOf_(prm.scope))) || {});
   if (action === 'media') return json_(media_(prm.id));
   if (action === 'comments') return json_(listComments_(prm.ep, scopeOf_(prm.scope)));
+  // оценки сцен видит только редактор
+  if (action === 'ratings') {
+    if (!(prm.token && checkToken_(prm.token))) return json_({ ok: false, error: 'auth' });
+    return json_(listRatings_(scopeOf_(prm.scope)));
+  }
   if (action === 'status') return json_({
     ok: true,
     docBuiltAt: Number(PROPS.getProperty('DOC_BUILT_AT') || 0),
@@ -97,6 +105,7 @@ function doPost(e) {
       case 'export':         return json_(authed_(b, export_));
       case 'catalog':        return json_(authed_(b, catalogOp_));
       case 'comment':        return json_(addComment_(b));
+      case 'rate':           return json_(addRating_(b));
       case 'comment_delete': return json_(authed_(b, deleteComment_));
     }
     return json_({ ok: false, error: 'unknown' });
@@ -471,6 +480,88 @@ function addComment_(b) {
     lock.releaseLock();
   }
 }
+// ── Оценки сцен ──────────────────────────────────────────
+function ratingsFile_() {
+  const id = PROPS.getProperty('RATINGS_ID');
+  if (id) {
+    try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {}
+  }
+  const f = DriveApp.createFile(RATINGS_NAME, JSON.stringify({ items: [] }), 'application/json');
+  PROPS.setProperty('RATINGS_ID', f.getId());
+  return f;
+}
+function readRatings_() {
+  try {
+    const r = JSON.parse(ratingsFile_().getBlob().getDataAsString('UTF-8'));
+    if (!Array.isArray(r.items)) r.items = [];
+    return r;
+  } catch (e) { return { items: [] }; }
+}
+function writeRatings_(r) { ratingsFile_().setContent(JSON.stringify(r)); }
+function cleanRating_(it, scope, editor) {
+  const stars = Math.round(Number(it.stars));
+  if (!(stars >= 1 && stars <= 5)) return null;
+  const html = String(it.comment || '');
+  return {
+    id: Utilities.getUuid().slice(0, 12),
+    scope: scope,
+    ep: String(it.ep || it.episode || ''),
+    scene: Number(it.scene),
+    sceneTitle: String(it.sceneTitle || '').slice(0, 200),
+    stars: stars,
+    html: html.length > COMMENT_MAX ? html.slice(0, COMMENT_MAX) : html,
+    name: String(it.name || it.reader || 'аноним').slice(0, 60),
+    version: String(it.version || '').slice(0, 12),
+    editor: !!editor,
+    ts: Number(it.ts) || Date.now()
+  };
+}
+function addRating_(b) {
+  const editor = !!checkToken_(b.token);
+  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  const item = cleanRating_(b.item || {}, scopeOf_(b.scope), editor);
+  if (!item) return { ok: false, error: 'stars' };
+  item.ts = Date.now();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const r = readRatings_();
+    r.items.push(item);
+    writeRatings_(r);
+    return { ok: true, item: item };
+  } finally { lock.releaseLock(); }
+}
+// разовый перенос оценок из таблицы (столбцы: время, читатель, версия, эпизод, сцена, название, звёзды, комментарий, тип)
+function importSheetRatings_(r) {
+  if (r.imported) return false;
+  r.imported = true;
+  try {
+    const url = 'https://docs.google.com/spreadsheets/d/' + RATINGS_SHEET_ID + '/export?format=csv';
+    const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (res.getResponseCode() !== 200) return true;
+    const rows = Utilities.parseCsv(res.getContentText('UTF-8'));
+    rows.slice(1).forEach(function (row) {
+      if (row[8] && row[8] !== 'rating') return;
+      const it = cleanRating_({ ts: Date.parse(row[0]) || 0, name: row[1], version: row[2], ep: row[3],
+        scene: row[4] === '' ? NaN : Number(row[4]), sceneTitle: row[5], stars: row[6], comment: row[7] }, DEFAULT_SCOPE, false);
+      if (!it) return;
+      it.fromSheet = true;
+      const dup = r.items.some(function (x) { return x.ts === it.ts && x.name === it.name && x.stars === it.stars; });
+      if (!dup) r.items.push(it);
+    });
+  } catch (e) {}
+  return true;
+}
+function listRatings_(scope) {
+  let r = readRatings_();
+  if (!r.imported) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { r = readRatings_(); if (importSheetRatings_(r)) writeRatings_(r); } finally { lock.releaseLock(); }
+  }
+  return { ok: true, items: r.items.filter(function (x) { return (x.scope || DEFAULT_SCOPE) === scope; }) };
+}
+
 function deleteComment_(b) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
