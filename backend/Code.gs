@@ -106,6 +106,7 @@ function doPost(e) {
       case 'catalog':        return json_(authed_(b, catalogOp_));
       case 'comment':        return json_(addComment_(b));
       case 'rate':           return json_(addRating_(b));
+      case 'here':           return json_(presenceBeat_(b));
       case 'comment_delete': return json_(authed_(b, deleteComment_));
     }
     return json_({ ok: false, error: 'unknown' });
@@ -480,6 +481,59 @@ function addComment_(b) {
     lock.releaseLock();
   }
 }
+// ── Кто сейчас на сайте ──────────────────────────────────
+// Каждая открытая вкладка раз в полминуты сообщает, где она; данные живут в кэше 2 минуты и никуда не пишутся.
+// Редактор получает список; за кем он «следит», тот шлёт отметки чаще.
+const PR_TTL = 120;
+function prIndex_(cache) { try { return JSON.parse(cache.get('pr:index') || '[]'); } catch (e) { return []; } }
+function presenceBeat_(b) {
+  const editor = !!checkToken_(b.token);
+  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  const sid = String(b.sid || '').replace(/[^\w-]/g, '').slice(0, 24);
+  if (sid.length < 8) return { ok: false, error: 'sid' };
+  const cache = CacheService.getScriptCache();
+  const st = b.state || {};
+  const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const rec = {
+    sid: sid, editor: editor, ts: Date.now(),
+    name: clip(st.name, 60), scope: clip(st.scope, 60), ep: Number(st.ep) || 0, epName: clip(st.epName, 80),
+    scene: Number(st.scene) || 0, sceneTitle: clip(st.sceneTitle, 160), scenes: Number(st.scenes) || 0,
+    line: Number(st.line) || 0, lineOff: Number(st.lineOff) || 0, progress: Number(st.progress) || 0,
+    note: st.note ? { word: clip(st.note.word, 80), k: Number(st.note.k) || 0 } : null,
+    panel: clip(st.panel, 20), idle: !!st.idle, device: clip(st.device, 10), screen: clip(st.screen, 20),
+    gate: !!st.gate
+  };
+  if (b.bye) { cache.remove('pr:' + sid); return { ok: true }; }
+  cache.put('pr:' + sid, JSON.stringify(rec), PR_TTL);
+  const idx = prIndex_(cache);
+  if (idx.indexOf(sid) < 0) {
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(5000)) {
+      try { const i2 = prIndex_(cache); if (i2.indexOf(sid) < 0) { i2.push(sid); cache.put('pr:index', JSON.stringify(i2.slice(-200)), 21600); } }
+      finally { lock.releaseLock(); }
+    }
+  }
+  const out = { ok: true, watched: !!cache.get('pw:' + sid) };
+  if (editor) {
+    if (b.watch) cache.put('pw:' + String(b.watch).replace(/[^\w-]/g, ''), '1', 20);
+    if (b.list) {
+      const keys = prIndex_(cache).map(function (s) { return 'pr:' + s; });
+      const got = keys.length ? cache.getAll(keys) : {};
+      const now = Date.now(), people = [], alive = [];
+      prIndex_(cache).forEach(function (s) {
+        const v = got['pr:' + s];
+        if (!v) return;
+        alive.push(s);
+        if (s === sid) return;
+        try { const r = JSON.parse(v); r.age = Math.round((now - r.ts) / 1000); people.push(r); } catch (e) {}
+      });
+      if (alive.length < keys.length) cache.put('pr:index', JSON.stringify(alive), 21600);
+      out.people = people;
+    }
+  }
+  return out;
+}
+
 // ── Оценки сцен ──────────────────────────────────────────
 function ratingsFile_() {
   const id = PROPS.getProperty('RATINGS_ID');

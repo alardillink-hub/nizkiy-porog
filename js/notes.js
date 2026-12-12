@@ -137,6 +137,7 @@
     const type = span.classList.contains('technique') ? 'technique' : 'footnote';
     readerTitle.textContent = TITLES[type];
     reader.dataset.type = type;
+    reader._span = span; // кто сейчас на сайте и что читает — presence.js
     readerBody.innerHTML = '';
     const box = normalize(span.dataset.note || '');
     while (box.firstChild) readerBody.appendChild(box.firstChild);

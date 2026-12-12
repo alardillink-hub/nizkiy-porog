@@ -2198,3 +2198,73 @@ body.editor-mode .nav-arrows { bottom: 4.6rem; }
   .fi-word, .fi-more, .np-link, .sb-home, .xp-live { padding-block: 8px; margin-block: -8px; }
   .fi-more { margin-top: -2px; }
 }
+
+/* ── Кто на сайте (редактор) ─────────────────────────────── */
+.pr-av {
+  --s: 26px; --c: #c9a227;
+  display: inline-grid; place-items: center; flex: none;
+  width: var(--s); height: var(--s); border-radius: 50%;
+  font-size: calc(var(--s) * 0.42); font-weight: 700; line-height: 1; letter-spacing: 0;
+  color: #141416; background: var(--c);
+  box-shadow: 0 0 0 2px var(--note-bg, #141416);
+}
+.pr-av.is-idle { opacity: 0.4; }
+.pr-av.is-followed { box-shadow: 0 0 0 2px var(--note-bg, #141416), 0 0 0 4px var(--c); }
+.pr-more { --c: var(--np-line-strong); color: var(--np-ink); font-size: 10px; }
+#pr-stack {
+  display: inline-flex; align-items: center; padding: 0 4px 0 0; margin-right: 4px;
+  height: 2.2rem; background: none; border: 0; cursor: pointer; border-radius: 15px;
+}
+#pr-stack[hidden] { display: none; }
+#pr-stack .pr-av + .pr-av { margin-left: -7px; }
+#pr-stack:hover .pr-av { transform: translateY(-1px); }
+#pr-stack .pr-av { transition: transform 0.15s; }
+#pr-stack:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pr-none { font-size: 0.72rem; color: var(--np-dim); letter-spacing: 0.04em; }
+#pr-pop {
+  position: fixed; z-index: 140; width: 340px; max-width: calc(100vw - 16px); max-height: 70vh; overflow-y: auto;
+  padding: 14px 16px 10px; background: var(--note-bg); border: 1px solid var(--np-line-strong); border-radius: 6px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+#pr-pop[hidden] { display: none; }
+.pr-pop-head { font-size: 0.8rem; color: var(--np-dim); margin-bottom: 6px; }
+.pr-empty { margin: 8px 0 8px; font-size: 0.85rem; line-height: 1.5; color: var(--np-dim); }
+.pr-row { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--np-line); }
+.pr-row:first-of-type { border-top: 0; }
+.pr-row.is-idle .pr-row-text { opacity: 0.6; }
+.pr-row-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.pr-name { font-weight: 700; font-size: 0.9rem; color: var(--np-ink); }
+.pr-where { font-size: 0.78rem; color: var(--np-ink); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-doing { font-size: 0.72rem; color: var(--np-dim); }
+.pr-bar { height: 3px; margin: 3px 0 2px; border-radius: 2px; background: var(--np-line); overflow: hidden; }
+.pr-bar span { display: block; height: 100%; border-radius: 2px; transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.pr-watch { flex: none; align-self: center; min-height: 28px; padding: 0 10px; font-size: 0.75rem; }
+.pr-row.is-followed .pr-watch { border-color: var(--accent); color: var(--accent); }
+.pr-dots { display: inline-flex; margin-left: 8px; vertical-align: middle; }
+.pr-dots .pr-av + .pr-av { margin-left: -5px; }
+/* слежение: рамка цвета читателя по краю экрана и плашка сверху */
+#pr-frame {
+  --c: #c9a227;
+  position: fixed; inset: 0; z-index: 130; pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--c);
+}
+#pr-frame.is-idle { box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--c) 40%, transparent); }
+#pr-frame[hidden], #pr-pill[hidden] { display: none; }
+#pr-pill {
+  --c: #c9a227;
+  position: fixed; z-index: 131; left: 50%; bottom: 4.6rem; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px);
+  padding: 6px 6px 6px 8px; border-radius: 22px;
+  background: var(--note-bg); border: 1px solid var(--c); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.82rem; color: var(--np-ink);
+}
+.pr-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-pill-text b { color: var(--c); }
+.pr-pill-stop {
+  flex: none; min-height: 30px; padding: 0 12px; border-radius: 16px; cursor: pointer;
+  font: inherit; font-size: 0.75rem; color: var(--np-ink); background: none; border: 1px solid var(--np-line-strong);
+}
+.pr-pill-stop:hover { border-color: var(--c); color: var(--c); }
+.pr-pill-stop:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-theme="light"] #pr-pop { box-shadow: 0 14px 40px rgba(0, 0, 0, 0.14); }
+html[data-theme="light"] .pr-pill-text b { filter: brightness(0.7); }
