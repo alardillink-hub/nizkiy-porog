@@ -319,6 +319,7 @@ function drawRealGlitch(g) {
 // Настоящий текст остаётся на месте (выделяется, ищется, читается вслух) — пока идёт
 // глитч, его заливка прозрачная. Картинки этот код не трогает: их глитч — в imagefx.js.
 const localGlitches = new Map();
+const TG_OWN = '.fx-shake, .fx-scramble, .fx-censor, .fx-glitch, [data-shake], [data-scramble], [data-censor], [data-glitch]';
 // Защита от «отпечатков» в браузере (Firefox, Brave, расширения) может отдавать пустой или зашумлённый холст:
 // тогда глитч буквами не рисуем, текст остаётся обычным.
 const TG_READBACK = (() => {
@@ -358,8 +359,12 @@ function attachLocalGlitch(el, source) {
   // своя смена класса glx-live (эффект прячет настоящий текст) — не правка, растр не пересобираем
   const clsKey = () => (el.getAttribute('class') || '').split(/\s+/).filter(c => c && c !== 'glx-live').sort().join(' ');
   st.cls = clsKey();
+  // внутри — слово со своим «живым» эффектом (дрожание, шифровка, свой глитч, цензура): оно рисуется само,
+  // его покадровые перемены растр глитча не пересобирают
+  const ownLive = n => { const e = n.nodeType === 1 ? n : n.parentElement; const o = e && e.closest(TG_OWN); return !!o && o !== el && el.contains(o); };
   st.mo = new MutationObserver(ms => {
-    if (ms.every(m => m.target === canvas || (m.type === 'attributes' && m.attributeName === 'class' && m.target === el && clsKey() === st.cls))) return;
+    if (ms.every(m => m.target === canvas || (m.type === 'attributes' && m.attributeName === 'class' && m.target === el && clsKey() === st.cls)
+      || (ownLive(m.target) && !(m.type === 'attributes' && m.attributeName === 'class')))) return;
     st.cls = clsKey();
     mark();
   });
@@ -386,6 +391,8 @@ function tgBuild(st) {
   for (let n; (n = walker.nextNode());) {
     const pe = n.parentElement;
     if (!pe || pe.closest('canvas, .footnote-mark, sup')) continue;
+    const own = pe.closest(TG_OWN);
+    if (own && own !== el && el.contains(own)) continue; // слово со своим живым эффектом рисуется само
     const cs = getComputedStyle(pe);
     cx.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
     cx.fillStyle = cs.color;

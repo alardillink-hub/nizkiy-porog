@@ -2666,9 +2666,17 @@ function fxWrap(range) {
 function fxHostFromRange(range) {
   const pick = h => (h && h.tagName !== 'IMG' && !h.classList.contains('insert-wrap') ? h : null);
   const elOf = n => (n && n.nodeType === 3 ? n.parentElement : n);
-  let h = pick(elOf(range.startContainer)?.closest?.(FX_HOST_SEL));
+  // выделение внутри текста с эффектом: если выделена лишь часть (слово в абзаце с глитчем) —
+  // это не тот же блок, а новый кусок внутри него со своими эффектами
+  const whole = h => {
+    if (!h) return null;
+    const sel = range.toString().replace(/\s+/g, '');
+    const own = fxGroup(h).map(x => x.textContent).join('').replace(/\s+/g, '');
+    return sel.length >= own.length * 0.8 ? h : null;
+  };
+  let h = whole(pick(elOf(range.startContainer)?.closest?.(FX_HOST_SEL)));
   if (h) return h;
-  h = pick(elOf(range.commonAncestorContainer)?.closest?.(FX_HOST_SEL));
+  h = whole(pick(elOf(range.commonAncestorContainer)?.closest?.(FX_HOST_SEL)));
   if (h) return h;
   const root = elOf(range.commonAncestorContainer);
   if (!root || !root.querySelectorAll) return null;

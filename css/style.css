@@ -767,7 +767,10 @@ html[data-theme="light"] .episode-item {
 .fx-glitch, [data-glitch] {
   display: inline;
 }
-.glx-live, .glx-live * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }
+/* глитч прячет настоящие буквы; слово внутри со своим живым эффектом остаётся видимым — оно рисуется само */
+.glx-live, .glx-live *:not(:is(.fx-shake, .fx-scramble, .fx-censor, .fx-glitch, [data-shake], [data-scramble], [data-censor], [data-glitch]), :is(.fx-shake, .fx-scramble, .fx-censor, .fx-glitch, [data-shake], [data-scramble], [data-censor], [data-glitch]) *) { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }
+.glx-live :is(.fx-shake, .fx-scramble, .fx-censor, .fx-glitch, [data-shake], [data-scramble], [data-censor], [data-glitch]) { -webkit-text-fill-color: currentColor !important; }
+.glx-live .glx-live, .glx-live .glx-live * { -webkit-text-fill-color: transparent !important; text-shadow: none !important; }
 .glx-live ::selection { -webkit-text-fill-color: currentColor; }
 canvas.local-glitch { image-rendering: auto; margin: 0 !important; }
 @keyframes fxGlitch {
@@ -838,14 +841,16 @@ html[data-theme="light"] #editor-close { color: #333; }
 
 img.fx-selected { outline: 1px solid rgba(212,175,55,0.8); outline-offset: 3px; }
 
+/* табличка: приглушённое золото вдвое бледнее прежнего, обводка почти в цвет самой плашки */
 .plaque {
-  background: rgba(212, 175, 55, 0.07);
-  border: 1px solid rgba(212, 175, 55, 0.16);
+  background: rgba(172, 153, 93, 0.07);
+  border: 1px solid rgba(172, 153, 93, 0.096);
+  border-radius: 4px;
   color: inherit;
 }
 html[data-theme="light"] .plaque {
-  background: rgba(150, 120, 60, 0.13);
-  border: 1px solid rgba(140, 110, 50, 0.22);
+  background: rgba(127, 112, 82, 0.13);
+  border: 1px solid rgba(127, 112, 82, 0.13);
   color: #2a261c;
 }
 
