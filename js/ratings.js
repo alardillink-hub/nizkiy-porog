@@ -150,7 +150,9 @@
     const top = document.createElement('div'); top.className = 'rt-card-top';
     top.appendChild(starsEl(r.stars, 'rt-stars--small'));
     const who = document.createElement('span'); who.className = 'rt-who';
-    who.textContent = /^anon_/.test(r.name) ? 'аноним' : r.name || 'аноним';
+    const lb = readerLabel(r.name);
+    who.textContent = lb.name;
+    if (lb.guest) who.classList.add('is-guest');
     if (r.editor) who.textContent += ' (редактор)';
     const when = document.createElement('time'); when.className = 'rt-when';
     when.dateTime = new Date(r.ts).toISOString();

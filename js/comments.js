@@ -283,7 +283,7 @@
     if (inp && !inp.value) inp.value = n;
   }
   async function post(item, nameTyped) {
-    const name = nameTyped || savedName() || (canDelete() ? 'автор' : 'аноним');
+    const name = nameTyped || savedName() || (canDelete() ? 'автор' : guestName(getReaderId()));
     if (nameTyped) rememberName(nameTyped);
     const body = { action: 'comment', key: accessKey(), item: Object.assign({ name }, item) };
     if (canDelete()) body.token = getToken();

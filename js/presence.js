@@ -136,9 +136,9 @@
 
   const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
   const colorOf = p => COLORS[hash(p.name || p.sid) % COLORS.length];
-  const isAnon = n => !n || /^anon/.test(n);
-  const nameOf = p => isAnon(p.name) ? 'Гость ' + String(p.name || p.sid).replace(/^anon_?/, '').slice(0, 4) : p.name;
-  const initials = p => isAnon(p.name) ? '?' : p.name.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  const nameOf = p => readerLabel(p.name || 'anon_' + p.sid).name;
+  const isGuest = p => readerLabel(p.name).guest;
+  const initials = p => nameOf(p).trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
   const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c;
   const ago = s => s < 20 ? 'сейчас' : s < 60 ? s + ' с назад' : Math.round(s / 60) + ' мин назад';
   const DEV = { phone: 'телефон', tablet: 'планшет', computer: 'компьютер' };
@@ -229,7 +229,7 @@
       row.className = 'pr-row' + (p.idle ? ' is-idle' : '') + (following === p.sid ? ' is-followed' : '');
       row.appendChild(avatar(p, 32));
       const t = document.createElement('div'); t.className = 'pr-row-text';
-      const n = document.createElement('div'); n.className = 'pr-name'; n.textContent = nameOf(p) + (p.editor ? ' · редактор' : '');
+      const n = document.createElement('div'); n.className = 'pr-name' + (isGuest(p) ? ' is-guest' : ''); n.textContent = nameOf(p) + (p.editor ? ' · редактор' : '');
       const w = document.createElement('div'); w.className = 'pr-where'; w.textContent = where(p); w.title = where(p);
       const d = document.createElement('div'); d.className = 'pr-doing'; d.textContent = doing(p) + ' · ' + (DEV[p.device] || '');
       t.append(n, w);
@@ -328,7 +328,7 @@
     frame.style.setProperty('--c', colorOf(p));
     pill.appendChild(avatar(p, 22));
     const t = document.createElement('span'); t.className = 'pr-pill-text';
-    const n = document.createElement('b'); n.textContent = nameOf(p);
+    const n = document.createElement('b'); n.textContent = nameOf(p); if (isGuest(p)) n.className = 'is-guest';
     t.append(n, ' · ' + (note || doing(p)));
     pill.appendChild(t);
     const b = document.createElement('button'); b.type = 'button'; b.className = 'pr-pill-stop'; b.textContent = 'перестать';
