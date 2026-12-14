@@ -16,6 +16,7 @@
 
   // ── Каталог ───────────────────────────────────────────────
   let works = (() => { try { return JSON.parse(localStorage.getItem('np-catalog') || 'null'); } catch (e) { return null; } })();
+  let live = {}; // сколько человек сейчас в каждом произведении
   const DEFAULT = [{ id: 'np', name: 'Низкий порог', kind: 'мультфильм', type: 'text', access: 'password', reds: [{ id: 'main', name: 'Основная редакция' }] }];
   const listeners = [];
   function setWorks(w) {
@@ -82,7 +83,7 @@
       const meta = [w.kind, w.type !== 'music' && n > 1 ? n + ' ' + plural(n, 'редакция', 'редакции', 'редакций') : '', lock].filter(Boolean).join(' · ');
       return '<li class="ws-item" data-id="' + esc(w.id) + '">' +
         '<button type="button" class="ws-open"><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span><span class="ws-caret" aria-hidden="true"></span></button>' +
-        '<div class="ws-meta">' + esc(meta || ' ') + '</div>' +
+        '<div class="ws-meta">' + '<span class="ws-live" data-live-for="' + esc(w.id) + '"' + (live[w.id] ? '' : ' hidden') + '>' + liveText(live[w.id]) + '</span>' + esc(meta || ' ') + '</div>' +
         (isEditor() ? '<div class="ws-tools"><button type="button" class="ws-t" data-do="edit">изменить</button>' +
           (i > 0 ? '<button type="button" class="ws-t" data-do="up" aria-label="выше">выше</button>' : '') +
           (w.id !== 'np' ? '<button type="button" class="ws-t ws-danger" data-do="del">удалить</button>' : '') + '</div>' : '') +
@@ -372,5 +373,11 @@
     if (!(works && decide())) catalogReady.then(() => { if (!decide()) goHome(); });
   }
 
-  window.Works = { list: () => works || DEFAULT, current: curWork, find: findW, ready: catalogReady };
+  // сколько человек сейчас в каждом произведении (приходит вместе с отметками presence.js)
+  function liveText(n) { return n ? 'сейчас ' + (n === 1 ? 'читает 1' : 'читают ' + n) : ''; }
+  function setLive(c) {
+    live = c || {};
+    scr.querySelectorAll('.ws-live').forEach(el => { const n = live[el.dataset.liveFor] || 0; el.hidden = !n; el.textContent = liveText(n); });
+  }
+  window.Works = { setLive, list: () => works || DEFAULT, current: curWork, find: findW, ready: catalogReady };
 })();

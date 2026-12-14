@@ -576,7 +576,7 @@ function presenceBeat_(b) {
     line: Number(st.line) || 0, lineOff: Number(st.lineOff) || 0, progress: Number(st.progress) || 0,
     note: st.note ? { word: clip(st.note.word, 80), k: Number(st.note.k) || 0 } : null,
     panel: clip(st.panel, 20), idle: !!st.idle, device: clip(st.device, 10), screen: clip(st.screen, 20),
-    gate: !!st.gate
+    gate: !!st.gate, hidden: !!st.hidden
   };
   if (b.bye) { cache.remove('pr:' + sid); historyBeat_(cache, sid, rec, st, true); return { ok: true }; }
   cache.put('pr:' + sid, JSON.stringify(rec), PR_TTL);
@@ -590,21 +590,33 @@ function presenceBeat_(b) {
     }
   }
   const out = { ok: true, watched: !!cache.get('pw:' + sid) };
-  if (editor) {
-    if (b.watch) cache.put('pw:' + String(b.watch).replace(/[^\w-]/g, ''), '1', 20);
+  if (editor && b.watch) cache.put('pw:' + String(b.watch).replace(/[^\w-]/g, ''), '1', 20);
+  if (b.list || b.counts) {
+    const keys = prIndex_(cache).map(function (s) { return 'pr:' + s; });
+    const got = keys.length ? cache.getAll(keys) : {};
+    const now = Date.now(), all = [], alive = [];
+    prIndex_(cache).forEach(function (s) {
+      const v = got['pr:' + s];
+      if (!v) return;
+      alive.push(s);
+      if (s === sid) return;
+      try { const r = JSON.parse(v); r.age = Math.round((now - r.ts) / 1000); all.push(r); } catch (e) {}
+    });
+    if (alive.length < keys.length) cache.put('pr:index', JSON.stringify(alive), 21600);
+    // читатель видит только тех, кто в том же произведении, не скрылся и читает (не на заставке);
+    // автор в списке читателей не показывается; подробности (устройство, сноски, прогресс) — только автору
+    const shown = function (r) { return !r.hidden && !r.editor && (r.kind === 'text' || r.kind === 'music' || !r.kind); };
     if (b.list) {
-      const keys = prIndex_(cache).map(function (s) { return 'pr:' + s; });
-      const got = keys.length ? cache.getAll(keys) : {};
-      const now = Date.now(), people = [], alive = [];
-      prIndex_(cache).forEach(function (s) {
-        const v = got['pr:' + s];
-        if (!v) return;
-        alive.push(s);
-        if (s === sid) return;
-        try { const r = JSON.parse(v); r.age = Math.round((now - r.ts) / 1000); people.push(r); } catch (e) {}
+      out.people = editor ? all : all.filter(function (r) { return shown(r) && rec.work && r.work === rec.work; }).map(function (r) {
+        return { sid: Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, r.sid)).slice(0, 10),
+          name: r.name, kind: r.kind, work: r.work, label: r.label, scope: r.scope, ep: r.ep, epName: r.epName, scene: r.scene,
+          sceneTitle: r.sceneTitle, scenes: r.scenes, idle: r.idle || r.age > 70, age: r.age };
       });
-      if (alive.length < keys.length) cache.put('pr:index', JSON.stringify(alive), 21600);
-      out.people = people;
+    }
+    if (b.counts) {
+      const c = {};
+      all.forEach(function (r) { if ((editor || shown(r)) && r.work && !(r.idle || r.age > 70)) c[r.work] = (c[r.work] || 0) + 1; });
+      out.counts = c;
     }
   }
   return out;

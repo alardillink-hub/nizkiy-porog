@@ -2575,3 +2575,11 @@ html.music-mode .fi-panel, html.works-open .fi-panel { z-index: 112; }
 html.works-open #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close) { display: none !important; }
 .mu-album-nav { grid-column: 1 / -1; margin-bottom: -1.2rem; }
 .mu-album-nav .mu-back { margin-bottom: 0; }
+
+/* ── Кто на сайте: для читателей ─────────────────────────── */
+.ws-live { display: inline-flex; align-items: center; gap: 0.4em; margin-right: 0.9em; color: #8fb070; }
+.ws-live::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ws-live[hidden] { display: none; }
+.pr-hide { display: flex; align-items: flex-start; gap: 0.6rem; margin: 6px 0 4px; padding-top: 12px; border-top: 1px solid var(--np-line); font-size: 0.8rem; color: var(--np-ink); cursor: pointer; }
+.pr-hide input { margin-top: 2px; accent-color: var(--accent); }
+.pr-hide small { display: block; margin-top: 2px; font-size: 0.72rem; color: var(--np-dim); }

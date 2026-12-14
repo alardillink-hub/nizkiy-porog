@@ -40,11 +40,14 @@
     return { line: Math.max(0, lines.length - 1), lineOff: 0 };
   }
 
+  // «не показывать меня другим»: автор всё равно видит всех
+  const HIDE_KEY = 'np-presence-hidden';
+  const hiddenMe = () => { try { return localStorage.getItem(HIDE_KEY) === '1'; } catch (e) { return false; } };
   const gateOn = () => { const g = document.getElementById('gate'); return !!g && !g.hidden && getComputedStyle(g).display !== 'none'; };
   const worksOn = () => { const w = document.getElementById('works-screen'); return !!w && !w.hidden; };
   const workName = id => { try { const w = window.Works && Works.find(id); return w ? w.name : ''; } catch (e) { return ''; } };
   function myState() {
-    const base = { name: getReaderId(), work: SCOPE_WORK, idle: document.hidden || Date.now() - lastInput > 180000, device: device(), screen: innerWidth + '×' + innerHeight };
+    const base = { hidden: hiddenMe(), name: getReaderId(), work: SCOPE_WORK, idle: document.hidden || Date.now() - lastInput > 180000, device: device(), screen: innerWidth + '×' + innerHeight };
     // музыка, экран произведений, заставка — без сцен
     if (document.documentElement.classList.contains('music-mode') && window.Music) return Object.assign(base, { scope: SCOPE }, Music.where() || {});
     if (worksOn()) return Object.assign(base, { kind: 'home', work: '', label: 'выбирает произведение' });
@@ -67,7 +70,7 @@
     if (np && np.classList.contains('open') && np._span && np._span.isConnected && page) {
       st.note = { word: np._span.textContent.replace(/\s+/g, ' ').trim(), k: [...page.querySelectorAll('.footnote, .technique')].indexOf(np._span) };
     }
-    Object.assign(st, { name: base.name, idle: base.idle, device: base.device, screen: base.screen });
+    Object.assign(st, { name: base.name, idle: base.idle, device: base.device, screen: base.screen, hidden: base.hidden });
     if (document.getElementById('rate-plaque')?.style.display === 'block') st.panel = 'rate';
     else if (document.getElementById('menu')?.classList.contains('open')) st.panel = 'menu';
     else if (document.getElementById('scenes-panel')?.classList.contains('open')) st.panel = 'scenes';
@@ -90,10 +93,16 @@
     sending = true;
     clearTimeout(beatT);
     let r = null;
+    // читатель с каждой отметкой узнаёт, кто ещё читает это произведение; на главной — сколько где
+    if (!isEd()) extra = Object.assign({ list: !worksOn() && !gateOn(), counts: worksOn() }, extra || {});
+    else if (worksOn()) extra = Object.assign({ counts: true }, extra || {});
     try {
       lastSent = Date.now();
       r = await apiPost(body(extra));
       if (r && r.ok) watched = !!r.watched;
+      if (r && r.ok && r.counts && window.Works && Works.setLive) Works.setLive(r.counts);
+      if (r && r.ok && !isEd() && Array.isArray(r.people)) gotPeople(r.people);
+      else if (r && r.ok && !isEd() && (worksOn() || gateOn())) gotPeople([]);
     } catch (e) {}
     sending = false;
     schedule();
@@ -102,7 +111,7 @@
   function schedule() {
     clearTimeout(beatT);
     if (isEd()) return; // редактор шлёт отметку вместе с запросом списка
-    beatT = setTimeout(() => beat(), watched ? BEAT_WATCHED : BEAT);
+    beatT = setTimeout(() => beat(), watched ? BEAT_WATCHED : !pop.hidden ? 8000 : BEAT);
   }
   // смена места — отметка вскоре; за читателем следят — ещё и прокрутка
   let soonT = 0;
@@ -137,13 +146,14 @@
     clearTimeout(listT);
     if (!started || !isEd()) return;
     const r = await beat({ list: true, watch: following || undefined });
-    if (r && r.ok && Array.isArray(r.people)) {
-      r.people.forEach(p => { if (p.age > 70) p.idle = true; }); // давно молчит — вкладка в фоне или ушёл
-      people = r.people.sort((a, b) => (a.idle - b.idle) || a.age - b.age);
-      renderStack(); renderPop(); markScenes();
-      if (following) applyFollow();
-    }
+    if (r && r.ok && Array.isArray(r.people)) gotPeople(r.people);
     listT = setTimeout(poll, following ? LIST_FOLLOW : LIST_EVERY);
+  }
+  function gotPeople(list) {
+    list.forEach(p => { if (p.age > 70) p.idle = true; }); // давно молчит — вкладка в фоне или ушёл
+    people = list.sort((a, b) => (a.idle - b.idle) || a.age - b.age);
+    renderStack(); renderPop(); markScenes();
+    if (following) applyFollow();
   }
 
   const hash = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
@@ -214,14 +224,16 @@
   document.body.appendChild(pop);
 
   function renderStack() {
-    const show = isEd();
-    stack.hidden = !show;
-    if (!show) return;
+    const ed = isEd();
+    // читателю лица видны, только когда кроме него кто-то есть (или он сам скрылся — чтобы мог вернуться)
+    const show = ed || people.length > 0 || hiddenMe() || !pop.hidden;
+    stack.hidden = !show || (!ed && (worksOn() || gateOn()));
+    if (stack.hidden) return;
     stack.innerHTML = '';
     const active = people.filter(p => !p.idle).length;
     stack.setAttribute('aria-label', people.length ? 'на сайте: ' + people.length + (active < people.length ? ', активны ' + active : '') : 'на сайте никого, кроме вас');
     if (!people.length) {
-      const e = document.createElement('span'); e.className = 'pr-none'; e.textContent = 'никого';
+      const e = document.createElement('span'); e.className = 'pr-none'; e.textContent = ed ? 'никого' : 'вы скрыты';
       stack.appendChild(e);
       return;
     }
@@ -231,6 +243,7 @@
 
   function renderPop() {
     if (pop.hidden) return;
+    if (!isEd()) { renderReaderPop(); return; }
     pop.innerHTML = '';
     const h = document.createElement('div'); h.className = 'pr-pop-head';
     h.textContent = people.length ? 'Сейчас на сайте · ' + people.length : 'Сейчас на сайте только вы';
@@ -278,6 +291,39 @@
     });
   }
 
+  // список для читателя: кто ещё здесь и где читает; без слежения и подробностей
+  function renderReaderPop() {
+    pop.innerHTML = '';
+    const h = document.createElement('div'); h.className = 'pr-pop-head';
+    h.textContent = people.length ? 'Сейчас читают «' + (workName(SCOPE_WORK) || 'это') + '» · ' + people.length : 'Кроме вас, сейчас никого';
+    pop.appendChild(h);
+    people.forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'pr-row' + (p.idle ? ' is-idle' : '');
+      row.appendChild(avatar(p, 32));
+      const t = document.createElement('div'); t.className = 'pr-row-text';
+      const n = document.createElement('div'); n.className = 'pr-name' + (isGuest(p) ? ' is-guest' : ''); n.textContent = nameOf(p);
+      const w = document.createElement('div'); w.className = 'pr-where';
+      const wt = p.kind === 'music' ? String(p.label || '').replace(/^[^·]*·\s*/, '') : [p.epName, p.sceneTitle].filter(Boolean).join(' · ');
+      w.textContent = wt; w.title = wt;
+      t.append(n, w);
+      if (p.idle) { const d = document.createElement('div'); d.className = 'pr-doing'; d.textContent = 'отошёл'; t.appendChild(d); }
+      row.appendChild(t);
+      pop.appendChild(row);
+    });
+    const lab = document.createElement('label'); lab.className = 'pr-hide';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = hiddenMe();
+    cb.addEventListener('change', () => {
+      try { localStorage.setItem(HIDE_KEY, cb.checked ? '1' : '0'); } catch (e) {}
+      beat();
+      renderStack();
+    });
+    const tx = document.createElement('span');
+    tx.innerHTML = 'не показывать меня другим читателям<small>автор сайта видит всех</small>';
+    lab.append(cb, tx);
+    pop.appendChild(lab);
+  }
+
   function openPop() {
     pop.hidden = false;
     stack.setAttribute('aria-expanded', 'true');
@@ -285,7 +331,7 @@
     pop.style.top = Math.round(r.bottom + 8) + 'px';
     pop.style.right = Math.max(8, Math.round(innerWidth - r.right)) + 'px';
     renderPop();
-    poll();
+    if (isEd()) poll(); else beat();
   }
   function closePop() { pop.hidden = true; stack.setAttribute('aria-expanded', 'false'); }
   stack.addEventListener('click', () => (pop.hidden ? openPop() : closePop()));
@@ -294,7 +340,6 @@
   // кружки у сцен и эпизодов в боковых списках
   function markScenes() {
     document.querySelectorAll('.pr-dots').forEach(d => d.remove());
-    if (!isEd()) return;
     const here = people.filter(p => p.scope === SCOPE && !p.idle);
     document.querySelectorAll('#scenes-list .scene-item').forEach(item => {
       const at = here.filter(p => p.ep === currentEpisode && p.scene === +item.dataset.idx);
@@ -426,7 +471,7 @@
     wasEd = on;
     renderStack();
     if (on) { clearTimeout(beatT); setTimeout(poll, 300); }
-    else { clearTimeout(listT); stopFollow(); closePop(); people = []; markScenes(); schedule(); }
+    else { clearTimeout(listT); stopFollow(); closePop(); people = []; renderStack(); markScenes(); schedule(); }
   };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   sync();
