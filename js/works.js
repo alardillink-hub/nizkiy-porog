@@ -16,7 +16,7 @@
 
   // ── Каталог ───────────────────────────────────────────────
   let works = (() => { try { return JSON.parse(localStorage.getItem('np-catalog') || 'null'); } catch (e) { return null; } })();
-  const DEFAULT = [{ id: 'np', name: 'Низкий порог', kind: 'мультфильм', reds: [{ id: 'main', name: 'Основная редакция' }] }];
+  const DEFAULT = [{ id: 'np', name: 'Низкий порог', kind: 'мультфильм', type: 'text', access: 'password', reds: [{ id: 'main', name: 'Основная редакция' }] }];
   const listeners = [];
   function setWorks(w) {
     works = w && w.length ? w : DEFAULT;
@@ -25,8 +25,11 @@
   }
   const curWork = () => (works || DEFAULT).find(w => w.id === SCOPE_WORK) || null;
   const curRed = () => { const w = curWork(); return w && w.reds.find(r => r.id === SCOPE_RED); };
-  gateOpen.then(() => apiGet('catalog')).then(r => { if (r && r.ok) setWorks(r.works); else if (!works) setWorks(DEFAULT); })
+  // список произведений открыт всем — без пароля
+  const catalogReady = apiGet('catalog').then(r => { if (r && r.ok) setWorks(r.works); else if (!works) setWorks(DEFAULT); })
     .catch(() => { if (!works) setWorks(DEFAULT); });
+  const findW = id => (works || DEFAULT).find(w => w.id === id) || null;
+  const needsPass = w => w && w.id !== 'np' && w.access === 'password' && !getReaderKey(w.id) && !hasToken();
   async function op(body) {
     const r = await apiPost(Object.assign({ action: 'catalog', token: getToken() }, body)).catch(() => null);
     if (r && r.ok) setWorks(r.works);
@@ -54,8 +57,7 @@
   listeners.push(defaultTitle);
 
   // ── Экран выбора произведения ────────────────────────────
-  const q = new URLSearchParams(location.search);
-  const wantScreen = !q.has('w') && !/^#bm=/.test(location.hash);
+  const wantScreen = IS_HOME;
   const scr = document.createElement('section');
   scr.id = 'works-screen';
   scr.setAttribute('aria-label', 'Выбор произведения');
@@ -75,8 +77,9 @@
   function renderWorks() {
     const ws = works || DEFAULT;
     list.innerHTML = ws.map((w, i) => {
-      const n = w.reds.length;
-      const meta = [w.kind, n > 1 ? n + ' ' + plural(n, 'редакция', 'редакции', 'редакций') : ''].filter(Boolean).join(' · ');
+      const n = (w.reds || []).length;
+      const lock = w.access === 'password' ? 'по паролю' : '';
+      const meta = [w.kind, w.type !== 'music' && n > 1 ? n + ' ' + plural(n, 'редакция', 'редакции', 'редакций') : '', lock].filter(Boolean).join(' · ');
       return '<li class="ws-item" data-id="' + esc(w.id) + '">' +
         '<button type="button" class="ws-open"><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span><span class="ws-caret" aria-hidden="true"></span></button>' +
         '<div class="ws-meta">' + esc(meta || ' ') + '</div>' +
@@ -107,19 +110,34 @@
   }
   if (wantScreen) { renderWorks(); listeners.push(() => { if (!scr.hidden) renderWorks(); }); }
 
+  // произведение с паролем (кроме «Низкого порога» — у него своя заставка) спрашивает пароль прямо здесь
   function choose(id) {
-    const w = (works || DEFAULT).find(x => x.id === id);
+    const w = findW(id);
     if (!w) return;
+    if (needsPass(w)) { openPass(w); return; }
     scr.classList.add('ws-leaving');
     scr.querySelectorAll('.ws-item').forEach(li => li.classList.toggle('ws-chosen', li.dataset.id === id));
     setTimeout(() => {
-      if (id === SCOPE_WORK) { // это произведение уже загружено — просто к его титулу
-        try { history.replaceState(null, '', location.pathname + '?w=' + id + '&r=' + SCOPE_RED); } catch (e) {}
-        scr.hidden = true;
-        document.documentElement.classList.remove('works-open');
-        scr.classList.remove('ws-leaving');
-      } else go(id);
+      if (!IS_HOME && id === SCOPE_WORK) { leaveScreen(); return; } // уже на его странице — просто открыть
+      go(id);
     }, 420);
+  }
+  function leaveScreen() {
+    scr.hidden = true;
+    scr.classList.remove('ws-leaving');
+    document.documentElement.classList.remove('works-open');
+    startWork(findW(SCOPE_WORK));
+  }
+  function openPass(w) {
+    const li = scr.querySelector('.ws-item[data-id="' + w.id + '"]');
+    if (!li) return;
+    const box = $('.ws-form', li);
+    openForm(box, '<div data-form="pass" data-id="' + esc(w.id) + '">' +
+      '<label class="wf-f"><span>Пароль к «' + esc(w.name) + '»</span><input type="password" name="pass" autocomplete="current-password" maxlength="200"></label>' +
+      btns('Войти', 'Проверяю…') + '</div>');
+    const inp = box.querySelector('input[type=password]');
+    inp.focus();
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); box.querySelector('.wf-ok')?.click(); } });
   }
 
   scr.addEventListener('click', async (e) => {
@@ -181,13 +199,27 @@
   }
   async function submit(box) {
     const f = box.querySelector('[data-form]'), kind = f.dataset.form, val = n => (f.querySelector('[name="' + n + '"]') || {}).value;
+    if (kind === 'pass') {
+      const id = f.dataset.id;
+      let r;
+      try { r = await enterSite(val('pass'), id); } catch (e) { r = null; }
+      if (!r) return { ok: false, error: 'Нет связи — попробуйте ещё раз' };
+      if (!r.ok) {
+        const inp = f.querySelector('input[type=password]'); if (inp) { inp.value = ''; inp.focus(); }
+        return { ok: false, error: r.error === 'busy' ? 'Слишком много попыток. Подождите десять минут' : 'Пароль не подошёл' };
+      }
+      if (!IS_HOME && id === SCOPE_WORK) leaveScreen(); else go(id);
+      return { ok: true };
+    }
+    const access = (f.querySelector('input[name="access"]:checked') || {}).value;
     if (kind === 'work-new') {
-      const r = await op({ op: 'work_add', name: val('name'), kind: val('kind') });
-      if (r.ok) go(r.work, r.red);
+      const type = (f.querySelector('input[name="type"]:checked') || {}).value || 'text';
+      const r = await op({ op: 'work_add', name: val('name'), kind: val('kind'), type, access, password: access === 'password' ? val('wpass') : '' });
+      if (r.ok) go(r.work, r.red || '');
       return r;
     }
     if (kind === 'work-edit') {
-      const r = await op({ op: 'work_edit', id: f.dataset.id, name: val('name'), kind: val('kind') });
+      const r = await op({ op: 'work_edit', id: f.dataset.id, name: val('name'), kind: val('kind'), access: f.dataset.id === 'np' ? undefined : access, password: val('wpass') || '' });
       if (r.ok && f.dataset.id === SCOPE_WORK) document.title = val('name') + ' — сценарий';
       return r;
     }
@@ -211,11 +243,28 @@
   }
   const btns = (ok, busy, danger) => '<p class="wf-err" role="alert" hidden></p><div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok' + (danger ? ' wf-danger' : '') + '" data-busy="' + busy + '"' + (danger ? ' disabled' : '') + '>' + ok + '</button></div>';
   function workForm(w) {
+    const acc = w ? (w.access === 'password' ? 'password' : 'open') : 'open';
+    const radio = (name, val, label, on) => '<label><input type="radio" name="' + name + '" value="' + val + '"' + (on ? ' checked' : '') + '> ' + label + '</label>';
+    const access = w && w.id === 'np'
+      ? '<p class="wf-note">Вход по паролю читателей — он меняется в редакторе на заставке: «фразы, время, пароль».</p>'
+      : '<fieldset class="wf-from wf-access"><legend>Кто может открыть</legend>' +
+          radio('access', 'open', 'все, без пароля', acc === 'open') + radio('access', 'password', 'по паролю', acc === 'password') +
+        '</fieldset>' +
+        '<label class="wf-f wf-pass"' + (acc === 'password' ? '' : ' hidden') + '><span>' + (w && acc === 'password' ? 'Новый пароль (пусто — оставить прежний)' : 'Пароль') + '</span>' +
+          '<input type="text" name="wpass" maxlength="80" autocomplete="off" spellcheck="false" placeholder="не короче 4 знаков"></label>';
     return '<div data-form="' + (w ? 'work-edit' : 'work-new') + '"' + (w ? ' data-id="' + esc(w.id) + '"' : '') + '>' +
       '<label class="wf-f"><span>Название</span><input type="text" name="name" maxlength="80" value="' + esc(w ? w.name : '') + '" placeholder="Например, «Медленный лифт»"></label>' +
-      '<label class="wf-f"><span>Что это</span><input type="text" name="kind" maxlength="40" value="' + esc(w ? w.kind || '' : '') + '" placeholder="мультфильм, рассказ, пьеса…"></label>' +
+      (w ? '' : '<fieldset class="wf-from"><legend>Что внутри</legend>' + radio('type', 'text', 'текст — эпизоды и сцены', true) + radio('type', 'music', 'музыка — альбомы и песни', false) + '</fieldset>') +
+      '<label class="wf-f"><span>Подпись</span><input type="text" name="kind" maxlength="40" value="' + esc(w ? w.kind || '' : '') + '" placeholder="мультфильм, рассказ, альбом…"></label>' +
+      access +
       btns(w ? 'Сохранить' : 'Создать', w ? 'Сохраняю…' : 'Создаю…') + '</div>';
   }
+  // «по паролю» — показать поле пароля
+  document.addEventListener('change', e => {
+    if (!e.target.matches || !e.target.matches('.wf-access input[name="access"]')) return;
+    const f = e.target.closest('[data-form]'), pass = f && f.querySelector('.wf-pass');
+    if (pass) { pass.hidden = e.target.value !== 'password'; if (!pass.hidden) pass.querySelector('input').focus(); }
+  });
   function deleteForm(type, x) {
     const what = type === 'work'
       ? 'Произведение «' + esc(x.name) + '» со всеми редакциями, эпизодами и текстом уйдёт в корзину Google Диска. Оттуда его можно вернуть в течение 30 дней.'
@@ -300,5 +349,28 @@
     a.addEventListener('click', (e) => { e.stopPropagation(); goHome(); });
     title.appendChild(a);
   }
-  window.Works = { list: () => works || DEFAULT, current: curWork };
+  // ── Страница произведения, открытая по адресу ────────────
+  // «Низкий порог» ведёт заставка (gate.js). Остальные: музыка — Music; текст — сразу,
+  // если открыт всем или пароль уже вводили, иначе — экран произведений с полем пароля.
+  function startWork(w) {
+    if (!w) return;
+    if (w.type === 'music') { document.documentElement.classList.add('music-mode'); if (window.Music) Music.start(w); return; }
+    if (typeof startRemote === 'function') startRemote();
+  }
+  if (!IS_HOME && SCOPE_WORK !== 'np') {
+    const decide = () => {
+      const w = findW(SCOPE_WORK);
+      if (!w) return false;
+      if (needsPass(w)) {
+        scr.hidden = false;
+        document.documentElement.classList.add('works-open');
+        renderWorks();
+        setTimeout(() => openPass(w), 50);
+      } else startWork(w);
+      return true;
+    };
+    if (!(works && decide())) catalogReady.then(() => { if (!decide()) goHome(); });
+  }
+
+  window.Works = { list: () => works || DEFAULT, current: curWork, find: findW, ready: catalogReady };
 })();

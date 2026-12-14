@@ -1,0 +1,731 @@
+// Музыкальное произведение: альбомы → песни.
+//  · Дискография — обложки альбомов; альбом — обложка, описание, список песен; песня — плеер,
+//    описание, текст (если расставлены тайминги — строка загорается, когда её поют).
+//  · Звук — файл на Google Диске (играет свой плеер, внизу остаётся мини-плеер)
+//    или ссылка на площадку (YouTube, SoundCloud, Bandcamp, Яндекс Музыка, Spotify — их плеер).
+//  · В редакторе всё правится на месте и сохраняется само; тайминги ставятся по ходу песни пробелом.
+// Адреса внутри: #/a/<альбом>, #/t/<песня>.
+
+(function () {
+  const $ = (s, el) => (el || document).querySelector(s);
+  const isEd = () => document.body.classList.contains('editor-mode') && hasToken();
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = s => (isFinite(s) && s > 0 ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '—');
+  const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const uid = p => p + Math.random().toString(36).slice(2, 8);
+
+  let W = null;                 // произведение из каталога
+  let albums = [], rev = 0;
+  let route = { a: null, t: null };
+  let root, view, dock, bg, statusEl;
+
+  // ── Безопасный HTML описаний ─────────────────────────────
+  const RICH_OK = new Set(['P', 'DIV', 'BR', 'B', 'STRONG', 'I', 'EM', 'S', 'U', 'A', 'SPAN', 'UL', 'OL', 'LI', 'BLOCKQUOTE']);
+  function cleanRich(html) {
+    const box = document.createElement('div');
+    box.innerHTML = String(html || '');
+    (function walk(el) {
+      [...el.children].forEach(n => {
+        if (!RICH_OK.has(n.tagName)) { n.replaceWith(document.createTextNode(n.textContent)); return; }
+        [...n.attributes].forEach(a => {
+          const k = a.name.toLowerCase();
+          if (n.tagName === 'A' && k === 'href' && /^https?:\/\//i.test(a.value)) return;
+          n.removeAttribute(a.name);
+        });
+        if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; }
+        walk(n);
+      });
+    })(box);
+    return box.innerHTML;
+  }
+
+  // ── Данные ───────────────────────────────────────────────
+  const findAlbum = id => albums.find(a => a.id === id) || null;
+  function findTrack(id) {
+    for (const a of albums) { const t = a.tracks.find(x => x.id === id); if (t) return { a, t }; }
+    return null;
+  }
+  async function load() {
+    const k = getReaderKey(W.id), tok = getToken();
+    const url = API_URL + '?action=music&w=' + encodeURIComponent(W.id) + (k ? '&key=' + encodeURIComponent(k) : '') + (tok ? '&token=' + encodeURIComponent(tok) : '') + '&t=' + Date.now();
+    const cacheKey = 'np-music@' + W.id;
+    try { const c = JSON.parse(localStorage.getItem(cacheKey) || 'null'); if (c && c.albums) { albums = c.albums; rev = c.rev || 0; render(); } } catch (e) {}
+    try {
+      const r = await fetch(url).then(x => x.json());
+      if (r && r.ok) {
+        if (!dirty) { albums = r.albums || []; rev = r.rev || 0; }
+        try { localStorage.setItem(cacheKey, JSON.stringify({ albums: r.albums, rev: r.rev })); } catch (e) {}
+        render();
+      } else if (r && r.error === 'key') { setReaderKey('', W.id); location.href = location.pathname; }
+    } catch (e) { if (!albums.length) { view.innerHTML = '<p class="mu-empty">Не получилось загрузить альбомы. Проверьте связь и обновите страницу.</p>'; } }
+  }
+
+  // ── Сохранение (редактор) ────────────────────────────────
+  let dirty = false, saveT = 0, saving = false, again = false;
+  function changed(rerender) {
+    dirty = true;
+    status('изменения не сохранены', 'wait');
+    clearTimeout(saveT);
+    saveT = setTimeout(save, 1200);
+    if (rerender) render();
+  }
+  async function save() {
+    if (saving) { again = true; return; }
+    saving = true;
+    status('сохраняю…', 'wait');
+    let r = null;
+    try { r = await apiPost({ action: 'music_save', token: getToken(), work: W.id, albums, baseRev: rev }); } catch (e) {}
+    saving = false;
+    if (r && r.ok) {
+      rev = r.rev; dirty = again;
+      try { localStorage.setItem('np-music@' + W.id, JSON.stringify({ albums, rev })); } catch (e) {}
+      status(again ? 'сохраняю…' : 'сохранено', 'ok');
+      if (again) { again = false; save(); }
+    } else if (r && r.conflict) {
+      status('альбомы правили в другом окне — обновите страницу', 'bad');
+    } else if (r && r.error === 'auth') {
+      status('вход редактора истёк — войдите снова', 'bad');
+    } else {
+      status('не сохранилось, пробую снова…', 'bad');
+      setTimeout(save, 5000);
+    }
+  }
+  function status(text, kind) {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.dataset.kind = kind || '';
+    statusEl.hidden = !isEd();
+  }
+  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ── Цвет альбома ─────────────────────────────────────────
+  // средний «живой» цвет обложки: тёмные и серые пиксели не считаются
+  function accentFrom(img) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 40;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(img, 0, 0, 40, 40);
+      const d = x.getImageData(0, 0, 40, 40).data;
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+        if (mx < 50 || mx - mn < 28) continue;
+        const w = (mx - mn) / 255;
+        r += d[i] * w; g += d[i + 1] * w; b += d[i + 2] * w; n += w;
+      }
+      if (!n) return '';
+      const h = v => Math.round(v / n).toString(16).padStart(2, '0');
+      return '#' + h(r) + h(g) + h(b);
+    } catch (e) { return ''; }
+  }
+  function applyAccent(a) {
+    const acc = (a && a.accent) || '#d4af37';
+    root.style.setProperty('--mu-acc', acc);
+    bg.style.setProperty('--mu-acc', acc);
+    const cover = a && a.cover;
+    bg.classList.toggle('has-cover', !!cover);
+    bg.style.backgroundImage = cover ? 'url("' + cover.replace(/"/g, '%22') + '")' : '';
+  }
+
+  // ── Звук ─────────────────────────────────────────────────
+  const audio = new Audio();
+  audio.preload = 'metadata';
+  let playing = null;            // { a, t } — что стоит в плеере
+  let loadingId = null;
+  const peaksCache = new Map();  // id песни → пики для волны
+
+  function embedOf(url) {
+    let m;
+    if ((m = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/))) return { src: 'https://www.youtube.com/embed/' + m[1], h: 'video', name: 'YouTube' };
+    if (/soundcloud\.com\//.test(url)) return { src: 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) + '&color=%23d4af37&auto_play=false&visual=false&show_comments=false', h: 166, name: 'SoundCloud' };
+    if ((m = url.match(/music\.yandex\.(?:ru|com|by|kz)\/album\/(\d+)\/track\/(\d+)/))) return { src: 'https://music.yandex.ru/iframe/#track/' + m[2] + '/' + m[1], h: 180, name: 'Яндекс Музыке' };
+    if ((m = url.match(/music\.yandex\.(?:ru|com|by|kz)\/album\/(\d+)\/?$/))) return { src: 'https://music.yandex.ru/iframe/#album/' + m[1], h: 450, name: 'Яндекс Музыке' };
+    if ((m = url.match(/open\.spotify\.com\/(track|album)\/(\w+)/))) return { src: 'https://open.spotify.com/embed/' + m[1] + '/' + m[2], h: m[1] === 'track' ? 152 : 380, name: 'Spotify' };
+    if (/bandcamp\.com\/EmbeddedPlayer\//.test(url)) return { src: url.replace(/^http:/, 'https:'), h: 120, name: 'Bandcamp' };
+    return null;
+  }
+  const hostName = url => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return 'сайте'; } };
+  const playable = t => t && t.audio && t.audio.type === 'file';
+
+  async function play(a, t) {
+    if (!playable(t)) { go('t', t.id); return; }
+    if (playing && playing.t.id === t.id) { if (audio.paused) audio.play().catch(() => {}); return; }
+    playing = { a, t };
+    loadingId = t.id;
+    audio.pause();
+    updateUI();
+    try {
+      const url = await driveAudioUrl(t.audio.id);
+      if (loadingId !== t.id) return;
+      audio.src = url;
+      loadingId = null;
+      await audio.play().catch(() => {});
+      if (!peaksCache.has(t.id)) wave(t.id, url);
+    } catch (e) {
+      loadingId = null;
+      toast('Песня не загрузилась. Проверьте связь и нажмите ещё раз.');
+    }
+    updateUI();
+  }
+  function toggle(a, t) {
+    if (playing && playing.t.id === t.id && !loadingId) { if (audio.paused) audio.play().catch(() => {}); else audio.pause(); }
+    else play(a, t);
+  }
+  function step(dir) {
+    if (!playing) return;
+    const list = playing.a.tracks.filter(playable);
+    const i = list.findIndex(x => x.id === playing.t.id);
+    const n = list[i + dir];
+    if (n) { play(playing.a, n); if (route.t) go('t', n.id); }
+  }
+  audio.addEventListener('ended', () => step(1));
+  ['play', 'pause', 'loadedmetadata'].forEach(ev => audio.addEventListener(ev, () => {
+    if (ev === 'loadedmetadata' && playing && !playing.t.dur && isFinite(audio.duration)) {
+      playing.t.dur = Math.round(audio.duration);
+      if (isEd()) changed(false);
+    }
+    updateUI();
+  }));
+
+  // волна: пики громкости из самого файла
+  async function wave(id, url) {
+    try {
+      const buf = await fetch(url).then(r => r.arrayBuffer());
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx();
+      const data = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej));
+      ctx.close && ctx.close();
+      const ch = data.getChannelData(0), N = 180, size = Math.floor(ch.length / N), peaks = [];
+      let max = 0;
+      for (let i = 0; i < N; i++) {
+        let s = 0;
+        for (let j = i * size, e = j + size; j < e; j += 16) s = Math.max(s, Math.abs(ch[j]));
+        peaks.push(s); max = Math.max(max, s);
+      }
+      peaksCache.set(id, peaks.map(v => (max ? v / max : 0)));
+      drawWave();
+    } catch (e) {}
+  }
+  function drawWave() {
+    const c = $('.mu-wave', view);
+    if (!c || !route.t) return;
+    const peaks = peaksCache.get(route.t);
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w) return;
+    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, w, h);
+    const isCur = playing && playing.t.id === route.t;
+    const p = isCur && audio.duration ? audio.currentTime / audio.duration : 0;
+    const acc = getComputedStyle(root).getPropertyValue('--mu-acc').trim() || '#d4af37';
+    const N = peaks ? peaks.length : 90, bw = w / N;
+    for (let i = 0; i < N; i++) {
+      const v = peaks ? Math.max(0.06, peaks[i]) : 0.08;
+      const bh = Math.max(2, v * (h - 4));
+      x.fillStyle = (i + 0.5) / N <= p ? acc : 'rgba(216, 211, 200, 0.28)';
+      x.fillRect(i * bw + bw * 0.18, (h - bh) / 2, Math.max(1, bw * 0.64), bh);
+    }
+  }
+
+  // текущее время → кадр интерфейса
+  let raf = 0;
+  function tick() {
+    raf = 0;
+    if (playing && route.t === playing.t.id) {
+      const tm = $('.mu-time', view);
+      if (tm) tm.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration || playing.t.dur);
+      drawWave();
+      syncLyrics();
+    }
+    const bar = $('.mu-dock-bar span', dock);
+    if (bar && audio.duration) bar.style.width = (audio.currentTime / audio.duration * 100) + '%';
+    if (!audio.paused) raf = requestAnimationFrame(tick);
+  }
+  audio.addEventListener('play', () => { if (!raf) raf = requestAnimationFrame(tick); });
+  audio.addEventListener('seeked', () => { if (!raf) raf = requestAnimationFrame(tick); });
+
+  // ── Текст песни в такт ───────────────────────────────────
+  let litLine = -1, userScrolled = 0;
+  function syncLyrics() {
+    const t = findTrack(route.t);
+    if (!t || !t.t.sync || recording) return;
+    const now = audio.currentTime;
+    let k = -1;
+    t.t.sync.forEach((v, i) => { if (v != null && v <= now + 0.15) k = i; });
+    if (k === litLine) return;
+    litLine = k;
+    const lines = [...view.querySelectorAll('.mu-ly-line')];
+    lines.forEach(el => { const i = +el.dataset.i; el.classList.toggle('is-lit', i === k); el.classList.toggle('is-past', i < k); });
+    const on = lineEl(k);
+    if (on && Date.now() - userScrolled > 4000) on.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' });
+  }
+  ['wheel', 'touchmove'].forEach(ev => window.addEventListener(ev, () => { userScrolled = Date.now(); }, { passive: true }));
+
+  const lineEl = i => view.querySelector('.mu-ly-line[data-i="' + i + '"]');
+  // запись таймингов: песня с начала, пробел (или кнопка) отмечает начало следующей строки
+  let recording = null;
+  function startRecord(a, t) {
+    const lines = (t.lyrics || '').split('\n');
+    recording = { t, lines, i: 0, sync: lines.map(() => null) };
+    litLine = -1;
+    renderSong();
+    if (!playing || playing.t.id !== t.id) play(a, t).then(() => { audio.currentTime = 0; });
+    else { audio.currentTime = 0; audio.play().catch(() => {}); }
+    nextRecLine();
+  }
+  function nextRecLine() {
+    if (!recording) return;
+    while (recording.i < recording.lines.length && !recording.lines[recording.i].trim()) recording.i++;
+    view.querySelectorAll('.mu-ly-line').forEach(el => { el.classList.toggle('is-next', +el.dataset.i === recording.i); });
+    const nx = lineEl(recording.i);
+    if (nx) nx.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' });
+    const hint = $('.mu-rec-hint', view);
+    if (hint) hint.textContent = recording.i < recording.lines.length ? 'Строка ' + (recording.lines.slice(0, recording.i + 1).filter(s => s.trim()).length) + ' из ' + recording.lines.filter(s => s.trim()).length + ': нажмите пробел, когда её начнут петь' : 'Все строки отмечены';
+  }
+  function stamp() {
+    if (!recording) return;
+    if (recording.i >= recording.lines.length) { finishRecord(true); return; }
+    recording.sync[recording.i] = Math.max(0, Math.round((audio.currentTime - 0.12) * 100) / 100);
+    lineEl(recording.i)?.classList.add('is-past');
+    recording.i++;
+    nextRecLine();
+    if (recording.i >= recording.lines.length) finishRecord(true);
+  }
+  function finishRecord(keep) {
+    if (!recording) return;
+    if (keep) { recording.t.sync = recording.sync; changed(false); toast('Тайминги сохранены: строки будут загораться в такт'); }
+    recording = null;
+    renderSong();
+  }
+  document.addEventListener('keydown', e => {
+    if (!root || root.hidden) return;
+    if (recording && (e.code === 'Space' || e.key === ' ')) { e.preventDefault(); stamp(); return; }
+    if (recording && e.key === 'Escape') { e.preventDefault(); finishRecord(false); return; }
+    const typing = e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]');
+    if (!typing && (e.code === 'Space') && playing) { e.preventDefault(); toggle(playing.a, playing.t); }
+  });
+
+  // ── Маршруты ─────────────────────────────────────────────
+  function go(kind, id) {
+    const h = kind ? '#/' + kind + '/' + id : '#/';
+    if (location.hash !== h) location.hash = h; else readRoute();
+  }
+  function readRoute() {
+    const m = location.hash.match(/^#\/(a|t)\/([\w-]+)/);
+    route = { a: m && m[1] === 'a' ? m[2] : null, t: m && m[1] === 't' ? m[2] : null };
+    if (recording && route.t !== recording.t.id) recording = null;
+    litLine = -1;
+    render();
+    window.scrollTo(0, 0);
+    view.focus({ preventScroll: true });
+  }
+  window.addEventListener('hashchange', () => { if (root && !root.hidden) readRoute(); });
+
+  // ── Отрисовка ────────────────────────────────────────────
+  function render() {
+    if (!root) return;
+    status(statusEl.textContent || 'сохранено', statusEl.dataset.kind);
+    if (route.t) renderSong();
+    else if (route.a && findAlbum(route.a)) renderAlbum();
+    else if (albums.length === 1 && !isEd()) { route.a = albums[0].id; renderAlbum(); }
+    else renderHome();
+    updateDock();
+  }
+
+  const coverHtml = (a, cls) => a.cover
+    ? '<img class="' + cls + '" src="' + esc(a.cover) + '" alt="Обложка альбома «' + esc(a.title) + '»" crossorigin="anonymous" decoding="async">'
+    : '<div class="' + cls + ' mu-nocover" aria-hidden="true"><span>' + esc((a.title || '?').slice(0, 1)) + '</span></div>';
+  const albumMeta = a => {
+    const n = a.tracks.length, sec = a.tracks.reduce((s, t) => s + (t.dur || 0), 0);
+    return [a.year, n ? n + ' ' + plural(n, 'песня', 'песни', 'песен') : 'пока без песен', sec ? Math.max(1, Math.round(sec / 60)) + ' мин' : ''].filter(Boolean).join(' · ');
+  };
+  const back = (label, hash) => '<a class="mu-back" href="' + hash + '"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' + esc(label) + '</a>';
+
+  function renderHome() {
+    applyAccent(albums[0]);
+    bg.classList.remove('has-cover');
+    view.innerHTML =
+      '<header class="mu-head">' +
+        '<a class="mu-back" href="' + esc(location.pathname) + '"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>все произведения</a>' +
+        '<h1 class="mu-work">' + esc(W.name) + '</h1>' +
+        (W.kind ? '<p class="mu-kind">' + esc(W.kind) + '</p>' : '') +
+      '</header>' +
+      '<ul class="mu-grid">' + albums.map(a =>
+        '<li class="mu-tile"' + (a.accent ? ' style="--mu-acc:' + esc(a.accent) + '"' : '') + '><a href="#/a/' + esc(a.id) + '" class="mu-tile-link">' +
+          '<span class="mu-sleeve">' + coverHtml(a, 'mu-tile-cover') + '<span class="mu-disc" aria-hidden="true"></span></span>' +
+          '<span class="mu-tile-title">' + esc(a.title) + '</span>' +
+          '<span class="mu-tile-meta">' + esc(albumMeta(a)) + '</span>' +
+        '</a></li>').join('') +
+        (isEd() ? '<li class="mu-tile mu-tile-add"><button type="button" class="mu-add-album" data-do="album-add"><span class="mu-plus" aria-hidden="true">+</span>новый альбом</button></li>' : '') +
+      '</ul>' +
+      (!albums.length && !isEd() ? '<p class="mu-empty">Альбомов пока нет.</p>' : '');
+    typeTitle($('.mu-work', view));
+  }
+  let typedOnce = false;
+  function typeTitle(el) {
+    if (!el || typedOnce || reduce()) return;
+    typedOnce = true;
+    const txt = el.textContent;
+    el.textContent = '';
+    el.setAttribute('aria-label', txt);
+    let i = 0;
+    (function t() { el.textContent = txt.slice(0, ++i); if (i < txt.length) setTimeout(t, 38); })();
+  }
+
+  function renderAlbum() {
+    const a = findAlbum(route.a);
+    applyAccent(a);
+    const ed = isEd();
+    const curA = playing && playing.a.id === a.id;
+    view.innerHTML =
+      '<article class="mu-album' + (curA && !audio.paused ? ' is-spinning' : '') + '">' +
+        '<div class="mu-album-nav">' + (albums.length > 1 || ed ? back('все альбомы', '#/') : back('все произведения', location.pathname)) + '</div>' +
+        '<div class="mu-album-art">' +
+          '<div class="mu-sleeve mu-sleeve--big">' + coverHtml(a, 'mu-cover') + '<span class="mu-disc" aria-hidden="true"></span></div>' +
+          (ed ? '<div class="mu-cover-tools"><button type="button" class="mu-tool" data-do="cover">' + (a.cover ? 'сменить обложку' : 'добавить обложку') + '</button>' +
+            (a.cover ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
+        '</div>' +
+        '<div class="mu-album-body">' +
+          '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="title" aria-label="название альбома"' : '') + '>' + esc(a.title) + '</h1>' +
+          '<p class="mu-meta">' + (ed ? '<input class="mu-year" data-field="year" value="' + esc(a.year) + '" placeholder="год" maxlength="12" aria-label="год"> · ' + esc(albumMeta(a).replace(/^\d{3,4} · /, '')) : esc(albumMeta(a))) + '</p>' +
+          (a.desc || ed ? '<div class="mu-desc"' + (ed ? ' contenteditable="true" data-field="desc" data-ph="Пара слов об альбоме — о чём он, как писался" aria-label="описание альбома"' : '') + '>' + cleanRich(a.desc) + '</div>' : '') +
+          '<ol class="mu-tracks">' + a.tracks.map((t, i) => trackRow(a, t, i, ed)).join('') + '</ol>' +
+          (ed ? '<div class="mu-album-tools"><button type="button" class="mu-tool mu-tool--strong" data-do="track-add">+ песня</button>' +
+            (albums.length > 1 ? '<button type="button" class="mu-tool" data-do="album-left">раньше в дискографии</button>' : '') +
+            '<button type="button" class="mu-tool mu-danger" data-do="album-del">удалить альбом</button></div><div class="mu-confirm" hidden></div>' : '') +
+        '</div>' +
+      '</article>';
+  }
+  function trackRow(a, t, i, ed) {
+    const cur = playing && playing.t.id === t.id;
+    const state = cur ? (loadingId === t.id ? 'is-loading' : audio.paused ? 'is-paused' : 'is-playing') : '';
+    return '<li class="mu-row ' + state + '" data-id="' + esc(t.id) + '">' +
+      '<button type="button" class="mu-row-play" data-do="play" aria-label="' + (cur && !audio.paused ? 'пауза: ' : 'играть: ') + esc(t.title) + '"' + (t.audio ? '' : ' disabled') + '>' +
+        '<span class="mu-num">' + (i + 1) + '</span>' +
+        '<svg class="mu-i-play" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>' +
+        '<svg class="mu-i-pause" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z" fill="currentColor"/></svg>' +
+        '<span class="mu-eq" aria-hidden="true"><i></i><i></i><i></i></span>' +
+      '</button>' +
+      '<a class="mu-row-title" href="#/t/' + esc(t.id) + '">' + esc(t.title) + (t.audio && t.audio.type === 'link' ? '<span class="mu-ext">' + esc(hostName(t.audio.url)) + '</span>' : '') + (!t.audio ? '<span class="mu-ext">без звука</span>' : '') + '</a>' +
+      '<span class="mu-dur">' + (t.dur ? fmt(t.dur) : '') + '</span>' +
+      (ed ? '<span class="mu-row-tools">' +
+        (i > 0 ? '<button type="button" class="mu-tool" data-do="up" aria-label="выше: ' + esc(t.title) + '">↑</button>' : '') +
+        (i < a.tracks.length - 1 ? '<button type="button" class="mu-tool" data-do="down" aria-label="ниже: ' + esc(t.title) + '">↓</button>' : '') +
+        '<button type="button" class="mu-tool mu-danger" data-do="track-del" aria-label="удалить: ' + esc(t.title) + '">×</button></span>' : '') +
+    '</li>';
+  }
+
+  function renderSong() {
+    const f = findTrack(route.t);
+    if (!f) { route.t = null; render(); return; }
+    const { a, t } = f;
+    applyAccent(a);
+    const ed = isEd();
+    const lines = (t.lyrics || '').split('\n');
+    const synced = !!t.sync && !recording;
+    const cur = playing && playing.t.id === t.id;
+    const emb = t.audio && t.audio.type === 'link' ? embedOf(t.audio.url) : null;
+    const idx = a.tracks.indexOf(t);
+    view.innerHTML =
+      '<article class="mu-song">' +
+        '<header class="mu-song-head">' +
+          back(a.title, '#/a/' + a.id) +
+          '<div class="mu-song-top">' +
+            '<div class="mu-sleeve mu-sleeve--small">' + coverHtml(a, 'mu-cover') + '</div>' +
+            '<div><p class="mu-song-n">' + (idx + 1) + ' / ' + a.tracks.length + '</p>' +
+            '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="ttitle" aria-label="название песни"' : '') + '>' + esc(t.title) + '</h1></div>' +
+          '</div>' +
+        '</header>' +
+        (playable(t) ?
+          '<div class="mu-player' + (cur && !audio.paused ? ' is-playing' : '') + (cur && loadingId === t.id ? ' is-loading' : '') + '">' +
+            '<button type="button" class="mu-big-play" data-do="song-play" aria-label="' + (cur && !audio.paused ? 'пауза' : 'играть') + '">' +
+              '<svg class="mu-i-play" width="22" height="22" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 1.6v8.8L10.6 6z" fill="currentColor"/></svg>' +
+              '<svg class="mu-i-pause" width="22" height="22" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.8 1.8h2.4v8.4H2.8zM6.8 1.8h2.4v8.4H6.8z" fill="currentColor"/></svg>' +
+              '<span class="mu-spin" aria-hidden="true"></span>' +
+            '</button>' +
+            '<div class="mu-scrub"><canvas class="mu-wave" role="slider" tabindex="0" aria-label="перемотка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>' +
+            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' +
+              '<span class="mu-skip"><button type="button" class="mu-tool" data-do="prev" aria-label="предыдущая песня"' + (idx > 0 ? '' : ' disabled') + '>‹ пред.</button>' +
+              '<button type="button" class="mu-tool" data-do="next" aria-label="следующая песня"' + (idx < a.tracks.length - 1 ? '' : ' disabled') + '>след. ›</button></span></div></div>' +
+          '</div>'
+        : emb ? '<div class="mu-embed' + (emb.h === 'video' ? ' is-video' : '') + '"><iframe src="' + esc(emb.src) + '" title="Плеер ' + esc(emb.name) + '" loading="lazy" allow="autoplay; encrypted-media; fullscreen" ' + (emb.h !== 'video' ? 'height="' + emb.h + '"' : '') + ' referrerpolicy="strict-origin-when-cross-origin"></iframe></div>'
+        : t.audio && t.audio.type === 'link' ? '<p class="mu-extlink"><a href="' + esc(t.audio.url) + '" target="_blank" rel="noopener noreferrer">Слушать на ' + esc(hostName(t.audio.url)) + ' ↗</a></p>'
+        : '<p class="mu-nosound">' + (ed ? 'Звука пока нет — добавьте файл или ссылку ниже.' : 'Эту песню пока нельзя послушать.') + '</p>') +
+        (ed ? audioEditor(t) : '') +
+        (t.desc || ed ? '<div class="mu-desc"' + (ed ? ' contenteditable="true" data-field="tdesc" data-ph="Описание песни: история, кто играл, что важно услышать" aria-label="описание песни"' : '') + '>' + cleanRich(t.desc) + '</div>' : '') +
+        '<section class="mu-lyrics' + (synced ? ' is-synced' : '') + (recording ? ' is-recording' : '') + '" aria-label="Текст песни">' +
+          (ed && !recording ? '<div class="mu-ly-tools">' +
+            '<button type="button" class="mu-tool" data-do="ly-edit">' + (t.lyrics ? 'править текст' : '+ текст песни') + '</button>' +
+            (t.lyrics && playable(t) ? '<button type="button" class="mu-tool" data-do="rec">' + (t.sync ? 'расставить тайминги заново' : 'расставить тайминги') + '</button>' : '') +
+            (t.sync ? '<button type="button" class="mu-tool" data-do="sync-del">убрать тайминги</button>' : '') + '</div>' : '') +
+          (recording ? '<div class="mu-rec"><p class="mu-rec-hint" role="status"></p><div class="mu-rec-btns"><button type="button" class="mu-rec-stamp" data-do="stamp">строка ↵ <kbd>пробел</kbd></button><button type="button" class="mu-tool" data-do="rec-stop">отмена <kbd>Esc</kbd></button></div></div>' : '') +
+          '<div class="mu-ly-text">' + (t.lyrics ? lines.map((l, i) => l.trim()
+            ? '<p class="mu-ly-line" data-i="' + i + '"' + (synced && t.sync[i] != null ? ' role="button" tabindex="0" title="перейти к строке"' : '') + '>' + esc(l) + '</p>'
+            : '<p class="mu-ly-gap" aria-hidden="true"></p>').join('') : (ed ? '' : '')) + '</div>' +
+        '</section>' +
+      '</article>';
+    if (recording) nextRecLine();
+    requestAnimationFrame(() => { drawWave(); syncLyrics(); });
+  }
+  function audioEditor(t) {
+    return '<div class="mu-src">' +
+      '<p class="mu-src-now">' + (t.audio ? (t.audio.type === 'file' ? 'Звук: файл ' + esc(t.audio.name || '') : 'Звук: ссылка на ' + esc(hostName(t.audio.url))) : 'Звук не выбран') + '</p>' +
+      '<div class="mu-src-btns"><label class="mu-tool mu-tool--strong mu-file">загрузить файл<input type="file" accept="audio/*" data-do="file"></label>' +
+      '<button type="button" class="mu-tool" data-do="link">вставить ссылку</button>' +
+      (t.audio ? '<button type="button" class="mu-tool mu-danger" data-do="audio-del">убрать звук</button>' : '') + '</div>' +
+      '<p class="mu-src-hint">Файл — mp3, m4a, wav до 20 МБ; ляжет на ваш Google Диск. Ссылка — YouTube, SoundCloud, Яндекс Музыка, Spotify или код плеера Bandcamp.</p>' +
+      '<div class="mu-confirm" hidden></div>' +
+    '</div>';
+  }
+
+  // ── Мини-плеер ───────────────────────────────────────────
+  function updateDock() {
+    if (!dock) return;
+    const show = playing && route.t !== playing.t.id;
+    dock.hidden = !show;
+    if (!show) return;
+    const { a, t } = playing;
+    dock.innerHTML =
+      '<a class="mu-dock-info" href="#/t/' + esc(t.id) + '">' + (a.cover ? '<img src="' + esc(a.cover) + '" alt="">' : '<span class="mu-dock-nc"></span>') +
+        '<span><b>' + esc(t.title) + '</b><small>' + esc(a.title) + '</small></span></a>' +
+      '<button type="button" class="mu-dock-btn" data-do="dock-toggle" aria-label="' + (audio.paused ? 'играть' : 'пауза') + '">' +
+        (audio.paused ? '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>' : '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z" fill="currentColor"/></svg>') + '</button>' +
+      '<button type="button" class="mu-dock-btn" data-do="dock-next" aria-label="следующая">›</button>' +
+      '<span class="mu-dock-bar" aria-hidden="true"><span></span></span>';
+  }
+  function updateUI() {
+    if (!view) return;
+    // точечно: строки альбома и кнопка плеера, без перерисовки текста (чтобы не сбить правку)
+    view.querySelectorAll('.mu-row').forEach(r => {
+      const cur = playing && playing.t.id === r.dataset.id;
+      r.classList.toggle('is-loading', !!(cur && loadingId === r.dataset.id));
+      r.classList.toggle('is-playing', !!(cur && !loadingId && !audio.paused));
+      r.classList.toggle('is-paused', !!(cur && !loadingId && audio.paused));
+    });
+    const art = $('.mu-album', view);
+    if (art) art.classList.toggle('is-spinning', !!(playing && playing.a.id === route.a && !audio.paused));
+    const pl = $('.mu-player', view);
+    if (pl) {
+      const cur = playing && playing.t.id === route.t;
+      pl.classList.toggle('is-playing', !!(cur && !audio.paused));
+      pl.classList.toggle('is-loading', !!(cur && loadingId === route.t));
+      const b = $('.mu-big-play', pl); if (b) b.setAttribute('aria-label', cur && !audio.paused ? 'пауза' : 'играть');
+    }
+    updateDock();
+    if (!raf && !audio.paused) raf = requestAnimationFrame(tick);
+  }
+
+  let toastT = 0;
+  function toast(text) {
+    let t = $('.mu-toast', root);
+    if (!t) { t = document.createElement('div'); t.className = 'mu-toast'; t.setAttribute('role', 'status'); root.appendChild(t); }
+    t.textContent = text; t.classList.add('is-on');
+    clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('is-on'), 3800);
+  }
+
+  // ── Действия ─────────────────────────────────────────────
+  function confirmBox(box, text, okLabel, onOk) {
+    box.hidden = false;
+    box.innerHTML = '<p>' + esc(text) + '</p><div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok wf-danger">' + esc(okLabel) + '</button></div>';
+    box.querySelector('.wf-cancel').onclick = () => { box.hidden = true; box.innerHTML = ''; };
+    box.querySelector('.wf-ok').onclick = () => { box.hidden = true; onOk(); };
+    box.querySelector('.wf-cancel').focus();
+  }
+  function linkBox(box, onOk) {
+    box.hidden = false;
+    box.innerHTML = '<label class="wf-f"><span>Ссылка на песню</span><input type="url" placeholder="https://…" spellcheck="false"></label><p class="wf-err" hidden></p><div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok">Готово</button></div>';
+    const inp = box.querySelector('input');
+    inp.focus();
+    const ok = () => {
+      let v = inp.value.trim();
+      const m = v.match(/src="(https:\/\/[^"]+)"/); if (m) v = m[1]; // вставили код плеера целиком
+      if (!/^https:\/\/\S+$/.test(v)) { const e = box.querySelector('.wf-err'); e.textContent = 'Нужна ссылка, начинающаяся с https://'; e.hidden = false; return; }
+      box.hidden = true; onOk(v);
+    };
+    box.querySelector('.wf-ok').onclick = ok;
+    box.querySelector('.wf-cancel').onclick = () => { box.hidden = true; box.innerHTML = ''; };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') box.querySelector('.wf-cancel').click(); });
+  }
+  function pickFile(accept) {
+    return new Promise(res => {
+      const i = document.createElement('input'); i.type = 'file'; i.accept = accept;
+      i.onchange = () => res(i.files[0] || null);
+      i.click();
+    });
+  }
+  async function setCover(a) {
+    const file = await pickFile('image/*');
+    if (!file) return;
+    const local = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(file); });
+    const img = new Image();
+    img.onload = () => { a.accent = accentFrom(img) || a.accent; };
+    img.src = local;
+    a.cover = local; render();
+    status('обложка загружается на Диск…', 'wait');
+    const url = await driveImage(local, 'обложка ' + a.title).catch(() => null);
+    if (!url || /^data:/.test(url)) { toast('Обложка не загрузилась на Диск. Попробуйте ещё раз.'); a.cover = ''; render(); status('', ''); return; }
+    a.cover = url; changed(true);
+  }
+  async function uploadAudio(t, file) {
+    if (!file) return;
+    const box = $('.mu-src-now', view);
+    if (box) box.textContent = 'Загружаю «' + file.name + '» на Диск… это может занять минуту';
+    const probe = new Audio(); probe.preload = 'metadata'; probe.src = URL.createObjectURL(file);
+    probe.onloadedmetadata = () => { if (isFinite(probe.duration)) t.dur = Math.round(probe.duration); };
+    const r = await uploadMedia(file);
+    if (!r.ok) { toast(r.message || 'Файл не загрузился'); render(); return; }
+    t.audio = { type: 'file', id: r.id, name: file.name.replace(/\.[a-z0-9]{2,5}$/i, '') };
+    t.sync = null;
+    changed(true);
+    toast('Файл на Диске — песню можно слушать');
+  }
+
+  function onClick(e) {
+    const el = e.target.closest('[data-do]');
+    if (!el || el.disabled || el.tagName === 'INPUT') return;
+    const d = el.dataset.do;
+    const a = route.a ? findAlbum(route.a) : route.t ? (findTrack(route.t) || {}).a : null;
+    const tr = route.t ? (findTrack(route.t) || {}).t : null;
+    const row = el.closest('.mu-row');
+    const rowT = row && a ? a.tracks.find(x => x.id === row.dataset.id) : null;
+    if (d === 'play' && rowT) { toggle(a, rowT); return; }
+    if (d === 'song-play' && tr) { toggle(a, tr); return; }
+    if (d === 'prev' || d === 'next') { const i = a.tracks.indexOf(tr), n = a.tracks[i + (d === 'next' ? 1 : -1)]; if (n) { if (playing && playing.t.id === tr.id && playable(n)) play(a, n); go('t', n.id); } return; }
+    if (d === 'dock-toggle' && playing) { toggle(playing.a, playing.t); return; }
+    if (d === 'dock-next') { step(1); return; }
+    if (d === 'stamp') { stamp(); return; }
+    if (d === 'rec-stop') { finishRecord(false); return; }
+    if (!isEd()) return;
+    if (d === 'album-add') {
+      const al = { id: uid('a'), title: 'Новый альбом', year: String(new Date().getFullYear()), cover: '', accent: '', desc: '', tracks: [] };
+      albums.push(al); changed(false); go('a', al.id); return;
+    }
+    if (d === 'cover' && a) { setCover(a); return; }
+    if (d === 'cover-del' && a) { a.cover = ''; a.accent = ''; changed(true); return; }
+    if (d === 'track-add' && a) { const t = { id: uid('t'), title: 'Новая песня', dur: 0, audio: null, desc: '', lyrics: '', sync: null }; a.tracks.push(t); changed(false); go('t', t.id); return; }
+    if (d === 'album-left' && a) { const i = albums.indexOf(a); if (i > 0) { albums.splice(i, 1); albums.splice(i - 1, 0, a); changed(true); toast('Альбом в дискографии на место раньше'); } return; }
+    if (d === 'album-del' && a) {
+      confirmBox($('.mu-confirm', view), 'Удалить альбом «' + a.title + '» и все его песни? Файлы со звуком останутся на Диске.', 'Удалить альбом', () => {
+        albums = albums.filter(x => x !== a); if (playing && playing.a === a) { audio.pause(); playing = null; } changed(false); go('', '');
+      });
+      return;
+    }
+    if ((d === 'up' || d === 'down') && rowT) { const i = a.tracks.indexOf(rowT), j = i + (d === 'up' ? -1 : 1); a.tracks.splice(i, 1); a.tracks.splice(j, 0, rowT); changed(true); return; }
+    if (d === 'track-del' && rowT) {
+      confirmBox($('.mu-confirm', view), 'Удалить песню «' + rowT.title + '»?', 'Удалить', () => { a.tracks = a.tracks.filter(x => x !== rowT); if (playing && playing.t === rowT) { audio.pause(); playing = null; } changed(true); });
+      return;
+    }
+    if (d === 'link' && tr) { linkBox($('.mu-src .mu-confirm', view), url => { tr.audio = { type: 'link', url }; tr.sync = null; changed(true); }); return; }
+    if (d === 'audio-del' && tr) { confirmBox($('.mu-src .mu-confirm', view), 'Убрать звук у этой песни? Файл останется на Диске.', 'Убрать', () => { tr.audio = null; tr.sync = null; if (playing && playing.t === tr) { audio.pause(); playing = null; } changed(true); }); return; }
+    if (d === 'ly-edit' && tr) { lyricsEditor(tr); return; }
+    if (d === 'rec' && tr) { startRecord(a, tr); return; }
+    if (d === 'sync-del' && tr) { tr.sync = null; changed(true); return; }
+  }
+  function lyricsEditor(t) {
+    const host = $('.mu-ly-text', view);
+    host.innerHTML = '<textarea class="mu-ly-input" spellcheck="true" aria-label="текст песни" placeholder="Текст песни. Каждая строка — с новой строки, между куплетами — пустая строка."></textarea>' +
+      '<div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok">Готово</button></div>';
+    const ta = $('textarea', host);
+    ta.value = t.lyrics || '';
+    const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(240, ta.scrollHeight + 4) + 'px'; };
+    ta.addEventListener('input', fit); fit(); ta.focus();
+    $('.wf-cancel', host).onclick = () => renderSong();
+    $('.wf-ok', host).onclick = () => {
+      const v = ta.value.replace(/\r/g, '').replace(/…/g, '...');
+      if (v !== t.lyrics) {
+        // тайминги держатся, пока число строк то же; иначе их надо расставить заново
+        if (t.sync && v.split('\n').length !== (t.lyrics || '').split('\n').length) { t.sync = null; toast('Строк стало другое число — тайминги сброшены, расставьте заново'); }
+        t.lyrics = v; changed(false);
+      }
+      renderSong();
+    };
+  }
+
+  // правка на месте: название, год, описание
+  function onInput(e) {
+    const el = e.target.closest('[data-field]');
+    if (!el || !isEd()) return;
+    const f = el.dataset.field;
+    const a = route.a ? findAlbum(route.a) : null;
+    const tr = route.t ? (findTrack(route.t) || {}).t : null;
+    if (f === 'title' && a) a.title = el.textContent.replace(/\s+/g, ' ').trim() || 'Без названия';
+    if (f === 'year' && a) a.year = el.value.trim();
+    if (f === 'desc' && a) a.desc = cleanRich(el.innerHTML);
+    if (f === 'ttitle' && tr) tr.title = el.textContent.replace(/\s+/g, ' ').trim() || 'Без названия';
+    if (f === 'tdesc' && tr) tr.desc = cleanRich(el.innerHTML);
+    changed(false);
+  }
+
+  // перемотка по волне
+  function seekFrom(e, c) {
+    const f = findTrack(route.t);
+    if (!f || !playing || playing.t.id !== f.t.id || !audio.duration) { if (f && playable(f.t)) play(f.a, f.t); return; }
+    const r = c.getBoundingClientRect();
+    audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * audio.duration;
+    drawWave();
+  }
+
+  // ── Запуск ───────────────────────────────────────────────
+  function start(work) {
+    W = work;
+    document.title = work.name + ' — музыка';
+    root = document.createElement('section');
+    root.id = 'music';
+    root.setAttribute('aria-label', work.name);
+    root.innerHTML = '<div class="mu-bg" aria-hidden="true"></div><main class="mu-view" tabindex="-1"></main>' +
+      '<p class="mu-status" role="status" hidden></p><div class="mu-dock" hidden></div>';
+    document.body.appendChild(root);
+    bg = $('.mu-bg', root); view = $('.mu-view', root); dock = $('.mu-dock', root); statusEl = $('.mu-status', root);
+    root.addEventListener('click', onClick);
+    root.addEventListener('input', onInput);
+    root.addEventListener('change', e => {
+      if (e.target.matches('input[data-do="file"]')) { const t = (findTrack(route.t) || {}).t; if (t) uploadAudio(t, e.target.files[0]); }
+    });
+    // вставка в описание — только текст
+    root.addEventListener('paste', e => {
+      const el = e.target.closest && e.target.closest('[data-field]');
+      if (!el || el.tagName === 'INPUT') return;
+      e.preventDefault();
+      document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text'));
+    });
+    root.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches('.mu-title[contenteditable]')) { e.preventDefault(); e.target.blur(); }
+      const ln = e.target.closest && e.target.closest('.mu-ly-line[role="button"]');
+      if (ln && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ln.click(); }
+      if (e.target.matches('.mu-wave') && playing && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); audio.currentTime += e.key === 'ArrowRight' ? 5 : -5; }
+    });
+    // строка текста в такт — перейти к ней
+    root.addEventListener('click', e => {
+      const ln = e.target.closest('.mu-lyrics.is-synced .mu-ly-line');
+      if (!ln || recording) return;
+      const f = findTrack(route.t); const v = f && f.t.sync && f.t.sync[+ln.dataset.i];
+      if (v == null) return;
+      const go2 = () => { audio.currentTime = v; audio.play().catch(() => {}); };
+      if (playing && playing.t.id === f.t.id) go2(); else play(f.a, f.t).then(go2);
+    });
+    let drag = false;
+    root.addEventListener('pointerdown', e => { if (e.target.matches('.mu-wave')) { drag = true; seekFrom(e, e.target); } });
+    window.addEventListener('pointermove', e => { if (drag) seekFrom(e, $('.mu-wave', view)); });
+    window.addEventListener('pointerup', () => { drag = false; });
+    window.addEventListener('resize', () => drawWave());
+    // вход в редактор и выход — поля становятся редактируемыми
+    let wasEd = isEd();
+    new MutationObserver(() => { if (isEd() !== wasEd) { wasEd = isEd(); render(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    view.innerHTML = '<p class="mu-empty">Загружаю альбомы…</p>';
+    readRoute();
+    load();
+  }
+
+  // где человек — для «кто на сайте» и истории
+  function where() {
+    if (!W) return null;
+    const f = route.t ? findTrack(route.t) : null;
+    const a = f ? f.a : route.a ? findAlbum(route.a) : null;
+    const label = [W.name, a && a.title, f && f.t.title].filter(Boolean).join(' · ') + (playing && !audio.paused ? ' — слушает «' + playing.t.title + '»' : '');
+    return { kind: 'music', work: W.id, label, album: a ? a.id : '', track: f ? f.t.id : '' };
+  }
+  window.Music = { start, where, go: (a, t) => (t ? go('t', t) : go(a ? 'a' : '', a || '')) };
+})();

@@ -1558,7 +1558,7 @@ function titlesSong(page, prev) {
   if (editorMode || currentEpisode !== 2 || !prev || !window.Credits?.isCreditsPage(page)) return;
   const busy = [...document.querySelectorAll('audio, video')].some(m => !m.paused && !m.ended);
   if (busy) return;
-  const btn = prev.querySelector('.player button[onclick*="togglePlay"]');
+  const btn = prev.querySelector('.player .controls button');
   if (btn && btn.closest('.player').querySelector('audio')) window.togglePlay(btn);
 }
 
@@ -2131,10 +2131,10 @@ function createPlayer(src, title = "Трек") {
     <div>${title}</div>
     <audio id="audio-${Math.random().toString(36).slice(2)}" src="${src}"></audio>
     <div class="controls">
-      <button onclick="togglePlay(this)">▶</button>
-      <input type="range" min="0" max="100" value="0" class="timeline" oninput="seek(this)">
+      <button type="button">▶</button>
+      <input type="range" min="0" max="100" value="0" class="timeline">
       <span class="time">0:00 / 0:00</span>
-      <input type="range" min="0" max="1" step="0.01" value="1" class="volume" oninput="setVolume(this)">
+      <input type="range" min="0" max="1" step="0.01" value="1" class="volume">
     </div>
   </div>`;
 }
@@ -2149,15 +2149,28 @@ function buildPlayer(src, driveId, name) {
   if (name) audio.dataset.name = String(name).replace(/\.[a-z0-9]{2,5}$/i, '');
   if (driveId) audio.dataset.drive = driveId; else if (src) audio.src = src;
   p.innerHTML = '<div class="controls">' +
-    '<button type="button" onclick="togglePlay(this)" aria-label="играть">▶</button>' +
-    '<input type="range" min="0" max="100" value="0" class="timeline" oninput="seek(this)" aria-label="перемотка">' +
+    '<button type="button" aria-label="играть">▶</button>' +
+    '<input type="range" min="0" max="100" value="0" class="timeline" aria-label="перемотка">' +
     '<span class="time">0:00</span>' +
-    '<input type="range" min="0" max="1" step="0.01" value="1" class="volume" oninput="setVolume(this)" aria-label="громкость">' +
+    '<input type="range" min="0" max="1" step="0.01" value="1" class="volume" aria-label="громкость">' +
     '</div>';
   p.prepend(audio);
   return p;
 }
 window.buildPlayer = buildPlayer;
+// плееры (и старые, сохранённые с onclick в разметке) управляются отсюда: встроенные обработчики
+// на сайте запрещены (CSP) и снимаются safety.js
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('.player .controls button');
+  if (b && !b.closest('[contenteditable="true"] .player:not([contenteditable="false"])')) { e.preventDefault(); window.togglePlay(b); }
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (!t.closest || !t.closest('.player')) return;
+  if (t.classList.contains('timeline')) window.seek(t);
+  else if (t.classList.contains('volume')) window.setVolume(t);
+});
+document.getElementById('url-plaque')?.addEventListener('click', e => e.stopPropagation());
 const fmtTime = s => (isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00');
 function playerTick(audio) {
   const player = audio.closest('.player');

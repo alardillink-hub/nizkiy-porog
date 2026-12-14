@@ -2,10 +2,13 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com https://rutube.ru https://drive.google.com https://docs.google.com https://w.soundcloud.com https://bandcamp.com https://music.yandex.ru https://music.yandex.com https://open.spotify.com https://vk.com https://embed.music.apple.com; object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self' blob:; manifest-src 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="robots" content="noindex, nofollow, noarchive, noimageindex, noai, noimageai">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
 <link rel="preload" href="fonts/courier-prime.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=95">
+<link rel="stylesheet" href="css/style.css?v=98">
 <style>#title-screen .title-block,#title-screen .enter-block{opacity:0}html.title-ready #title-screen .title-block,html.title-ready #title-screen .enter-block{opacity:1}</style></head>
 <body>
 <div id="align-guides" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:110;"></div>
@@ -72,7 +75,7 @@
   </div>
 </div>
 
-<div id="url-plaque" onclick="event.stopPropagation()" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:950; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1rem; min-width:280px;">
+<div id="url-plaque" style="display:none; position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:950; background:#1a1a1e; border:1px solid #333; border-radius:6px; padding:1rem; min-width:280px;">
   <div style="display:flex; gap:0.4rem; margin-bottom:0.6rem;">
     <button id="url-tab" style="flex:1; padding:0.3rem; background:#2a2a1e; border:1px solid #5a5420; color:#ddd; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">URL</button>
     <button id="file-tab" style="flex:1; padding:0.3rem; background:#1a1a1e; border:1px solid #333; color:#888; font-family:inherit; cursor:pointer; border-radius:3px; font-size:0.8rem;">Файл</button>
@@ -304,48 +307,29 @@
   </footer>
 </div>
 
+<script src="js/safety.js?v=1"></script>
 <script src="js/effects.js?v=36"></script>
 <script src="js/imagefx.js?v=2"></script>
-<script src="js/store.js?v=25"></script>
+<script src="js/store.js?v=26"></script>
 <script src="js/format.js?v=6"></script>
-<script src="js/app.js?v=149"></script>
+<script src="js/app.js?v=150"></script>
 <script src="js/notes.js?v=14"></script>
 <script src="js/comments.js?v=2"></script>
 <script src="js/bookmark.js?v=10"></script>
-<script src="js/gate.js?v=8"></script>
+<script src="js/gate.js?v=9"></script>
 <script src="js/credits.js?v=39"></script>
 <script src="js/authornotes.js?v=4"></script>
 <script src="js/export.js?v=4"></script>
-<script src="js/works.js?v=2"></script>
+<script src="js/music.js?v=2"></script>
+<script src="js/works.js?v=4"></script>
 <script src="js/images.js?v=2"></script>
 <script src="js/fnindex.js?v=3"></script>
 <script src="js/ratings.js?v=2"></script>
-<script src="js/presence.js?v=2"></script>
+<script src="js/presence.js?v=3"></script>
+<script src="js/history.js?v=1"></script>
 
 
 <div id="film-grain" aria-hidden="true"></div>
-<script>
-(function () {
-  var host = document.getElementById('film-grain');
-  if (!host) return;
-  var tile = document.createElement('canvas');
-  tile.width = 128;
-  tile.height = 128;
-  var ctx = tile.getContext('2d');
-  function noise() {
-    var img = ctx.createImageData(128, 128);
-    var d = img.data;
-    for (var i = 0; i < d.length; i += 4) {
-      var v = (Math.random() * 255) | 0;
-      d[i] = d[i + 1] = d[i + 2] = v;
-      d[i + 3] = 40;
-    }
-    ctx.putImageData(img, 0, 0);
-    host.style.backgroundImage = 'url(' + tile.toDataURL() + ')';
-  }
-  noise();
-  setInterval(noise, 90);
-})();
-</script>
+<script src="js/grain.js?v=1"></script>
 </body>
 </html>

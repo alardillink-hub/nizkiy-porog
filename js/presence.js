@@ -40,15 +40,25 @@
     return { line: Math.max(0, lines.length - 1), lineOff: 0 };
   }
 
+  const gateOn = () => { const g = document.getElementById('gate'); return !!g && !g.hidden && getComputedStyle(g).display !== 'none'; };
+  const worksOn = () => { const w = document.getElementById('works-screen'); return !!w && !w.hidden; };
+  const workName = id => { try { const w = window.Works && Works.find(id); return w ? w.name : ''; } catch (e) { return ''; } };
   function myState() {
+    const base = { name: getReaderId(), work: SCOPE_WORK, idle: document.hidden || Date.now() - lastInput > 180000, device: device(), screen: innerWidth + '×' + innerHeight };
+    // музыка, экран произведений, заставка — без сцен
+    if (document.documentElement.classList.contains('music-mode') && window.Music) return Object.assign(base, { scope: SCOPE }, Music.where() || {});
+    if (worksOn()) return Object.assign(base, { kind: 'home', work: '', label: 'выбирает произведение' });
+    if (gateOn()) return Object.assign(base, { kind: 'gate', label: 'на заставке «' + (workName('np') || 'Низкий порог') + '»' });
     const page = curPage();
     const st = {
+      kind: 'text', work: SCOPE_WORK, label: [workName(SCOPE_WORK), episodeName(currentEpisode)].filter(Boolean).join(' · '),
       name: getReaderId(), scope: SCOPE, ep: currentEpisode, epName: episodeName(currentEpisode),
       scene: currentScene, scenes: document.querySelectorAll('#scene-container > .scene-page').length,
       idle: document.hidden || Date.now() - lastInput > 180000, device: device(), screen: innerWidth + '×' + innerHeight
     };
     if (page) {
       st.sceneTitle = (page.querySelector('.scene-title')?.textContent || (scenes[currentScene] && scenes[currentScene].title) || '').replace(/\s+/g, ' ').trim();
+      st.label += ' · ' + (st.sceneTitle || 'сцена ' + (currentScene + 1));
       Object.assign(st, anchor(page));
       const max = page.scrollHeight - page.clientHeight;
       st.progress = max > 0 ? Math.round(page.scrollTop / max * 100) / 100 : 1;
@@ -57,6 +67,7 @@
     if (np && np.classList.contains('open') && np._span && np._span.isConnected && page) {
       st.note = { word: np._span.textContent.replace(/\s+/g, ' ').trim(), k: [...page.querySelectorAll('.footnote, .technique')].indexOf(np._span) };
     }
+    Object.assign(st, { name: base.name, idle: base.idle, device: base.device, screen: base.screen });
     if (document.getElementById('rate-plaque')?.style.display === 'block') st.panel = 'rate';
     else if (document.getElementById('menu')?.classList.contains('open')) st.panel = 'menu';
     else if (document.getElementById('scenes-panel')?.classList.contains('open')) st.panel = 'scenes';
@@ -69,7 +80,7 @@
   let following = null; // sid того, чьими глазами смотрим
 
   function body(extra) {
-    const b = { action: 'here', sid, state: myState(), key: accessKey() };
+    const b = { action: 'here', sid, state: myState(), key: getReaderKey() };
     if (hasToken()) b.token = getToken();
     return Object.assign(b, extra || {});
   }
@@ -116,7 +127,8 @@
     try { navigator.sendBeacon(API_URL, new Blob([JSON.stringify(body({ bye: true }))], { type: 'text/plain;charset=utf-8' })); } catch (e) {}
   });
 
-  gateOpen.then(() => { started = true; setTimeout(() => beat(), 1500); });
+  // отмечается каждый посетитель — и на главной, и на заставке, и в музыке
+  setTimeout(() => { started = true; beat(); }, 1500);
 
   // ── Список для редактора ─────────────────────────────────
 
@@ -155,6 +167,7 @@
   }
 
   function where(p) {
+    if (p.kind && p.kind !== 'text') return p.label || '';
     const other = scopeLabel(p.scope);
     if (other) return 'в другой редакции: ' + other;
     const sc = p.sceneTitle || 'сцена ' + (p.scene + 1);
@@ -162,6 +175,9 @@
   }
   function doing(p) {
     if (p.idle) return 'отошёл · ' + ago(p.age);
+    if (p.kind === 'home') return 'на главной';
+    if (p.kind === 'gate') return 'вводит пароль';
+    if (p.kind === 'music') return /слушает/.test(p.label || '') ? 'слушает' : 'смотрит альбомы';
     if (p.note) return 'читает сноску «' + p.note.word + '»';
     if (p.panel === 'rate') return 'оценивает сцену';
     if (p.panel === 'menu') return 'выбирает эпизод';
@@ -233,7 +249,8 @@
       const w = document.createElement('div'); w.className = 'pr-where'; w.textContent = where(p); w.title = where(p);
       const d = document.createElement('div'); d.className = 'pr-doing'; d.textContent = doing(p) + ' · ' + (DEV[p.device] || '');
       t.append(n, w);
-      if (!scopeLabel(p.scope)) {
+      const isText = !p.kind || p.kind === 'text';
+      if (isText && !scopeLabel(p.scope)) {
         const bar = document.createElement('div'); bar.className = 'pr-bar';
         bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', 'прочитано ' + Math.round(p.progress * 100) + '% сцены');
         const f = document.createElement('span'); f.style.width = Math.round(p.progress * 100) + '%'; f.style.background = colorOf(p);
@@ -243,7 +260,12 @@
       row.appendChild(t);
       const b = document.createElement('button'); b.type = 'button'; b.className = 'np-btn np-btn--small pr-watch';
       if (following === p.sid) { b.textContent = 'перестать'; b.addEventListener('click', stopFollow); }
-      else if (scopeLabel(p.scope)) {
+      else if (p.kind === 'home' || p.kind === 'gate') b.hidden = true;
+      else if (p.kind === 'music' && p.work !== SCOPE_WORK) {
+        b.textContent = 'открыть'; b.title = 'перейти к этому произведению';
+        b.addEventListener('click', () => { location.href = location.pathname + '?w=' + encodeURIComponent(p.work); });
+      }
+      else if (isText && (scopeLabel(p.scope) || worksOn() || gateOn() || document.documentElement.classList.contains('music-mode'))) {
         b.textContent = 'открыть';
         b.title = 'перейти в ту редакцию';
         b.addEventListener('click', () => {
@@ -340,7 +362,13 @@
     const p = people.find(x => x.sid === following);
     if (!p) { renderPill(null); return; }
     frame.classList.toggle('is-idle', !!p.idle);
-    if (scopeLabel(p.scope)) { renderPill(p, where(p)); return; }
+    if (p.kind === 'music' && p.work === SCOPE_WORK && window.Music) {
+      renderPill(p, where(p));
+      const sig = p.album + '|' + p.track;
+      if (sig !== lastApply) { lastApply = sig; Music.go(p.album, p.track); }
+      return;
+    }
+    if ((p.kind && p.kind !== 'text') || scopeLabel(p.scope)) { renderPill(p, where(p)); return; }
     renderPill(p);
     const sig = [p.ep, p.scene, p.line, p.lineOff.toFixed(2), p.note && p.note.k].join('|');
     if (sig === lastApply || applying) return;
@@ -397,7 +425,7 @@
     if (on === wasEd) return;
     wasEd = on;
     renderStack();
-    if (on) { clearTimeout(beatT); gateOpen.then(() => setTimeout(poll, 300)); }
+    if (on) { clearTimeout(beatT); setTimeout(poll, 300); }
     else { clearTimeout(listT); stopFollow(); closePop(); people = []; markScenes(); schedule(); }
   };
   new MutationObserver(sync).observe(document.body, { attributes: true, attributeFilter: ['class'] });

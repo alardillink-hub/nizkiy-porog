@@ -43,6 +43,8 @@ const SCOPE = (function () {
   return ok(saved) ? saved : SCOPE_DEFAULT;
 })();
 const SCOPE_WORK = SCOPE.split('/')[0], SCOPE_RED = SCOPE.split('/')[1];
+// главная — экран произведений (адрес без ?w): ни заставки, ни текста, пока не выбрали произведение
+const IS_HOME = !new URLSearchParams(location.search).has('w') && !/^#bm=/.test(location.hash);
 const IS_MAIN_SCOPE = SCOPE === SCOPE_DEFAULT;
 function scopedKey(k) { return IS_MAIN_SCOPE ? k : k + '@' + SCOPE; }      // своё у каждой редакции
 function workKey(k) { return SCOPE_WORK === 'np' ? k : k + '@' + SCOPE_WORK; } // своё у каждого произведения
@@ -53,11 +55,13 @@ function getToken() { return store.ls.get(TOKEN_KEY) || ''; }
 function setToken(t) { if (t) store.ls.set(TOKEN_KEY, t); else store.ls.del(TOKEN_KEY); if (typeof syncEditorAccess === 'function') syncEditorAccess(); }
 function hasToken() { return !!getToken(); }
 
-// Ключ читателя: выдаётся сервером за пароль на заставке, без него текст не отдаётся.
+// Ключ читателя: выдаётся сервером за пароль произведения, без него текст не отдаётся.
+// У каждого произведения с паролем свой ключ; у «Низкого порога» — исторический np-reader-key.
 const READER_KEY = 'np-reader-key';
-function getReaderKey() { return store.ls.get(READER_KEY) || ''; }
-function setReaderKey(k) { if (k) store.ls.set(READER_KEY, k); else store.ls.del(READER_KEY); }
-function accessKey() { return getReaderKey() || getToken(); }
+const readerKeyName = w => (!w || w === 'np' ? READER_KEY : 'np-key@' + w);
+function getReaderKey(w) { return store.ls.get(readerKeyName(w || SCOPE_WORK)) || ''; }
+function setReaderKey(k, w) { const n = readerKeyName(w || SCOPE_WORK); if (k) store.ls.set(n, k); else store.ls.del(n); }
+function accessKey(w) { return getReaderKey(w) || getToken(); }
 function hasAccess() { return !!accessKey(); }
 // Ключ больше не подходит (сменили пароль) — забываем и показываем заставку заново.
 function onKeyRejected() {
@@ -68,17 +72,20 @@ function onKeyRejected() {
   try { location.reload(); } catch (e) {}
 }
 
-async function enterSite(password) {
-  const res = await apiPost({ action: 'enter', password, device: navigator.userAgent.slice(0, 80) });
+async function enterSite(password, work) {
+  work = work || SCOPE_WORK;
+  let sid = ''; try { sid = sessionStorage.getItem('np-sid') || ''; } catch (e) {}
+  const res = await apiPost({ action: 'enter', password, work, device: navigator.userAgent.slice(0, 120), sid,
+    name: store.ls.get('nizkiy-reader-name') || '', screen: innerWidth + '×' + innerHeight });
   if (res && res.ok && res.key) {
-    setReaderKey(res.key);
+    setReaderKey(res.key, work);
     if (res.editor) setToken(res.editor);
   }
   return res || { ok: false };
 }
 
 function apiGet(action) {
-  if (/^(content|title|media|comments|catalog|scopedoc)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
+  if (/^(content|title|comments|scopedoc)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
   if (/^(content|title|comments|scopedoc|ratings)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
   // редактору текст приходит с пометками на полях; читателю сервер их вырезает
   if (/^content\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
@@ -590,7 +597,7 @@ function onAuthLost() {
 // легла на Диск. Не легла — остаётся встроенной копией, как раньше.
 const DRIVE_IMG = /^https:\/\/lh3\.googleusercontent\.com\/d\//;
 function isDriveImage(src) { return DRIVE_IMG.test(src || ''); }
-function imageAuth() { const t = getToken(), k = getReaderKey(); return Object.assign({}, t ? { token: t } : {}, k ? { key: k } : {}); }
+function imageAuth() { const t = getToken(), k = getReaderKey(); return Object.assign({ work: SCOPE_WORK }, t ? { token: t } : {}, k ? { key: k } : {}); }
 // чужая картинка, которую скрипт скачать не смог (сайт не пускает), — копируем через браузер
 function urlToDataUrl(src, max) {
   return new Promise(res => {

@@ -384,14 +384,19 @@
   const guest = /[?&]guest(?:=|&|$)/.test(location.search);
   // Впущенному читателю заставка не видна — её настройки просим после текста, чтобы не занимать сервер.
   const skipGate = !guest && typeof hasAccess === 'function' && hasAccess();
-  const gateLoaded = (typeof apiGet === 'function'
+  // заставка и пароль — только у «Низкого порога» и только когда его выбрали;
+  // главная (экран произведений) и другие произведения обходятся без неё — их ведёт works.js
+  const notHere = (typeof IS_HOME !== 'undefined' && IS_HOME) || (typeof SCOPE_WORK !== 'undefined' && SCOPE_WORK !== 'np');
+  const gateLoaded = notHere ? Promise.resolve(null) : (typeof apiGet === 'function'
       ? (skipGate && typeof remoteReady !== 'undefined' ? remoteReady.then(() => apiGet('gate')) : apiGet('gate'))
       : Promise.resolve(null))
     .then(r => { if (r && r.ok && r.gate) apply(r.gate); })
     .catch(() => {});
 
-  if (guest) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
-  if (skipGate) {
+  if (guest) { try { const q = new URLSearchParams(location.search); q.delete('guest'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); } catch (e) {} }
+  if (notHere) {
+    gate.hidden = true;
+  } else if (skipGate) {
     gate.hidden = true;
     if (typeof startRemote === 'function') startRemote();
   } else {

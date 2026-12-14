@@ -11,7 +11,13 @@
  *    «Низкий порог — комментарии.json»; писать может любой вошедший читатель,
  *    удалять — только редактор; раз в час кладёт копию в «… — резервные копии комментариев»;
  *  - аудио и видео, загруженные с компьютера, кладёт в папку «Низкий порог — медиа»
- *    с доступом по ссылке и отдаёт сайту ссылку на файл.
+ *    с доступом по ссылке и отдаёт сайту ссылку на файл;
+ *  - хранит каталог произведений: текстовых (эпизоды, редакции) и музыкальных (альбомы, песни);
+ *    у каждого — открыт всем или свой пароль («Низкий порог» — пароль читателей с заставки);
+ *  - ведёт историю входов: посещения и неверные пароли («Низкий порог — история входов.json», 90 дней).
+ *
+ * Безопасность: HTML от редактора и читателей чистится от кода (cleanHtml_), имена — от тегов (plain_);
+ * перебор паролей ограничен, частые запросы от читателей тоже (rate_); ошибки наружу не отдаются.
  *
  * Первая настройка:
  *  1. Впиши пароль в NEW_PASSWORD ниже, выбери функцию «установитьПароль» и нажми «Выполнить».
@@ -51,13 +57,23 @@ const PROPS = PropertiesService.getScriptProperties();
 function doGet(e) {
   const prm = (e && e.parameter) || {};
   const action = prm.action || 'content';
-  // открыто всем: только заставка и состояние сборки документа
+  // открыто всем: заставка, список произведений, состояние сборки документа
   if (action === 'gate') return json_({ ok: true, gate: readStore_().gate || null });
-  // текст, титул и песни — только с ключом читателя (или входом редактора)
-  if (action === 'content' || action === 'title' || action === 'media' || action === 'comments' || action === 'catalog' || action === 'scopedoc') {
-    if (!readerOk_(prm.key)) return json_({ ok: false, error: 'key' });
-  }
   if (action === 'catalog') return json_({ ok: true, works: publicCatalog_() });
+  // текст, титул, обсуждения, альбомы — только с ключом этого произведения (или входом редактора);
+  // открытые всем произведения пускают без ключа
+  if (action === 'content' || action === 'title' || action === 'comments' || action === 'scopedoc') {
+    if (!accessOk_(workOf_(scopeOf_(prm.scope)), prm.key, prm.token)) return json_({ ok: false, error: 'key' });
+  }
+  if (action === 'music') {
+    const w = cleanId_(prm.w);
+    if (!accessOk_(w, prm.key, prm.token)) return json_({ ok: false, error: 'key' });
+    return json_(readMusic_(w));
+  }
+  if (action === 'history') {
+    if (!(prm.token && checkToken_(prm.token))) return json_({ ok: false, error: 'auth' });
+    return json_(readHistory_(Number(prm.days) || 30));
+  }
   if (action === 'scopedoc') return json_({ ok: true, url: scopeDocUrl_(scopeOf_(prm.scope)) });
   if (action === 'content') {
     const scope = scopeOf_(prm.scope);
@@ -66,7 +82,7 @@ function doGet(e) {
     // (сверяем с датой изменения файлов — так ловится и откат версии прямо на Диске)
     if (prm.since && String(prm.since) === String(scopeVer_(scope))) return json_({ ok: true, same: true });
     // пометки автора на полях видит только редактор
-    const full = !!(prm.token && checkToken_(prm.token)) || (prm.key !== readerKey_() && !!checkToken_(prm.key));
+    const full = !!(prm.token && checkToken_(prm.token)) || (!!prm.key && prm.key !== readerKey_() && !!checkToken_(prm.key));
     return json_(publicContent_(full, scope));
   }
   if (action === 'title') return json_(workTitle_(workOf_(scopeOf_(prm.scope))) || {});
@@ -93,7 +109,7 @@ function doPost(e) {
   try {
     switch (b.action) {
       case 'login':  return json_(login_(b.password, b.device));
-      case 'enter':  return json_(enter_(b.password, b.device));
+      case 'enter':  return json_(enter_(b.password, b.device, b));
       case 'set_reader_password': return json_(authed_(b, setReaderPassword_));
       case 'check':  return json_({ ok: !!checkToken_(b.token) });
       case 'logout': revokeToken_(b.token); return json_({ ok: true });
@@ -104,6 +120,7 @@ function doPost(e) {
       case 'doc':            return json_(authed_(b, function () { buildDocIfDirty_(true); return { ok: true }; }));
       case 'export':         return json_(authed_(b, export_));
       case 'catalog':        return json_(authed_(b, catalogOp_));
+      case 'music_save':     return json_(authed_(b, saveMusic_));
       case 'comment':        return json_(addComment_(b));
       case 'rate':           return json_(addRating_(b));
       case 'here':           return json_(presenceBeat_(b));
@@ -111,7 +128,9 @@ function doPost(e) {
     }
     return json_({ ok: false, error: 'unknown' });
   } catch (err) {
-    return json_({ ok: false, error: 'server', message: String(err) });
+    // подробности ошибки — только в журнал скрипта, наружу не отдаём
+    console.error(err);
+    return json_({ ok: false, error: 'server' });
   }
 }
 
@@ -145,7 +164,8 @@ function readerKey_() {
   return Utilities.computeHmacSha256Signature('reader:' + ver, readerSecret_())
     .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
-function readerOk_(key) {
+function readerOk_(key, work) {
+  if (work && work !== MAIN_WORK) return accessOk_(work, key, '');
   if (typeof key !== 'string' || key.length < 20) return false;
   if (key === readerKey_()) return true;
   return !!checkToken_(key); // вход редактора тоже открывает текст
@@ -161,20 +181,72 @@ function readerHash_() {
   return h;
 }
 
-function enter_(password, device) {
+function enter_(password, device, b) {
+  b = b || {};
+  const work = cleanId_(b.work) || MAIN_WORK;
   const cache = CacheService.getScriptCache();
-  const fails = Number(cache.get('enter_fails') || 0);
+  const failKey = 'enter_fails:' + work;
+  const fails = Number(cache.get(failKey) || 0);
   if (fails >= 60) return { ok: false, error: 'busy' }; // кто-то перебирает пароли
-  const h = readerHash_();
-  const salt = PROPS.getProperty('READER_SALT');
-  if (h && salt && typeof password === 'string' && hashPassword_(normalizePass_(password), salt) === h) {
-    return { ok: true, key: readerKey_() };
+  if (typeof password !== 'string' || password.length > 200) return { ok: false, error: 'wrong' };
+  if (work === MAIN_WORK) {
+    const h = readerHash_();
+    const salt = PROPS.getProperty('READER_SALT');
+    if (h && salt && hashPassword_(normalizePass_(password), salt) === h) return { ok: true, key: readerKey_() };
+  } else {
+    const w = findWork_(readCatalog_(), work);
+    if (!w) return { ok: false, error: 'no_work' };
+    if (w.access !== 'password') return { ok: true, key: '' };
+    const sec = workSecret_(work);
+    if (sec.hash && hashPassword_(normalizePass_(password), sec.salt) === sec.hash) return { ok: true, key: workKey_(work) };
   }
-  // пароль редактора тоже пускает, и сразу в редактор (счётчик неудач редактора не трогаем)
-  if (editorPasswordOk_(password)) return { ok: true, key: readerKey_(), editor: newSession_(device) };
-  cache.put('enter_fails', String(fails + 1), 600);
+  // пароль редактора тоже пускает, и сразу в редактор. Перебирать его здесь нельзя: после 8 неудачных
+  // попыток за 15 минут пароль редактора тут не проверяется (обычный вход редактора при этом работает)
+  const edFails = Number(cache.get('enter_ed_fails') || 0);
+  if (edFails < 8 && editorPasswordOk_(password)) return { ok: true, key: workKey_(work), editor: newSession_(device) };
+  cache.put('enter_ed_fails', String(edFails + 1), 900);
+  cache.put(failKey, String(fails + 1), 600);
+  logFail_({ work: work, device: device, sid: b.sid, name: b.name, screen: b.screen });
   Utilities.sleep(600);
   return { ok: false, error: 'wrong' };
+}
+
+/* ───────────── Доступ к произведениям ───────────── */
+// У каждого произведения: открыто всем или по паролю. «Низкий порог» — по паролю читателей
+// (меняется на сайте в настройках заставки). Ключ произведения — подпись секретом скрипта:
+// его выдаёт верный пароль, при смене пароля старые ключи перестают подходить.
+function cleanId_(s) { s = String(s || ''); return /^[a-z0-9]{1,16}$/.test(s) ? s : ''; }
+function workSecret_(work) {
+  try { return JSON.parse(PROPS.getProperty('WPASS_' + work) || '{}'); } catch (e) { return {}; }
+}
+function workKey_(work) {
+  if (!work || work === MAIN_WORK) return readerKey_();
+  const ver = workSecret_(work).ver || 1;
+  return Utilities.computeHmacSha256Signature('reader:' + work + ':' + ver, readerSecret_())
+    .map(function (x) { return ('0' + (x & 255).toString(16)).slice(-2); }).join('');
+}
+function workAccess_(work) {
+  if (!work || work === MAIN_WORK) return 'password';
+  const w = findWork_(readCatalog_(), work);
+  return w ? (w.access === 'password' ? 'password' : 'open') : 'none';
+}
+function accessOk_(work, key, token) {
+  work = work || MAIN_WORK;
+  if (token && checkToken_(token)) return true;
+  const a = workAccess_(work);
+  if (a === 'none') return false;
+  if (a === 'open') return true;
+  if (typeof key !== 'string' || key.length < 20) return false;
+  if (key === workKey_(work)) return true;
+  return !!checkToken_(key); // старые клиенты присылают вход редактора в key
+}
+function setWorkPassword_(work, password) {
+  const pass = normalizePass_(password);
+  if (pass.length < 4) return 'Пароль слишком короткий — нужно хотя бы 4 буквы или цифры';
+  const old = workSecret_(work);
+  const salt = Utilities.getUuid();
+  PROPS.setProperty('WPASS_' + work, JSON.stringify({ salt: salt, hash: hashPassword_(pass, salt), ver: (old.ver || 1) + 1 }));
+  return '';
 }
 
 function setReaderPassword_(b) {
@@ -345,7 +417,7 @@ function save_(b) {
       if (!/^\d{1,3}$/.test(ep)) return { ok: false, error: 'bad_episode' };
       if (!Array.isArray(b.scenes)) return { ok: false, error: 'bad_scenes' };
       const scenes = b.scenes.map(function (s) {
-        return { title: String((s && s.title) || ''), html: String((s && s.html) || '') };
+        return { title: plain_((s && s.title) || '', 300), html: cleanHtml_(String((s && s.html) || '')) };
       });
       if (JSON.stringify(scenes).length > 8e6) return { ok: false, error: 'too_big' };
       const cur = store.episodes[ep];
@@ -355,7 +427,7 @@ function save_(b) {
         return { ok: false, conflict: true, rev: cur.rev, updatedAt: cur.updatedAt };
       }
       const rev = (cur ? cur.rev : 0) + 1;
-      store.episodes[ep] = { rev: rev, updatedAt: Date.now(), name: String(b.name || (cur && cur.name) || ''), scenes: scenes };
+      store.episodes[ep] = { rev: rev, updatedAt: Date.now(), name: plain_(b.name || (cur && cur.name) || '', 120), scenes: scenes };
       out.rev = rev;
       out.updatedAt = store.episodes[ep].updatedAt;
     }
@@ -444,9 +516,10 @@ function listComments_(ep, scope) {
 }
 function addComment_(b) {
   const editor = !!checkToken_(b.token);
-  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  if (!editor && !readerOk_(b.key, workOf_(scopeOf_(b.scope)))) return { ok: false, error: 'key' };
+  if (!editor && !rate_('comment', 40, 600)) return { ok: false, error: 'busy' };
   const it = b.item || {};
-  const html = String(it.html || '');
+  const html = cleanHtml_(String(it.html || ''));
   if (!html.replace(/<[^>]*>/g, '').trim() && !/<img|<iframe|<audio|<video|class="player/i.test(html)) return { ok: false, error: 'empty' };
   if (html.length > COMMENT_MAX) return { ok: false, error: 'too_big' };
   const lock = LockService.getScriptLock();
@@ -468,7 +541,7 @@ function addComment_(b) {
       line: Number(root ? root.line : it.line),
       off: Number(root ? root.off : it.off) || 0,
       replyTo: String(it.replyTo || '').slice(0, 12),
-      name: String(it.name || 'аноним').slice(0, 60),
+      name: plain_(it.name || 'аноним', 60),
       editor: editor,
       html: html,
       ts: Date.now()
@@ -488,13 +561,15 @@ const PR_TTL = 120;
 function prIndex_(cache) { try { return JSON.parse(cache.get('pr:index') || '[]'); } catch (e) { return []; } }
 function presenceBeat_(b) {
   const editor = !!checkToken_(b.token);
-  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  // отмечаться может любой посетитель (и на экране произведений, и на заставке); данные только в кэше
   const sid = String(b.sid || '').replace(/[^\w-]/g, '').slice(0, 24);
   if (sid.length < 8) return { ok: false, error: 'sid' };
+  if (!editor && !rate_('beat:' + sid, 30, 60)) return { ok: true, watched: false };
   const cache = CacheService.getScriptCache();
   const st = b.state || {};
-  const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const clip = (v, n) => plain_(v == null ? '' : v, n);
   const rec = {
+    kind: clip(st.kind, 10), label: clip(st.label, 160), work: cleanId_(st.work),
     sid: sid, editor: editor, ts: Date.now(),
     name: clip(st.name, 60), scope: clip(st.scope, 60), ep: Number(st.ep) || 0, epName: clip(st.epName, 80),
     scene: Number(st.scene) || 0, sceneTitle: clip(st.sceneTitle, 160), scenes: Number(st.scenes) || 0,
@@ -503,8 +578,9 @@ function presenceBeat_(b) {
     panel: clip(st.panel, 20), idle: !!st.idle, device: clip(st.device, 10), screen: clip(st.screen, 20),
     gate: !!st.gate
   };
-  if (b.bye) { cache.remove('pr:' + sid); return { ok: true }; }
+  if (b.bye) { cache.remove('pr:' + sid); historyBeat_(cache, sid, rec, st, true); return { ok: true }; }
   cache.put('pr:' + sid, JSON.stringify(rec), PR_TTL);
+  historyBeat_(cache, sid, rec, st, false);
   const idx = prIndex_(cache);
   if (idx.indexOf(sid) < 0) {
     const lock = LockService.getScriptLock();
@@ -534,6 +610,189 @@ function presenceBeat_(b) {
   return out;
 }
 
+// ── История входов ───────────────────────────────────────
+// Каждая вкладка — посещение: кто, когда пришёл и ушёл, с чего, что открывал.
+// Пока посещение идёт, оно копится в кэше; раз в 10 минут (и когда редактор открывает историю)
+// записывается в файл «Низкий порог — история входов.json». Хранится 90 дней.
+const HISTORY_NAME = 'Низкий порог — история входов.json';
+const HISTORY_DAYS = 90;
+function hsIndex_(cache) { try { return JSON.parse(cache.get('hs:index') || '[]'); } catch (e) { return []; } }
+function historyBeat_(cache, sid, rec, st, bye) {
+  let h = null;
+  try { h = JSON.parse(cache.get('hs:' + sid) || 'null'); } catch (e) {}
+  const now = Date.now();
+  const isNew = !h;
+  if (!h) h = { sid: sid, first: now, views: [], device: rec.device, screen: rec.screen };
+  h.last = now;
+  h.name = plain_(st.name, 60) || h.name || '';
+  h.editor = h.editor || rec.editor;
+  if (rec.device) h.device = rec.device;
+  if (rec.screen) h.screen = rec.screen;
+  if (bye) h.bye = true;
+  const label = rec.label || (rec.kind === 'text' || !rec.kind ? [rec.epName, rec.sceneTitle].filter(String).join(' · ') : '');
+  const lastV = h.views[h.views.length - 1];
+  if (label && (!lastV || lastV.l !== label || lastV.w !== rec.work)) {
+    h.views.push({ t: now, w: rec.work || '', k: rec.kind || 'text', l: label });
+    if (h.views.length > 150) h.views = h.views.slice(-150);
+  }
+  cache.put('hs:' + sid, JSON.stringify(h), 21600);
+  if (isNew) {
+    if (!rate_('hs-new', 200, 3600)) return; // поток выдуманных посещений не раздувает историю
+    const lock = LockService.getScriptLock();
+    if (lock.tryLock(5000)) {
+      try { const idx = hsIndex_(cache); if (idx.indexOf(sid) < 0) { idx.push(sid); cache.put('hs:index', JSON.stringify(idx.slice(-500)), 21600); } }
+      finally { lock.releaseLock(); }
+    }
+  }
+}
+function logFail_(f) {
+  const cache = CacheService.getScriptCache();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    let list = [];
+    try { list = JSON.parse(cache.get('hf:list') || '[]'); } catch (e) {}
+    list.push({ t: Date.now(), work: f.work || '', device: plain_(f.device, 120), sid: plain_(f.sid, 24), name: plain_(f.name, 60), screen: plain_(f.screen, 20) });
+    cache.put('hf:list', JSON.stringify(list.slice(-300)), 21600);
+  } finally { lock.releaseLock(); }
+}
+function historyFile_() {
+  const id = PROPS.getProperty('HISTORY_ID');
+  if (id) { try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  const f = storeFolder_().createFile(HISTORY_NAME, JSON.stringify({ sessions: [], fails: [] }), 'application/json');
+  PROPS.setProperty('HISTORY_ID', f.getId());
+  return f;
+}
+function readHistoryFile_() {
+  try {
+    const h = JSON.parse(historyFile_().getBlob().getDataAsString('UTF-8'));
+    if (!Array.isArray(h.sessions)) h.sessions = [];
+    if (!Array.isArray(h.fails)) h.fails = [];
+    return h;
+  } catch (e) { return { sessions: [], fails: [] }; }
+}
+function flushHistory_() {
+  const cache = CacheService.getScriptCache();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return null;
+  try {
+    const idx = hsIndex_(cache);
+    let fails = [];
+    try { fails = JSON.parse(cache.get('hf:list') || '[]'); } catch (e) {}
+    const h = readHistoryFile_();
+    if (!idx.length && !fails.length) return h;
+    const got = idx.length ? cache.getAll(idx.map(function (s) { return 'hs:' + s; })) : {};
+    const bySid = {};
+    h.sessions.forEach(function (x, i) { bySid[x.sid] = i; });
+    const now = Date.now(), keep = [];
+    idx.forEach(function (sid) {
+      const v = got['hs:' + sid];
+      if (!v) return;
+      let r; try { r = JSON.parse(v); } catch (e) { return; }
+      if (bySid[sid] != null) h.sessions[bySid[sid]] = r; else { bySid[sid] = h.sessions.length; h.sessions.push(r); }
+      if (!r.bye && now - r.last < 20 * 60e3) keep.push(sid); // ещё идёт — продолжаем копить
+      else cache.remove('hs:' + sid);
+    });
+    h.fails = h.fails.concat(fails);
+    const cut = now - HISTORY_DAYS * 864e5;
+    h.sessions = h.sessions.filter(function (x) { return x.last > cut; }).slice(-4000);
+    h.fails = h.fails.filter(function (x) { return x.t > cut; }).slice(-1000);
+    historyFile_().setContent(JSON.stringify(h));
+    cache.put('hs:index', JSON.stringify(keep), 21600);
+    cache.remove('hf:list');
+    return h;
+  } finally { lock.releaseLock(); }
+}
+function readHistory_(days) {
+  const h = flushHistory_() || readHistoryFile_();
+  const cut = Date.now() - Math.min(HISTORY_DAYS, Math.max(1, days)) * 864e5;
+  return { ok: true, sessions: h.sessions.filter(function (x) { return x.last > cut; }), fails: h.fails.filter(function (x) { return x.t > cut; }) };
+}
+
+// ── Защита ───────────────────────────────────────────────
+// не больше limit событий за sec секунд (общий счётчик на корзину)
+function rate_(bucket, limit, sec) {
+  const cache = CacheService.getScriptCache();
+  const k = 'rl:' + bucket;
+  const n = Number(cache.get(k) || 0);
+  if (n >= limit) return false;
+  cache.put(k, String(n + 1), sec);
+  return true;
+}
+// простой текст: без тегов и управляющих символов
+function plain_(v, max) {
+  return String(v == null ? '' : v).replace(/<[^>]*>/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim().slice(0, max || 200);
+}
+// HTML от редактора и читателей: убираем то, что может исполнять код. Разметку, эффекты, картинки,
+// плееры и встроенные видео не трогаем. На сайте сверх того действует запрет чужих скриптов (CSP).
+const BAD_TAGS = 'script|style|object|embed|applet|base|meta|link|form|frame|frameset|noscript|template|svg|math|xml|portal';
+function cleanHtml_(html) {
+  let s = String(html || '');
+  s = s.replace(new RegExp('<(' + BAD_TAGS + ')\\b[\\s\\S]*?<\\/\\1\\s*>', 'gi'), '');
+  s = s.replace(new RegExp('<\\/?(' + BAD_TAGS + ')\\b[^>]*>', 'gi'), '');
+  // обработчики событий (onclick=…, onerror=…) — и в тегах, и в экранированном HTML внутри атрибутов сносок
+  s = s.replace(/(\s|&quot;|\/)on[a-z]+\s*=\s*("[^"]*"|'[^']*'|&quot;[\s\S]*?&quot;|[^\s>]+)/gi, '$1');
+  s = s.replace(/\ssrcdoc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/\sformaction\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  // адреса-скрипты
+  s = s.replace(/(href|src|action|poster|data|xlink:href)\s*=\s*(["']|&quot;)?\s*(javascript|vbscript|data:text\/html|data:image\/svg)[^"'>\s]*/gi, '$1=$2#');
+  return s;
+}
+
+// ── Музыка ───────────────────────────────────────────────
+// Альбомы музыкального произведения — в своём файле: обложка, описание, песни (файл на Диске
+// или ссылка на площадку), текст и, по желанию, тайминги строк.
+function musicFileOf_(work) {
+  const w = findWork_(readCatalog_(), work);
+  return w && w.type === 'music' && w.file ? DriveApp.getFileById(w.file) : null;
+}
+function readMusic_(work) {
+  const f = musicFileOf_(work);
+  if (!f) return { ok: false, error: 'no_work' };
+  try {
+    const d = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
+    return { ok: true, albums: d.albums || [], rev: d.rev || 0, updatedAt: d.updatedAt || 0 };
+  } catch (e) { return { ok: true, albums: [], rev: 0 }; }
+}
+function httpsUrl_(u, max) { u = String(u || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u.slice(0, max || 2000) : ''; }
+function cleanTrack_(t) {
+  t = t || {};
+  const a = t.audio || {};
+  const audio = a.type === 'file' && /^[\w-]{10,80}$/.test(String(a.id || '')) ? { type: 'file', id: String(a.id), name: plain_(a.name, 120) }
+    : a.type === 'link' && httpsUrl_(a.url) ? { type: 'link', url: httpsUrl_(a.url) } : null;
+  const lyrics = String(t.lyrics || '').replace(/\r/g, '').slice(0, 30000);
+  const sync = Array.isArray(t.sync) ? t.sync.slice(0, 2000).map(function (x) { const n = Number(x); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; }) : null;
+  return { id: cleanId_(t.id) || ('t' + Math.random().toString(36).slice(2, 8)), title: plain_(t.title, 160) || 'Без названия', dur: Number(t.dur) > 0 ? Math.round(Number(t.dur)) : 0,
+    audio: audio, desc: cleanHtml_(String(t.desc || '').slice(0, 60000)), lyrics: lyrics, sync: sync && sync.some(function (x) { return x != null; }) ? sync : null };
+}
+function cleanAlbum_(a) {
+  a = a || {};
+  return { id: cleanId_(a.id) || ('a' + Math.random().toString(36).slice(2, 8)), title: plain_(a.title, 160) || 'Без названия',
+    year: plain_(a.year, 12), cover: httpsUrl_(a.cover), accent: /^#[0-9a-f]{6}$/i.test(String(a.accent || '')) ? String(a.accent) : '',
+    desc: cleanHtml_(String(a.desc || '').slice(0, 60000)), tracks: (Array.isArray(a.tracks) ? a.tracks : []).slice(0, 100).map(cleanTrack_) };
+}
+function saveMusic_(b) {
+  const work = cleanId_(b.work);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const f = musicFileOf_(work);
+    if (!f) return { ok: false, error: 'no_work' };
+    const cur = readMusic_(work);
+    if (b.baseRev != null && Number(b.baseRev) !== Number(cur.rev || 0) && !b.force) return { ok: false, conflict: true, rev: cur.rev };
+    const albums = (Array.isArray(b.albums) ? b.albums : []).slice(0, 60).map(cleanAlbum_);
+    const data = { albums: albums, rev: (cur.rev || 0) + 1, updatedAt: Date.now() };
+    const txt = JSON.stringify(data);
+    if (txt.length > 4e6) return { ok: false, error: 'too_big' };
+    f.setContent(txt);
+    // обложка для экрана произведений — первая из альбомов
+    const c = readCatalog_(), w = findWork_(c, work);
+    const cover = (albums.filter(function (a) { return a.cover; })[0] || {}).cover || '';
+    if (w && w.cover !== cover) { w.cover = cover; writeCatalog_(c); }
+    return { ok: true, rev: data.rev, updatedAt: data.updatedAt, albums: albums };
+  } finally { lock.releaseLock(); }
+}
+
 // ── Оценки сцен ──────────────────────────────────────────
 function ratingsFile_() {
   const id = PROPS.getProperty('RATINGS_ID');
@@ -561,10 +820,10 @@ function cleanRating_(it, scope, editor) {
     scope: scope,
     ep: String(it.ep || it.episode || ''),
     scene: Number(it.scene),
-    sceneTitle: String(it.sceneTitle || '').slice(0, 200),
+    sceneTitle: plain_(it.sceneTitle, 200),
     stars: stars,
-    html: html.length > COMMENT_MAX ? html.slice(0, COMMENT_MAX) : html,
-    name: String(it.name || it.reader || 'аноним').slice(0, 60),
+    html: html.length > COMMENT_MAX ? '' : cleanHtml_(html),
+    name: plain_(it.name || it.reader || 'аноним', 60),
     version: String(it.version || '').slice(0, 12),
     editor: !!editor,
     ts: Number(it.ts) || Date.now()
@@ -572,7 +831,8 @@ function cleanRating_(it, scope, editor) {
 }
 function addRating_(b) {
   const editor = !!checkToken_(b.token);
-  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  if (!editor && !readerOk_(b.key, workOf_(scopeOf_(b.scope)))) return { ok: false, error: 'key' };
+  if (!editor && !rate_('rate', 60, 600)) return { ok: false, error: 'busy' };
   const item = cleanRating_(b.item || {}, scopeOf_(b.scope), editor);
   if (!item) return { ok: false, error: 'stars' };
   item.ts = Date.now();
@@ -636,7 +896,7 @@ function deleteComment_(b) {
 
 function upload_(b) {
   const type = String(b.type || '');
-  if (!/^(audio|video|image)\//.test(type)) return { ok: false, error: 'bad_type' };
+  if (!/^(audio|video)\/[\w.+-]+$|^image\/(png|jpe?g|gif|webp)$/i.test(type)) return { ok: false, error: 'bad_type' };
   if (typeof b.data !== 'string' || !b.data) return { ok: false, error: 'bad_request' };
   const bytes = Utilities.base64Decode(b.data);
   if (bytes.length > MEDIA_MAX) return { ok: false, error: 'too_big' };
@@ -672,7 +932,10 @@ function media_(id) {
 
 /* ───────────── Гуглдок ───────────── */
 
-function обновитьДок() { buildDocIfDirty_(false); }
+function обновитьДок() {
+  try { flushHistory_(); } catch (e) { console.error(e); }
+  buildDocIfDirty_(false);
+}
 function собратьДокСейчас() { PROPS.setProperty('DOC_DIRTY', '1'); buildDocIfDirty_(false); }
 
 function markDocDirty_(scope) {
@@ -1102,7 +1365,9 @@ function setWorkTitle_(work, title) {
 // читателям — без служебного: id файлов и титулы им не нужны
 function publicCatalog_() {
   return readCatalog_().works.map(function (w) {
-    return { id: w.id, name: w.name, kind: w.kind || '', note: w.note || '', reds: (w.reds || []).map(function (r) { return { id: r.id, name: r.name }; }) };
+    const access = w.id === MAIN_WORK ? 'password' : (w.access === 'password' ? 'password' : 'open');
+    return { id: w.id, name: w.name, kind: w.kind || '', note: w.note || '', type: w.type === 'music' ? 'music' : 'text', access: access,
+      cover: access === 'open' ? (w.cover || '') : '', reds: (w.reds || []).map(function (r) { return { id: r.id, name: r.name }; }) };
   });
 }
 function cleanName_(s, max) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 80); }
@@ -1132,21 +1397,39 @@ function catalogOp_(b) {
       const name = cleanName_(b.name);
       if (!name) return { ok: false, error: 'Нужно название' };
       const id = newId_('w', c.works.map(function (w) { return w.id; }));
-      c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
-      markDocDirty_(id + '/r1');
-      out.work = id; out.red = 'r1';
+      const access = b.access === 'password' ? 'password' : 'open';
+      if (access === 'password') { const er = setWorkPassword_(id, b.password); if (er) return { ok: false, error: er }; }
+      if (b.type === 'music') {
+        const file = redsFolder_().createFile(name + ' — альбомы.json', JSON.stringify({ albums: [], rev: 0 }), 'application/json').getId();
+        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40) || 'музыка', note: cleanName_(b.note, 160), type: 'music', access: access, file: file, reds: [], createdAt: Date.now() });
+        out.work = id;
+      } else {
+        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), type: 'text', access: access, reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
+        markDocDirty_(id + '/r1');
+        out.work = id; out.red = 'r1';
+      }
     } else if (op === 'work_edit') {
       const w = findWork_(c, b.id);
       if (!w) return { ok: false, error: 'Нет такого произведения' };
       if (b.name != null) { const n = cleanName_(b.name); if (!n) return { ok: false, error: 'Нужно название' }; w.name = n; }
       if (b.kind != null) w.kind = cleanName_(b.kind, 40);
       if (b.note != null) w.note = cleanName_(b.note, 160);
+      if (b.access != null && w.id !== MAIN_WORK) {
+        const access = b.access === 'password' ? 'password' : 'open';
+        if (access === 'password' && (b.password || w.access !== 'password')) {
+          if (!b.password && !workSecret_(w.id).hash) return { ok: false, error: 'Задайте пароль' };
+          if (b.password) { const er = setWorkPassword_(w.id, b.password); if (er) return { ok: false, error: er }; }
+        }
+        w.access = access;
+      }
     } else if (op === 'work_delete') {
       const w = findWork_(c, b.id);
       if (!w) return { ok: false, error: 'Нет такого произведения' };
       if (w.id === MAIN_WORK) return { ok: false, error: '«' + w.name + '» — основное произведение сайта, его удалить нельзя' };
       if (!sameName_(b.confirm, w.name)) return { ok: false, error: 'Название набрано не так' };
       (w.reds || []).forEach(function (r) { if (r.file) { try { DriveApp.getFileById(r.file).setTrashed(true); } catch (e) {} } trashScopeDoc_(w.id + '/' + r.id); });
+      if (w.file) { try { DriveApp.getFileById(w.file).setTrashed(true); } catch (e) {} }
+      PROPS.deleteProperty('WPASS_' + w.id);
       c.works = c.works.filter(function (x) { return x !== w; });
     } else if (op === 'work_move') {
       const i = c.works.findIndex(function (w) { return w.id === b.id; }), j = i + (Number(b.dir) < 0 ? -1 : 1);
@@ -1424,11 +1707,12 @@ function imagesFolder_() {
 }
 function imagePut_(b) {
   const editor = !!checkToken_(b.token);
-  if (!editor && !readerOk_(b.key)) return { ok: false, error: 'key' };
+  if (!editor && !readerOk_(b.key, cleanId_(b.work) || MAIN_WORK)) return { ok: false, error: 'key' };
+  if (!editor && !rate_('image', 40, 600)) return { ok: false, error: 'busy' };
   let blob;
   if (b.url) {
     const url = String(b.url);
-    if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'bad_url' };
+    if (!/^https?:\/\//i.test(url) || url.length > 2000) return { ok: false, error: 'bad_url' };
     let r;
     try {
       r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NizkiyPorog/1.0)', 'Accept': 'image/*,*/*;q=0.8' } });
@@ -1440,7 +1724,7 @@ function imagePut_(b) {
   } else return { ok: false, error: 'bad_request' };
   const bytes = blob.getBytes();
   const type = String(blob.getContentType() || '');
-  if (!/^image\//.test(type)) return { ok: false, error: 'not_image' };
+  if (!/^image\/(png|jpe?g|gif|webp|avif|bmp)$/i.test(type)) return { ok: false, error: 'not_image' }; // svg — нет: в нём бывает код
   if (bytes.length > IMAGE_MAX) return { ok: false, error: 'too_big' };
   const hash = Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes)).replace(/=+$/, '');
   const known = PROPS.getProperty('IMG_' + hash);
