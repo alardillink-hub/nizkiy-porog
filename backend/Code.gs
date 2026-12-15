@@ -1046,7 +1046,7 @@ function docHtml_(store) {
     months[Number(Utilities.formatDate(when, 'Asia/Karachi', 'M')) - 1] + ' ' +
     Utilities.formatDate(when, 'Asia/Karachi', 'yyyy, HH:mm');
   const out = [];
-  out.push('<html><head><meta charset="utf-8"></head><body style="font-family:\'Courier New\',monospace;font-size:11pt;">');
+  out.push('<html><head><meta charset="utf-8"></head><body style="font-family:\'Courier New\';font-size:11pt;">');
   out.push('<p class="title" style="font-size:24pt;font-weight:bold;">Низкий порог</p>');
   out.push('<p style="font-size:9pt;font-style:italic;color:#888888;">Текст с сайта на ' + esc_(stamp) +
     '. Документ собирается автоматически: правки здесь перезапишутся, править нужно на сайте.</p>');
@@ -1220,17 +1220,17 @@ function exportFolder_() {
 
 function exportHtml_(epName, scenes, whole) {
   const out = [];
-  const P = 'font-family:\'Courier New\',monospace;font-size:12pt;line-height:1.15;';
+  const P = 'font-family:\'Courier New\';font-size:12pt;line-height:1.15;';
   out.push('<html><head><meta charset="utf-8"></head><body style="' + P + '">');
   if (whole) {
     out.push('<p style="' + P + 'font-size:10pt;color:#777777;margin:0 0 4pt;">Низкий порог</p>');
-    out.push('<h1 style="font-family:\'Courier New\',monospace;font-size:20pt;font-weight:bold;margin:0 0 18pt;">' + esc_(epName) + '</h1>');
+    out.push('<h1 style="font-family:\'Courier New\';font-size:20pt;font-weight:bold;margin:0 0 18pt;">' + esc_(epName) + '</h1>');
   } else {
     out.push('<p style="' + P + 'font-size:10pt;color:#777777;margin:0 0 4pt;">Низкий порог · ' + esc_(epName) + '</p>');
   }
   scenes.forEach(function (scene) {
     const title = String(scene.title || '').trim();
-    if (title) out.push('<h2 style="font-family:\'Courier New\',monospace;font-size:' + (whole ? '13pt' : '16pt') + ';font-weight:bold;margin:' + (whole ? '24pt' : '0') + ' 0 12pt;">' + esc_(title) + '</h2>');
+    if (title) out.push('<h2 style="font-family:\'Courier New\';font-size:' + (whole ? '13pt' : '16pt') + ';font-weight:bold;margin:' + (whole ? '24pt' : '0') + ' 0 12pt;">' + esc_(title) + '</h2>');
     const conv = htmlToLines_(stripAuthorNotes_(String(scene.html || '')), true);
     conv.lines.forEach(function (line) {
       const t = esc_(line.text);
@@ -1627,9 +1627,12 @@ function richInline_(s) {
       return '</span>';
     });
 }
+// Шрифт — одно имя, без запасных: Google Документы, увидев «'Courier New',monospace», ставят «Courier»,
+// в котором нет кириллицы, — русские буквы подменяются другим шрифтом, а пробелы и знаки остаются
+// моноширинными («себя .», рваные интервалы).
 function richDocHtml_(meta, episodes, comments, _) {
-  const P = 'font-family:\'Courier New\',monospace;font-size:12pt;line-height:1.15;';
-  const G = 'font-family:Arial,sans-serif;font-size:9pt;color:#777777;';
+  const P = 'font-family:\'Courier New\';font-size:12pt;line-height:1.15;';
+  const G = 'font-family:Arial;font-size:9pt;color:#777777;';
   const out = [];
   out.push('<html><head><meta charset="utf-8"></head><body style="' + P + '">');
   const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -1690,8 +1693,8 @@ function richDocHtml_(meta, episodes, comments, _) {
       if (r.quote) out.push('<p style="' + P + 'font-style:italic;color:#555555;margin:0 0 4pt;border-left:2px solid #dddddd;padding-left:6pt;">«' + esc_(r.quote) + '»</p>');
       thread.forEach(function (c, i) {
         const body = noteRich_(String(c.html || ''));
-        out.push('<p style="font-family:Arial,sans-serif;font-size:10pt;margin:' + (i ? '6pt 0 0 0.4in' : '4pt 0 0') + ';"><b>' + esc_(c.name || 'аноним') + (c.editor ? ' (автор)' : '') + '</b> <span style="color:#888888;">· ' + esc_(fmt(c.ts)) + '</span></p>');
-        if (body.text) out.push('<p style="font-family:Arial,sans-serif;font-size:10pt;margin:1pt 0 0 ' + (i ? '0.4in' : '0') + ';">' + esc_(body.text) + '</p>');
+        out.push('<p style="font-family:Arial;font-size:10pt;margin:' + (i ? '6pt 0 0 0.4in' : '4pt 0 0') + ';"><b>' + esc_(c.name || 'аноним') + (c.editor ? ' (автор)' : '') + '</b> <span style="color:#888888;">· ' + esc_(fmt(c.ts)) + '</span></p>');
+        if (body.text) out.push('<p style="font-family:Arial;font-size:10pt;margin:1pt 0 0 ' + (i ? '0.4in' : '0') + ';">' + esc_(body.text) + '</p>');
         body.imgs.forEach(function (src) { out.push('<p style="margin:3pt 0 0 ' + (i ? '0.4in' : '0') + ';">' + imgTag_(src, 200) + '</p>'); });
       });
     });
