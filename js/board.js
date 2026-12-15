@@ -27,6 +27,13 @@
   const TYPE = { rhyme: 'рифма', contrast: 'контраст', motif: 'мотив', ref: 'отсылка', other: 'связь' };
   const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел' };
   const VIEWS = { free: 'свободно', acts: 'акты', lines: 'линии', chars: 'персонажи' };
+  // у каждого вида своя раскладка: перестановки в рядах не двигают свободную и наоборот
+  const VIEW_TIP = {
+    free: 'Карточки там, куда вы их положили. Эта раскладка не меняется от перестановок в других видах.',
+    acts: 'Ряды по актам. Перенос в другой ряд меняет акт карточки; порядок внутри ряда — свой у этого вида.',
+    lines: 'Ряды по линиям A, B, C. Перенос в другой ряд меняет линию; порядок внутри ряда — свой у этого вида.',
+    chars: 'Ряд — у того, кто первым в строке «кто». Перенос в другой ряд ставит этого персонажа первым.'
+  };
   const ACTS = ['Акт I', 'Акт II · до середины', 'Акт II · после середины', 'Акт III'];
   const LINES = ['A', 'B', 'C', ''];
   // по какому признаку карточка попадает в ряд — серым под названием ряда
@@ -481,7 +488,7 @@
       n.innerHTML =
         '<header class="bd-frame-h">' + field('title', 'Эпизод', 'bd-ftitle') +
           '<span class="bd-ep"></span>' +
-          '<div class="bd-seg" role="radiogroup" aria-label="вид рамки">' + Object.keys(VIEWS).map(k => '<button type="button" role="radio" data-view="' + k + '">' + VIEWS[k] + '</button>').join('') + '</div>' +
+          '<div class="bd-seg" role="radiogroup" aria-label="вид рамки">' + Object.keys(VIEWS).map(k => '<button type="button" role="radio" data-view="' + k + '" title="' + esc(VIEW_TIP[k]) + '">' + VIEWS[k] + '</button>').join('') + '</div>' +
           '<button type="button" class="bd-ico bd-menu" data-a="fmenu" aria-label="меню рамки">' + I.more + '</button>' +
         '</header><p class="bd-fnote" hidden></p><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
       layer.prepend(n);
@@ -496,7 +503,7 @@
     const fn = $('.bd-fnote', n); fn.hidden = !f.note; if (f.note && fn.textContent !== f.note) fn.textContent = f.note;
     $$('[data-view]', n).forEach(b => b.setAttribute('aria-checked', String((f.view || 'free') === b.dataset.view)));
     n.style.left = (f.x || 0) + 'px'; n.style.top = (f.y || 0) + 'px'; n.style.width = (f.w || 1200) + 'px';
-    if ((f.view || 'free') === 'free') { n.style.height = (f.h || 480) + 'px'; $('.bd-lanes', n).innerHTML = ''; }
+    if ((f.view || 'free') === 'free') { n.style.height = (f.h || 480) + 'px'; const ln = $('.bd-lanes', n); ln.innerHTML = ''; delete ln.dataset.html; }
     n.classList.toggle('is-lanes', (f.view || 'free') !== 'free');
     return n;
   }
@@ -747,24 +754,35 @@
     return (h ? h.offsetHeight : FRAME_HEAD) + (note && !note.hidden ? note.offsetHeight : 0);
   }
   // ряды: у каждого — шапка с названием и признаком, по которому туда кладут; карточки — ниже шапки
+  const LANE_GAP = 40;
+  const lanePos = (c, f) => (c.lx && c.lx[f.view] != null ? c.lx[f.view] : (c.x || 0));
   function layoutLanes(f) {
     const n = nodes.get(f.id), L = lanesOf(f), cs = cardsIn(f.id);
     const lanes = $('.bd-lanes', n);
     const html = L.list.map(lane => '<div class="bd-lane" data-key="' + esc(lane.key) + '"><div class="bd-lane-head"><span class="bd-lane-t">' + esc(lane.title) + '</span>' + (lane.hint ? '<span class="bd-lane-hint">' + esc(lane.hint) + '</span>' : '') + '</div></div>').join('');
     if (lanes.dataset.html !== html) { lanes.innerHTML = html; lanes.dataset.html = html; }
     const laneEls = $$('.bd-lane', lanes);
-    let y = (f.y || 0) + frameHead(f);
+    let y = (f.y || 0) + frameHead(f), maxR = 0;
     L.list.forEach((lane, i) => {
       const el = laneEls[i], head = $('.bd-lane-head', el).offsetHeight;
       const inLane = cs.filter(c => L.keyOf(c) === lane.key);
       const top = y + head + 12;
       const h = Math.max(head + 12 + 96, ...inLane.map(c => head + 12 + nodes.get(c.id).offsetHeight + 24));
-      inLane.forEach(c => { if (dragIds.has(c.id)) return; const cn = nodes.get(c.id); cn.style.left = (c.x || 0) + 'px'; cn.style.top = top + 'px'; });
+      // порядок в ряду — свой у вида (lx), без него — как в свободной раскладке; карточки не наезжают друг на друга
+      let right = (f.x || 0) + 24 - LANE_GAP;
+      inLane.slice().sort((a, b) => lanePos(a, f) - lanePos(b, f)).forEach(c => {
+        const cn = nodes.get(c.id);
+        if (dragIds.has(c.id)) return;
+        const x = Math.round(Math.max(lanePos(c, f), right + LANE_GAP));
+        cn.style.left = x + 'px'; cn.style.top = top + 'px';
+        right = x + cn.offsetWidth; maxR = Math.max(maxR, right);
+      });
       el.style.height = h + 'px';
       lane.y0 = y; lane.y1 = y + h;
       y += h;
     });
     n.style.height = (y - (f.y || 0) + 12) + 'px';
+    n.style.width = Math.max(f.w || 1200, maxR - (f.x || 0) + 36) + 'px';
     f._lanes = L;
   }
 
@@ -2051,7 +2069,7 @@
       if (!sel.has(c.id)) select(c.id, e.shiftKey);
       const ids = [...sel].filter(id => get(id) && (get(id).t === 'card' || (get(id).t === 'plate' && !get(id).card)));
       const b0 = boxOf(c);
-      drag = { kind: 'move', lead: c.id, ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: x.x || 0, y: bb ? bb.y : (x.y || 0), fr: x.frame || '' }; }) };
+      drag = { kind: 'move', lead: c.id, ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: x.x || 0, y: bb ? bb.y : (x.y || 0), dx0: x.x || 0, dy0: x.y || 0, fr: x.frame || '' }; }) };
       ids.forEach(id => { dragIds.add(id); const nn = nodes.get(id); if (nn) nn.classList.add('is-lifted'); });
     } else if (host && host.classList.contains('bd-frame') && t.closest('.bd-frame-h')) {
       const f = get(host.dataset.id);
@@ -2271,6 +2289,9 @@
           p.frame = f ? f.id : '';
           if (p.frame) touched.add(p.frame);
           if (f && (f.view || 'free') !== 'free' && f._lanes) {
+            // ряды: запоминаем место в ряду этого вида, свободная раскладка не трогается
+            p.lx = Object.assign({}, x.lx || {}, { [f.view]: Math.round(x.x) });
+            if (s.fr === f.id) { p.x = s.dx0; p.y = s.dy0; }
             const lane = (f._lanes.list || []).find(l => x.y + 30 >= l.y0 && x.y + 30 < l.y1);
             if (lane) {
               if (f.view === 'acts') p.act = lane.key;
@@ -2313,7 +2334,13 @@
     const lg = e.target.closest('.bd-l');
     if (lg && !b) { const l = get(lg.dataset.id); if (l) { select(l.id); linkMenu(l, { left: e.clientX - 60, top: e.clientY, bottom: e.clientY + 4 }); } return; }
     const vb = e.target.closest('[data-view]');
-    if (vb) { const f = get(vb.closest('.bd-frame').dataset.id); if ((f.view || 'free') === vb.dataset.view) return; motion.stagger = true; act(() => patch(f.id, { view: vb.dataset.view })); return; }
+    if (vb) {
+      const f = get(vb.closest('.bd-frame').dataset.id), v = vb.dataset.view;
+      if ((f.view || 'free') === v) return;
+      motion.stagger = true; act(() => patch(f.id, { view: v }));
+      if (v !== 'free' && !prefs.viewTold) { prefs.viewTold = 1; savePrefs(); toast('У каждого вида своя раскладка. Перестановки в рядах не сдвинут карточки в «свободно» — вернётесь, и всё будет на своих местах.'); }
+      return;
+    }
     if (!b || side.contains(b)) return;
     const a = b.dataset.a, host = b.closest('[data-id]'), el = host && get(host.dataset.id);
     const center = () => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); };
