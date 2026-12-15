@@ -3111,3 +3111,100 @@ html[data-theme="light"] .sync-btn { background: #f3f0e8; border-color: #d6d0c2;
 @media (prefers-reduced-motion: reduce) { .sync-card { animation: none; } .sync-btn { transition: none; } }
 .aside-list { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .aside-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.35rem 0; border-top: 1px solid var(--np-line); font-size: 0.82rem; }
+
+/* ══ Доска: вёрстка v2 — сетка 4 px, одна левая кромка текста (12 px), подписи в своей колонке ══ */
+/* кнопки и метки: строка ровно по высоте текста, отступы сверху и снизу равны */
+#board .bd-chip, #board .bd-add, #board .bd-seg button, #board .bd-btn, #board .bd-pri, #board .bd-scene, #board .bd-pop button, #board .bd-line-tag, #board .bd-sign, .dc-pub {
+  display: inline-flex; align-items: center; line-height: 1;
+}
+/* карточка: без линовки — элементы держатся своей сетки */
+.bd-card { background-image: none; border-radius: 6px; }
+.bd-card-h { display: grid; grid-template-columns: 1fr auto; align-items: start; gap: 8px; padding: 12px 8px 10px 12px; }
+.bd-title { font-size: 0.95rem; line-height: 1.3; }
+.bd-card-h .bd-menu { width: 24px; height: 24px; margin-top: -2px; }
+.bd-chelp { margin: 10px 12px 0; font-size: 0.74rem; line-height: 1.5; font-style: italic; color: var(--bd-dim); }
+.bd-chelp[hidden] { display: none; }
+/* сведения о сцене: подписи в одной колонке, значения — в другой, по базовой линии */
+.bd-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; column-gap: 10px; row-gap: 4px; margin: 0; padding: 10px 12px 0; font-size: 0.76rem; line-height: 1.45; color: var(--bd-dim); }
+.bd-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.bd-k { font-size: 0.7rem; color: var(--bd-faint); }
+.bd-place { text-transform: uppercase; letter-spacing: 0.01em; }
+.bd-shift { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 0; font-size: inherit; }
+.bd-shift .bd-sign { align-self: center; width: 18px; height: 18px; justify-content: center; font-size: 0.78rem; }
+.bd-shift.is-empty .bd-arr { color: var(--bd-faint); }
+.bd-from, .bd-to { min-width: 0; }
+/* подсказки полей видны всегда, но тихо — без пустот, где «висит» стрелка */
+.bd-card .bd-f:empty::before, .bd-card:not(:hover):not(:focus-within) .bd-f:empty:not(:focus)::before { opacity: 1; color: var(--bd-faint); }
+.bd-card:not(:hover):not(:focus-within) .bd-whorow:has(.bd-f:empty) { color: inherit; }
+.bd-card:not(:hover) .bd-sign[data-v=""] { opacity: 1; }
+/* стопка плашек */
+.bd-plates { gap: 6px; padding: 12px 8px 0; }
+.bd-plates:empty { display: none; }
+/* строка действий */
+.bd-card-f { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; padding: 10px 12px; }
+.bd-card-f .bd-add { margin-left: -4px; padding: 5px 4px; }
+.bd-card-f .bd-status { margin-left: auto; }
+.bd-chip { height: 22px; padding: 0 9px; }
+.bd-hints { display: inline-flex; gap: 2px; margin: 0; opacity: 1; }
+.bd-hint { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; color: var(--bd-faint); background: none; border: 0; border-radius: 50%; cursor: pointer; }
+.bd-hint:hover, .bd-hint:focus-visible { color: var(--bd-ink); background: rgba(127, 127, 127, 0.14); outline: none; }
+.bd-hint-chain, .bd-card:hover .bd-hint-chain { color: var(--bd-faint); }
+.bd-hint-chain:hover { color: var(--bd-rule); }
+.bd-line-tag { font-size: 0.7rem; color: var(--bd-dim); gap: 5px; }
+.bd-line-tag[hidden] { display: none; }
+.bd-line-tag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--bd-faint); }
+.bd-line-tag[data-v="A"]::before { background: var(--bd-a); }
+.bd-line-tag[data-v="B"]::before { background: var(--bd-b); }
+.bd-line-tag[data-v="C"]::before { background: var(--bd-c); }
+/* переход к тексту — полоса во всю ширину внизу карточки */
+.bd-scene {
+  justify-content: space-between; gap: 8px; width: 100%; margin: 0; padding: 10px 12px; font: inherit; font-size: 0.74rem; color: var(--bd-dim);
+  background: none; border: 0; border-top: 1px solid var(--bd-plate-line); border-radius: 0 0 6px 6px; cursor: pointer; text-align: left;
+}
+.bd-scene:hover { color: var(--bd-ink); background: rgba(127, 127, 127, 0.08); }
+.bd-scene:focus-visible { outline: 2px solid var(--bd-accent); outline-offset: -2px; }
+.bd-scene[data-v="linked"] { color: var(--bd-ink); }
+.bd-scene[data-v="lost"] { color: var(--bd-rule); }
+.bd-scene[data-v="none"] { border-top-style: dashed; }
+.bd-scene-i { color: var(--bd-faint); }
+.bd-scene:hover .bd-scene-i { color: var(--bd-accent); }
+/* карточка каркаса — пунктиром, пока не стала сценой */
+.bd-card.is-tpl { background-color: color-mix(in srgb, var(--bd-paper) 55%, transparent); box-shadow: none; outline: 1px dashed var(--bd-faint); outline-offset: -1px; }
+/* плашки: подсказка шаблона под названием шага */
+.bd-plate { padding: 8px 4px 8px 4px; }
+.bd-phelp { margin: 2px 0 4px; font-size: 0.72rem; line-height: 1.5; font-style: italic; color: var(--bd-dim); }
+.bd-phelp[hidden] { display: none; }
+.k-beat .bd-plabel { line-height: 1.45; }
+.bd-gcd { gap: 2px 8px; align-items: baseline; }
+/* рамка: шапка по содержимому, пояснение — строкой ниже */
+.bd-frame-h { height: auto; min-height: 56px; padding: 10px 12px 10px 18px; gap: 12px; }
+.bd-ep[hidden] { display: none; }
+.bd-fnote { margin: 0; padding: 12px 18px; max-width: 78ch; font-size: 0.78rem; line-height: 1.55; color: var(--bd-dim); border-bottom: 1px solid var(--bd-frame-line); }
+.bd-fnote[hidden] { display: none; }
+.bd-seg button { height: 26px; padding: 0 10px; }
+/* ряды: шапка с названием и признаком; карточки начинаются ниже неё */
+.bd-lane-head { display: flex; flex-direction: column; gap: 2px; max-width: 70ch; padding: 12px 18px 0; }
+.bd-lane-t { position: static; font-size: 0.8rem; font-weight: 700; color: var(--bd-ink); letter-spacing: 0; }
+.bd-lane-hint { font-size: 0.74rem; line-height: 1.45; color: var(--bd-dim); }
+/* меню: пояснения серым под пунктом */
+.bd-pop button.has-d { align-items: flex-start; padding-top: 7px; padding-bottom: 7px; line-height: 1.3; }
+.bd-mi { display: flex; flex-direction: column; gap: 3px; }
+.bd-mi small { font-size: 0.72rem; line-height: 1.4; color: var(--bd-faint); max-width: 30ch; white-space: normal; }
+.bd-pop { max-width: min(24rem, 92vw); }
+.bd-hintpop { max-width: 20rem; padding: 6px 8px; }
+.bd-hintpop p { margin: 0; font-size: 0.78rem; line-height: 1.55; color: var(--bd-dim); }
+.bd-hintpop .bd-hintpop-h { margin-bottom: 4px; font-weight: 700; color: var(--bd-ink); }
+/* текст кнопок по центру: обрезаем строку до высоты строчных букв (у Courier Prime свои поля сверху и снизу) */
+#board .bd-chip, #board .bd-add, #board .bd-seg button, #board .bd-btn, #board .bd-pri, #board .bd-line-tag, .dc-pub { text-box: trim-both ex alphabetic; }
+/* для текста-кнопок — блочная строка: так обрезка по строчным буквам срабатывает */
+#board .bd-card .bd-chip, #board .bd-card-f .bd-add, #board .bd-seg button, #board .bd-zoom .bd-zv { display: inline-block; height: auto; line-height: 1; text-box: trim-both ex alphabetic; }
+#board .bd-card .bd-chip { padding: 8px 9px; }
+#board .bd-card-f .bd-add { padding: 8px 4px; }
+#board .bd-seg button { padding: 10px 10px; }
+#board .bd-zoom .bd-zv { padding: 11px 8px; min-width: 3.6rem; text-align: center; }
+/* оптическая поправка: у Courier Prime строчные буквы сидят выше середины строки */
+#board .bd-t { position: relative; top: 1px; }
+#board .bd-line-tag[hidden], .bd-meta[hidden] { display: none; }
+.bd-fnote { border-bottom: 0; padding-bottom: 4px; }
+.bd-card.is-tpl .bd-chelp { margin-bottom: 2px; }
+#board .bd-card.is-tpl .bd-card-f .bd-status { display: none; }

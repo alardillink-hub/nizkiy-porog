@@ -29,6 +29,26 @@
   const VIEWS = { free: 'свободно', acts: 'акты', lines: 'линии', chars: 'персонажи' };
   const ACTS = ['Акт I', 'Акт II · до середины', 'Акт II · после середины', 'Акт III'];
   const LINES = ['A', 'B', 'C', ''];
+  // по какому признаку карточка попадает в ряд — серым под названием ряда
+  const ACT_HINT = [
+    'Мир героя до перемен и событие, после которого по-старому нельзя. Примерно первая четверть.',
+    'Герой пробует жить по-новому: первые победы, новые люди, правила этого мира. До середины.',
+    'Ставки растут, план рушится, давление сильнее. От середины до самой низкой точки.',
+    'Герой решает, действует и платит за решение. Развязка и новый порядок.'
+  ];
+  const LINE_HINT = {
+    A: 'Главная история эпизода — то, ради чего его смотрят. Здесь у героя самая большая цель.',
+    B: 'Вторая история: отношения, внутренний конфликт или другой герой. Часто через неё звучит тема.',
+    C: 'Короткая третья история: повторяющаяся шутка, фоновое событие, задел на следующие эпизоды.',
+    '': 'Сцены вне историй: связки, перебивки, титры.'
+  };
+  // коротко — для меню карточки (полный текст — во всплывающей подписи и в шапке ряда)
+  const LINE_SHORT = { A: 'главная история эпизода', B: 'вторая: отношения, тема', C: 'короткая: шутка, фон, задел', '': 'связки, перебивки, титры' };
+  const ACT_SHORT = ['мир героя и толчок', 'новые правила, до середины', 'всё рушится, до дна', 'решение и развязка'];
+  const HINT_TEXT = {
+    shift: ['Нет сдвига ценности', 'В каждой сцене что-то меняется для героя: доверие → подозрение, надежда → отчаяние. Если к концу сцены ничего не изменилось, её можно вырезать или объединить с соседней. Заполните строку «сдвиг».'],
+    chain: ['Цепь причин рвётся', 'Перед этой сценой есть другая, но стрелки от неё нет. Потяните за точку на правом краю предыдущей карточки к этой: «поэтому» — следствие, «но» — поворот. Если между сценами только «и потом», история проседает.']
+  };
   const CARD_W = 264, FRAME_HEAD = 58;
   const I = {
     gun: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 5.5h10l1-1.5M1.5 5.5v2h4l1 2.5h2l-1-2.5h2.5"/></svg>',
@@ -169,15 +189,15 @@
   root.setAttribute('aria-label', 'Доска сценария');
   root.innerHTML =
     '<header class="bd-top">' +
-      '<button type="button" class="bd-btn bd-back" data-a="close" title="к тексту (Ctrl+Shift+B)">' + I.text + '<span>к тексту</span></button>' +
+      '<button type="button" class="bd-btn bd-back" data-a="close" title="к тексту (Ctrl+Shift+B)">' + I.text + '<span class="bd-t">к тексту</span></button>' +
       '<div class="bd-work"></div>' +
       '<div class="bd-tools" role="toolbar" aria-label="инструменты доски">' +
-        '<button type="button" class="bd-btn" data-a="frame" title="рамка эпизода (F)">+ эпизод</button>' +
-        '<button type="button" class="bd-btn" data-a="card" title="карточка сцены (N)">+ сцена</button>' +
-        '<button type="button" class="bd-btn" data-a="note" title="заметка на поле (T)">+ заметка</button>' +
-        '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)">связь</button>' +
+        '<button type="button" class="bd-btn" data-a="frame" title="рамка эпизода (F)"><span class="bd-t">+ эпизод</span></button>' +
+        '<button type="button" class="bd-btn" data-a="card" title="карточка сцены (N)"><span class="bd-t">+ сцена</span></button>' +
+        '<button type="button" class="bd-btn" data-a="note" title="заметка на поле (T)"><span class="bd-t">+ заметка</span></button>' +
+        '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
-        '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="все ружья (G)">' + I.gun + '<span>ружья</span><span class="bd-warn-n" hidden></span></button>' +
+        '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="все ружья (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
         '<label class="bd-search"><span class="sr">поиск по доске</span><input type="search" placeholder="поиск  /" data-a="search"></label>' +
       '</div>' +
       '<div class="bd-right">' +
@@ -197,7 +217,7 @@
       '<div class="bd-empty" hidden>' +
         '<p class="bd-empty-t">Доска пуста</p>' +
         '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену. Или начните с чистого листа: двойной щелчок по полю — новая карточка.</p>' +
-        '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="frame">+ пустая рамка эпизода</button></div>' +
+        '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка эпизода</span></button></div>' +
       '</div>' +
     '</div>' +
     '<div class="bd-zoom"><button type="button" class="bd-btn bd-ico" data-a="zout" aria-label="мельче (−)">−</button><button type="button" class="bd-btn bd-zv" data-a="fit" title="вся доска (0)">100%</button><button type="button" class="bd-btn bd-ico" data-a="zin" aria-label="крупнее (+)">+</button></div>' +
@@ -346,13 +366,17 @@
           '<span class="bd-ep"></span>' +
           '<div class="bd-seg" role="radiogroup" aria-label="вид рамки">' + Object.keys(VIEWS).map(k => '<button type="button" role="radio" data-view="' + k + '">' + VIEWS[k] + '</button>').join('') + '</div>' +
           '<button type="button" class="bd-ico bd-menu" data-a="fmenu" aria-label="меню рамки">' + I.more + '</button>' +
-        '</header><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
+        '</header><p class="bd-fnote" hidden></p><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
       layer.prepend(n);
       nodes.set(f.id, n);
     }
     setText($('[data-f=title]', n), f.title);
-    const epTxt = f.ep ? 'эпизод ' + f.ep + (store.epDraft && store.epDraft[f.ep] ? ' · черновик' : '') : 'не связана с текстом';
+    // подпись под названием — только если она что-то добавляет
+    const same = f.ep && String(f.title || '').trim().toLowerCase() === epName(f.ep).toLowerCase();
+    const epTxt = f.ep ? (same ? '' : 'эпизод ' + f.ep) + (store.epDraft && store.epDraft[f.ep] ? (same ? '' : ' · ') + 'черновик' : '') : f.tpl ? '' : 'не связана с текстом';
     $('.bd-ep', n).textContent = epTxt;
+    $('.bd-ep', n).hidden = !epTxt;
+    const fn = $('.bd-fnote', n); fn.hidden = !f.note; if (f.note && fn.textContent !== f.note) fn.textContent = f.note;
     $$('[data-view]', n).forEach(b => b.setAttribute('aria-checked', String((f.view || 'free') === b.dataset.view)));
     n.style.left = (f.x || 0) + 'px'; n.style.top = (f.y || 0) + 'px'; n.style.width = (f.w || 1200) + 'px';
     if ((f.view || 'free') === 'free') { n.style.height = (f.h || 480) + 'px'; $('.bd-lanes', n).innerHTML = ''; }
@@ -367,14 +391,21 @@
       n.className = 'bd-card';
       n.dataset.id = c.id;
       n.dataset.fresh = '1';
+      // строение: шапка (название и меню) · сведения о сцене в одну колонку подписей ·
+      // стопка плашек · строка действий · переход к тексту — отдельной полосой внизу
       n.innerHTML =
-        '<header class="bd-card-h"><span class="bd-line" aria-hidden="true"></span>' + field('title', 'Название сцены', 'bd-title') +
-          '<span class="bd-hints"></span>' +
+        '<header class="bd-card-h">' + field('title', 'Название сцены', 'bd-title') +
           '<button type="button" class="bd-ico bd-menu" data-a="cmenu" aria-label="меню карточки">' + I.more + '</button></header>' +
-        '<div class="bd-meta">' + field('place', 'ИНТ. МЕСТО — ВРЕМЯ', 'bd-place', 'div') + '<div class="bd-whorow">кто: ' + field('who', 'персонажи через запятую', 'bd-who') + '</div></div>' +
-        '<div class="bd-shift"><button type="button" class="bd-sign" data-a="sign" aria-label="знак сдвига ценности"></button>' + field('from', 'было', 'bd-from') + '<span class="bd-arr" aria-hidden="true">→</span>' + field('to', 'стало', 'bd-to') + '</div>' +
+        '<p class="bd-chelp" hidden></p>' +
+        '<dl class="bd-meta">' +
+          '<dt class="bd-k">где</dt><dd>' + field('place', 'ИНТ. МЕСТО — ВРЕМЯ', 'bd-place') + '</dd>' +
+          '<dt class="bd-k">кто</dt><dd>' + field('who', 'имена через запятую', 'bd-who') + '</dd>' +
+          '<dt class="bd-k" title="Что меняется для героя к концу сцены: было → стало">сдвиг</dt>' +
+          '<dd class="bd-shift"><button type="button" class="bd-sign" data-a="sign" aria-label="знак сдвига: плюс — герою лучше, минус — хуже" title="плюс — к концу сцены герою лучше, минус — хуже"></button>' + field('from', 'было', 'bd-from') + '<span class="bd-arr" aria-hidden="true">→</span>' + field('to', 'стало', 'bd-to') + '</dd>' +
+        '</dl>' +
         '<ol class="bd-plates"></ol>' +
-        '<footer class="bd-card-f"><button type="button" class="bd-add" data-a="addplate">+ плашка</button><button type="button" class="bd-chip bd-status" data-a="status"></button><button type="button" class="bd-chip bd-scene" data-a="scene"></button></footer>' +
+        '<footer class="bd-card-f"><button type="button" class="bd-add" data-a="addplate">+ плашка</button><span class="bd-hints"></span><span class="bd-line-tag" hidden></span><button type="button" class="bd-chip bd-status" data-a="status" title="статус: щёлкните, чтобы сменить"></button></footer>' +
+        '<button type="button" class="bd-scene" data-a="scene"></button>' +
         '<span class="bd-dot" data-dot title="потяните, чтобы связать" aria-hidden="true"></span>';
       layer.appendChild(n);
       nodes.set(c.id, n);
@@ -387,19 +418,28 @@
     const sign = $('.bd-sign', n);
     sign.textContent = c.sign === '+' ? '+' : c.sign === '-' ? '−' : '±';
     sign.dataset.v = c.sign || '';
-    $('.bd-line', n).dataset.v = c.line || '';
-    $('.bd-line', n).title = c.line ? 'линия ' + c.line : '';
+    const lt = $('.bd-line-tag', n);
+    lt.hidden = !c.line; lt.textContent = c.line ? 'линия ' + c.line : ''; lt.dataset.v = c.line || '';
+    const ch = $('.bd-chelp', n);
+    ch.hidden = !c.help; if (c.help && ch.textContent !== c.help) ch.textContent = c.help;
+    const tpl = !!c.tpl && !(c.scene && c.scene.sid);
+    n.classList.toggle('is-tpl', tpl);
+    // у карточки каркаса пустые сведения о сцене не показываем — только название и что это за точка
+    $('.bd-meta', n).hidden = tpl && !c.place && !(c.who && c.who.length) && !c.from && !c.to && !c.sign && !n.contains(document.activeElement);
+    $('.bd-shift', n).classList.toggle('is-empty', !c.from && !c.to);
     const st = $('.bd-status', n); st.textContent = STATUS[c.status || 'idea']; st.dataset.v = c.status || 'idea';
     const sc = $('.bd-scene', n), info = c.scene && c.scene.sid ? sceneBySid(c.scene.ep, c.scene.sid) : null;
     sc.dataset.v = info ? 'linked' : c.scene && c.scene.sid ? 'lost' : 'none';
-    sc.textContent = info ? 'к тексту · сцена ' + (info.idx + 1) + (info.draft ? ' · скрыта' : '') : c.scene && c.scene.sid ? 'сцена не найдена' : 'сделать сценой';
-    // мягкие подсказки
+    const scTxt = info ? 'к тексту · сцена ' + (info.idx + 1) + (info.draft ? ' · скрыта' : '') : c.scene && c.scene.sid ? 'сцена в тексте не найдена' : 'сделать сценой в тексте';
+    if (sc.textContent !== scTxt) sc.innerHTML = '<span>' + esc(scTxt) + '</span><span class="bd-scene-i" aria-hidden="true">' + (info ? '↗' : '+') + '</span>';
+    // мягкие подсказки: значок, по щелчку — объяснение
     const hints = [];
-    if (prefs.hints) {
-      if (!c.from && !c.to && !c.sign) hints.push('<span class="bd-hint" title="нет сдвига ценности: что меняется к концу сцены?">' + I.hint + '</span>');
-      if (chainBroken(c)) hints.push('<span class="bd-hint bd-hint-chain" title="цепь причин рвётся: нет стрелки «поэтому / но» из предыдущей сцены">' + I.chain + '</span>');
+    if (prefs.hints && !tpl) {
+      if (!c.from && !c.to && !c.sign) hints.push('<button type="button" class="bd-hint" data-a="hint" data-h="shift" aria-label="' + HINT_TEXT.shift[0] + '" title="' + HINT_TEXT.shift[0] + '">' + I.hint + '</button>');
+      if (chainBroken(c)) hints.push('<button type="button" class="bd-hint bd-hint-chain" data-a="hint" data-h="chain" aria-label="' + HINT_TEXT.chain[0] + '" title="' + HINT_TEXT.chain[0] + '">' + I.chain + '</button>');
     }
-    $('.bd-hints', n).innerHTML = hints.join('');
+    const hb = $('.bd-hints', n), hh = hints.join('');
+    if (hb.innerHTML !== hh) hb.innerHTML = hh;
     n.style.width = (c.w || CARD_W) + 'px';
     n.classList.toggle('is-sel', sel.has(c.id));
     // плашки
@@ -429,8 +469,8 @@
       n.dataset.k = p.k || 'desc';
       let body = '';
       if (p.k === 'line') body = field('who', 'ИМЯ', 'bd-pwho') + field('text', 'реплика', 'bd-ptext', 'div');
-      else if (p.k === 'gcd') body = '<div class="bd-gcd"><span class="bd-gl">цель</span>' + field('goal', 'чего хочет', '', 'div') + '<span class="bd-gl">конфликт</span>' + field('conflict', 'что мешает', '', 'div') + '<span class="bd-gl">исход</span>' + field('outcome', 'чем кончается', '', 'div') + '</div>';
-      else if (p.k === 'beat') body = field('label', 'бит', 'bd-plabel') + field('text', 'что происходит', 'bd-ptext', 'div');
+      else if (p.k === 'gcd') body = '<p class="bd-phelp" hidden></p><div class="bd-gcd"><span class="bd-gl">цель</span>' + field('goal', 'чего хочет', '', 'div') + '<span class="bd-gl">конфликт</span>' + field('conflict', 'что мешает', '', 'div') + '<span class="bd-gl">исход</span>' + field('outcome', 'чем кончается', '', 'div') + '</div>';
+      else if (p.k === 'beat') body = field('label', 'бит', 'bd-plabel') + '<p class="bd-phelp" hidden></p>' + field('text', 'что происходит', 'bd-ptext', 'div');
       else body = field('text', p.k === 'q' ? 'вопрос: а что, если…' : 'описание', 'bd-ptext', 'div');
       n.innerHTML = '<span class="bd-grip" data-grip title="перетащить" aria-hidden="true">' + I.grip + '</span>' +
         '<div class="bd-pbody">' + body + '<div class="bd-marks"></div></div>' +
@@ -440,6 +480,14 @@
       nodes.set(p.id, n);
     }
     ['text', 'who', 'goal', 'conflict', 'outcome', 'label'].forEach(f => { const el = $('[data-f=' + f + ']', n); if (el) setText(el, p[f]); });
+    // подсказка шаблона видна, пока плашка пустая; потом — во всплывающей подписи у названия
+    const ph = $('.bd-phelp', n);
+    if (ph) {
+      const filled = !!(p.text || p.goal || p.conflict || p.outcome);
+      ph.hidden = !p.help || filled;
+      if (p.help && ph.textContent !== p.help) ph.textContent = p.help;
+      const lb = $('[data-f=label]', n); if (lb) lb.title = p.help || '';
+    }
     $('.bd-marks', n).innerHTML = (p.marks || []).map((m, i) => {
       const g = get(m.g);
       if (!g) return '';
@@ -560,28 +608,39 @@
   }
   function lanesOf(f) {
     const cs = cardsIn(f.id);
-    if (f.view === 'acts') return { list: ACTS.map((t, i) => ({ key: i + 1, title: t })), keyOf: c => Math.min(4, Math.max(1, Number(c.act) || 1)) };
-    if (f.view === 'lines') return { list: LINES.map(k => ({ key: k, title: k ? 'Линия ' + k : 'вне линий' })), keyOf: c => (c.line || '') };
+    if (f.view === 'acts') return { list: ACTS.map((t, i) => ({ key: i + 1, title: t, hint: ACT_HINT[i] })), keyOf: c => Math.min(4, Math.max(1, Number(c.act) || 1)) };
+    if (f.view === 'lines') return { list: LINES.map(k => ({ key: k, title: k ? 'Линия ' + k : 'Вне линий', hint: LINE_HINT[k] })), keyOf: c => (c.line || '') };
     // дорожка — у каждого, кто первым стоит хотя бы в одной сцене рамки (порядок — по первому появлению)
     const names = [];
     cs.forEach(c => { const w = c.who && c.who[0]; if (w && !names.includes(w)) names.push(w); });
-    return { list: names.map(nm => ({ key: nm, title: nm })).concat([{ key: '', title: 'без персонажей' }]), keyOf: c => (c.who && c.who[0]) || '' };
+    return { list: names.map(nm => ({ key: nm, title: nm, hint: 'Сцены, где ведёт ' + nm + ': это имя первое в строке «кто».' })).concat([{ key: '', title: 'Без персонажей', hint: 'В строке «кто» никого нет. Впишите имя — карточка перейдёт в его ряд.' }]), keyOf: c => (c.who && c.who[0]) || '' };
   }
+  // высота шапки рамки (с пояснением, если оно есть)
+  function frameHead(f) {
+    const n = nodes.get(f.id);
+    if (!n) return FRAME_HEAD;
+    const h = $('.bd-frame-h', n), note = $('.bd-fnote', n);
+    return (h ? h.offsetHeight : FRAME_HEAD) + (note && !note.hidden ? note.offsetHeight : 0);
+  }
+  // ряды: у каждого — шапка с названием и признаком, по которому туда кладут; карточки — ниже шапки
   function layoutLanes(f) {
     const n = nodes.get(f.id), L = lanesOf(f), cs = cardsIn(f.id);
-    let y = (f.y || 0) + FRAME_HEAD;
     const lanes = $('.bd-lanes', n);
-    let html = '';
-    L.list.forEach(lane => {
+    const html = L.list.map(lane => '<div class="bd-lane" data-key="' + esc(lane.key) + '"><div class="bd-lane-head"><span class="bd-lane-t">' + esc(lane.title) + '</span>' + (lane.hint ? '<span class="bd-lane-hint">' + esc(lane.hint) + '</span>' : '') + '</div></div>').join('');
+    if (lanes.dataset.html !== html) { lanes.innerHTML = html; lanes.dataset.html = html; }
+    const laneEls = $$('.bd-lane', lanes);
+    let y = (f.y || 0) + frameHead(f);
+    L.list.forEach((lane, i) => {
+      const el = laneEls[i], head = $('.bd-lane-head', el).offsetHeight;
       const inLane = cs.filter(c => L.keyOf(c) === lane.key);
-      const h = Math.max(150, ...inLane.map(c => nodes.get(c.id).offsetHeight + 36));
-      inLane.forEach(c => { if (dragIds.has(c.id)) return; const cn = nodes.get(c.id); cn.style.left = (c.x || 0) + 'px'; cn.style.top = (y + 18) + 'px'; });
-      html += '<div class="bd-lane" style="height:' + h + 'px" data-key="' + esc(lane.key) + '"><span class="bd-lane-t">' + esc(lane.title) + '</span></div>';
+      const top = y + head + 12;
+      const h = Math.max(head + 12 + 96, ...inLane.map(c => head + 12 + nodes.get(c.id).offsetHeight + 24));
+      inLane.forEach(c => { if (dragIds.has(c.id)) return; const cn = nodes.get(c.id); cn.style.left = (c.x || 0) + 'px'; cn.style.top = top + 'px'; });
+      el.style.height = h + 'px';
       lane.y0 = y; lane.y1 = y + h;
       y += h;
     });
-    if (lanes.innerHTML !== html) lanes.innerHTML = html;
-    n.style.height = (y - (f.y || 0) + 16) + 'px';
+    n.style.height = (y - (f.y || 0) + 12) + 'px';
     f._lanes = L;
   }
 
@@ -763,13 +822,49 @@
     const cs = cardsIn(f.id);
     const x = cs.length ? Math.max(...cs.map(c => (c.x || 0) + (c.w || CARD_W))) + 44 : (f.x || 0) + 36;
     if ((f.view || 'free') === 'free' && x + CARD_W > (f.x || 0) + (f.w || 1200)) patch(f.id, { w: x + CARD_W + 36 - (f.x || 0) });
-    return { x, y: (f.y || 0) + FRAME_HEAD + 18 };
+    return { x, y: (f.y || 0) + frameHead(f) + 20 };
   }
+  // шаблоны: у каждого шага — вопрос, на который отвечает автор
   const TPL = {
-    grid: { name: 'Пять этапов (Story Grid)', beats: ['Побуждающее событие', 'Нарастающее осложнение', 'Кризис: выбор', 'Кульминация: решение', 'Развязка'] },
-    swain: { name: 'Сцена и сиквел (Суэйн)', gcd: true, beats: ['Реакция', 'Дилемма', 'Решение'] }
+    grid: {
+      name: 'Пять шагов сцены (Story Grid)',
+      intro: 'Пять шагов сцены по Шону Койну: в каждой плашке — вопрос. Ответьте коротко, своими словами.',
+      beats: [
+        ['Побуждающее событие', 'Что в начале сцены нарушает равновесие? Случайность или чьё-то действие.'],
+        ['Нарастающее осложнение', 'Что делает положение сложнее, пока не наступает поворот, после которого по-старому нельзя?'],
+        ['Кризис: выбор', 'Перед каким выбором оказывается герой? Сильнее всего — между двумя плохими или двумя хорошими вариантами.'],
+        ['Кульминация: решение', 'Что герой выбирает и делает?'],
+        ['Развязка', 'К чему это приводит? Что к концу сцены иначе, чем в начале?']
+      ]
+    },
+    swain: {
+      name: 'Сцена и сиквел (Суэйн)',
+      intro: 'Сцена по Дуайту Суэйну: герой хочет, ему мешают, выходит хуже. Следом — сиквел: как он это переживает и что решает дальше.',
+      gcd: 'Цель — чего герой хочет в этой сцене. Конфликт — что мешает. Исход — чаще всего хуже, чем он хотел.',
+      beats: [
+        ['Реакция', 'Как герой переживает неудачу? Эмоция, не действие.'],
+        ['Дилемма', 'Какие у него теперь варианты и почему ни один не хорош?'],
+        ['Решение', 'Что он решает? Это решение станет целью следующей сцены.']
+      ]
+    }
   };
-  const SNYDER = [['Открывающий образ', 1], ['Заявленная тема', 1], ['Завязка', 1], ['Катализатор', 1], ['Сомнения', 1], ['Переход во второй акт', 2], ['Второстепенная линия', 2], ['Веселье и игры', 2], ['Середина', 2], ['Плохие парни наступают', 3], ['Всё потеряно', 3], ['Тёмная ночь души', 3], ['Переход в третий акт', 4], ['Финал', 4], ['Финальный образ', 4]];
+  const SNYDER = [
+    ['Открывающий образ', 1, 'Первый кадр: каким мир и герой были до истории. В конце его отражает финальный образ.'],
+    ['Заявленная тема', 1, 'Кто-то вскользь говорит, о чём на самом деле эпизод. Герой пока не понимает.'],
+    ['Завязка', 1, 'Герой, его быт и то, чего ему не хватает.'],
+    ['Катализатор', 1, 'Событие, после которого прежняя жизнь невозможна: письмо, увольнение, встреча.'],
+    ['Сомнения', 1, 'Герой колеблется, идти ли. Последний шанс отказаться.'],
+    ['Переход во второй акт', 2, 'Герой сам выбирает шагнуть в новое. Не случайность — решение.'],
+    ['Второстепенная линия', 2, 'Начинается линия B: новый человек или отношения, через которые раскрывается тема.'],
+    ['Веселье и игры', 2, 'Обещание жанра: то, ради чего пришёл зритель. Герой осваивает новый мир.'],
+    ['Середина', 2, 'Ложная победа или ложное поражение. Ставки поднимаются, время начинает поджимать.'],
+    ['Плохие парни наступают', 3, 'Давление снаружи и трещины внутри. Всё идёт хуже.'],
+    ['Всё потеряно', 3, 'Самая низкая точка. Часто чья-то «смерть»: человека, мечты, прежнего себя.'],
+    ['Тёмная ночь души', 3, 'Герой переживает потерю и наконец понимает тему.'],
+    ['Переход в третий акт', 4, 'Догадка: соединение линий A и B подсказывает выход.'],
+    ['Финал', 4, 'Герой применяет понятое, побеждает старый порядок и меняется сам.'],
+    ['Финальный образ', 4, 'Отражение открывающего образа: видно, что изменилось.']
+  ];
 
   // ── Связь с текстом сценария ─────────────────────────────
   const tplEl = document.createElement('template');
@@ -960,7 +1055,7 @@
         let x = (f.x || 0) + 36;
         fresh.forEach((s, i) => {
           const info = sceneInfo(s.html);
-          create({ id: uid('c'), t: 'card', frame: f.id, x, y: (f.y || 0) + FRAME_HEAD + 18, w: CARD_W, title: info.label || info.title || 'Сцена ' + (i + 1), place: info.label ? info.title : '', who: info.who, status: 'done', order: [], scene: { ep: e.ep, sid: sids[i] || info.sid } });
+          create({ id: uid('c'), t: 'card', frame: f.id, x, y: (f.y || 0) + FRAME_HEAD + 20, w: CARD_W, title: info.label || info.title || 'Сцена ' + (i + 1), place: info.label ? info.title : '', who: info.who, status: 'done', order: [], scene: { ep: e.ep, sid: sids[i] || info.sid } });
           x += CARD_W + 44; made++;
         });
         patch(f.id, { w: Math.max(1200, x - (f.x || 0)) });
@@ -996,13 +1091,17 @@
   popEl.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.matches('input[type=text]')) { const b = popEl.querySelector('[data-enter]'); if (b && popHandler) popHandler(b, e); }
   });
-  const menu = items => '<div class="bd-menu-list" role="menu">' + items.map(it => it === '-' ? '<span class="bd-msep" role="separator"></span>' : it.h ? '<p class="bd-pop-h">' + esc(it.h) + '</p>' : '<button type="button" role="menuitem" data-m="' + it.m + '"' + (it.on ? ' aria-checked="true" class="is-on"' : '') + (it.danger ? ' class="bd-danger"' : '') + '>' + esc(it.t) + '</button>').join('') + '</div>';
+  // пункт меню может нести пояснение серым — для того, кто видит схему впервые
+  const menu = items => '<div class="bd-menu-list" role="menu">' + items.map(it => it === '-' ? '<span class="bd-msep" role="separator"></span>' : it.h ? '<p class="bd-pop-h">' + esc(it.h) + '</p>' :
+    '<button type="button" role="menuitem" data-m="' + it.m + '"' + (it.tip ? ' title="' + esc(it.tip) + '"' : '') + (it.on ? ' aria-checked="true"' : '') + ' class="' + (it.on ? 'is-on ' : '') + (it.danger ? 'bd-danger ' : '') + (it.d ? 'has-d' : '') + '">' + (it.d ? '<span class="bd-mi"><span>' + esc(it.t) + '</span><small>' + esc(it.d) + '</small></span>' : esc(it.t)) + '</button>').join('') + '</div>';
 
   function cardMenu(c, el) {
     const items = [{ h: 'статус' }, ...Object.keys(STATUS).map(k => ({ m: 'st:' + k, t: STATUS[k], on: (c.status || 'idea') === k })), '-',
-      { h: 'линия' }, ...LINES.map(k => ({ m: 'ln:' + k, t: k ? 'линия ' + k : 'вне линий', on: (c.line || '') === k })), '-',
-      { h: 'акт' }, ...ACTS.map((t, i) => ({ m: 'act:' + (i + 1), t, on: (Number(c.act) || 1) === i + 1 })), '-',
-      { h: 'шаблон' }, { m: 'tpl:grid', t: TPL.grid.name }, { m: 'tpl:swain', t: TPL.swain.name }, '-'];
+      { h: 'линия' }, ...LINES.map(k => ({ m: 'ln:' + k, t: k ? 'линия ' + k : 'вне линий', d: LINE_SHORT[k], tip: LINE_HINT[k], on: (c.line || '') === k })), '-',
+      { h: 'акт' }, ...ACTS.map((t, i) => ({ m: 'act:' + (i + 1), t, d: ACT_SHORT[i], tip: ACT_HINT[i], on: (Number(c.act) || 1) === i + 1 })), '-',
+      { h: 'добавить шаги с подсказками' },
+      { m: 'tpl:grid', t: TPL.grid.name, d: 'Пять плашек-вопросов: что запускает сцену, что её усложняет, какой выбор, какое решение, что изменилось.' },
+      { m: 'tpl:swain', t: TPL.swain.name, d: 'Цель, конфликт, исход — и как герой переживает неудачу и что решает дальше.' }, '-'];
     if (c.scene && c.scene.sid) items.push({ m: 'go', t: 'открыть сцену в тексте' }, { m: 'unlink', t: 'отвязать от текста' });
     else items.push({ m: 'make', t: 'сделать сценой (скрытой)' }, { m: 'link', t: 'связать с готовой сценой…' });
     items.push('-', { m: 'del', t: 'удалить карточку', danger: true });
@@ -1012,11 +1111,14 @@
       if (k === 'st') act(() => patch(c.id, { status: v }));
       if (k === 'ln') act(() => patch(c.id, { line: v }));
       if (k === 'act') act(() => patch(c.id, { act: +v }));
-      if (k === 'tpl') act(() => {
+      if (k === 'tpl') {
         const t = TPL[v];
-        if (t.gcd) newPlate(get(c.id), 'gcd');
-        t.beats.forEach(label => newPlate(get(c.id), 'beat', { label }));
-      });
+        act(() => {
+          if (t.gcd) newPlate(get(c.id), 'gcd', { help: t.gcd });
+          t.beats.forEach(([label, help]) => newPlate(get(c.id), 'beat', { label, help }));
+        });
+        toast(t.intro);
+      }
       if (m === 'go') goText(c);
       if (m === 'unlink') act(() => patch(c.id, { scene: null }));
       if (m === 'make') makeScene(c);
@@ -1079,7 +1181,7 @@
   function frameMenu(f, el) {
     const eps = epList();
     const items = [{ h: 'эпизод в тексте' }, ...eps.map(e => ({ m: 'ep:' + e.ep, t: e.name, on: +f.ep === e.ep })), { m: 'newep', t: '+ новый эпизод (черновик)' }, '-',
-      { h: 'шаблон' }, { m: 'snyder', t: '15 битов Снайдера — карточками' }, '-'];
+      { h: 'каркас истории' }, { m: 'snyder', t: '15 битов Снайдера', d: 'Отдельная рамка под этой: пятнадцать опорных точек по актам, у каждой — что она значит.' }, '-'];
     if (f.ep) items.push({ m: 'go', t: 'открыть эпизод в тексте' });
     items.push({ m: 'fit', t: 'показать рамку целиком' }, { m: 'del', t: 'удалить рамку (карточки останутся)', danger: true });
     pop(el, menu(items), b => {
@@ -1093,10 +1195,18 @@
         const n = epList().find(x => !before.has(x.ep));
         if (n) act(() => patch(f.id, { ep: n.ep, title: f.title || n.name }));
       }
-      if (m === 'snyder') act(() => {
-        patch(f.id, { view: 'acts' });
-        SNYDER.forEach(([title, a]) => { const pos = slotInFrame(get(f.id)); newCard(pos.x, pos.y, { frame: f.id, title, act: a }); });
-      });
+      if (m === 'snyder') {
+        // каркас — отдельной рамкой под эпизодом, по актам; у каждой карточки — что это за точка
+        const b = boxOf(f);
+        const sf = act(() => {
+          const nf = create({ id: uid('f'), t: 'frame', x: b ? b.x : 0, y: (b ? b.y + b.h : 0) + 120, w: 1480, h: 520, title: 'Каркас: 15 битов Снайдера', ep: '', view: 'acts', tpl: 'snyder',
+            note: 'Опорные точки истории по Блейку Снайдеру. Под каждым названием — что это за точка. Перетащите сюда карточки своих сцен или впишите, какая сцена играет эту роль, и свяжите нитью. Каркас в текст не попадает.' });
+          const xs = {};
+          SNYDER.forEach(([title, a, help]) => { const x = xs[a] = (xs[a] == null ? nf.x + 24 : xs[a] + CARD_W + 28); create({ id: uid('c'), t: 'card', frame: nf.id, x, y: nf.y + 80, w: CARD_W, title, act: a, help, tpl: 'snyder', status: 'idea', order: [] }); });
+          return nf;
+        });
+        setTimeout(() => { const bb = boxOf(sf); if (bb) fitTo({ x: bb.x, y: bb.y, w: bb.w, h: Math.min(bb.h, 900) }, 0.9, true); }, 120);
+      }
       if (m === 'go') { close(); const ep = +f.ep; $$('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep)); loadEpisode(ep); }
       if (m === 'fit') fitTo(boxOf(f), 1.2, true);
       if (m === 'del') act(() => { cardsIn(f.id).forEach(c => patch(c.id, { frame: '' })); remove(f.id); });
@@ -1120,8 +1230,9 @@
   function addPlateMenu(c, el) {
     pop(el, menu(Object.keys(KIND).map(k => ({ m: k, t: KIND[k] }))), b => {
       hidePop();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // набор не должен уйти в прежнее поле
       const p = act(() => newPlate(get(c.id), b.dataset.m));
-      setTimeout(() => { const n = nodes.get(p.id); const f = n && n.querySelector('[data-f]'); if (f) f.focus(); }, 60);
+      requestAnimationFrame(() => requestAnimationFrame(() => { const n = nodes.get(p.id); const f = n && n.querySelector('[data-f=text], [data-f=label], [data-f=goal], [data-f=who]'); if (f) f.focus(); }));
     });
   }
   function deleteIds(ids) {
@@ -1565,6 +1676,7 @@
     if (a === 'sign') act(() => patch(el.id, { sign: el.sign === '+' ? '-' : el.sign === '-' ? '' : '+' }));
     if (a === 'scene') { if (el.scene && el.scene.sid && sceneBySid(el.scene.ep, el.scene.sid)) goText(el); else if (el.scene && el.scene.sid) linkScenePicker(el, b); else makeScene(el); }
     if (a === 'mark') markMenu(el, +b.dataset.i, b);
+    if (a === 'hint') { const h = HINT_TEXT[b.dataset.h]; pop(b, '<div class="bd-hintpop"><p class="bd-hintpop-h">' + esc(h[0]) + '</p><p>' + esc(h[1]) + '</p></div>', () => {}, { noFocus: true }); }
   });
   const searchIn = $('[data-a=search]', root);
   searchIn.addEventListener('input', () => { const n = search(searchIn.value); searchIn.setAttribute('aria-label', n ? 'найдено: ' + n : 'поиск по доске'); });
