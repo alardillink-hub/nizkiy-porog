@@ -43,6 +43,15 @@
     chain: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M5.5 8.5 4 10a2 2 0 0 1-2.8-2.8L2.7 5.7M8.5 5.5 10 4a2 2 0 0 1 2.8 2.8l-1.5 1.5M5 2.5v1.5M2.5 5h1.5M9 11.5V10M11.5 9H10"/></svg>'
   };
 
+  // ── Движение ─────────────────────────────────────────────
+  // По навыку design-motion-principles (Эмиль Ковальски — сдержанность, Якуб Крехел — шлифовка):
+  // движется только то, что объясняет перемену — куда ушла карточка, откуда взялась плашка, что исчезло.
+  // Набор текста, выделение, клавиатурные команды — без движения. Только transform, opacity, filter.
+  // Всё отключается при «уменьшить движение» в системе.
+  const motion = { flip: false, quiet: true, from: new Map(), stagger: false };
+  const EASE = t => 1 - Math.pow(1 - t, 4); // быстрое начало, мягкая остановка — для «камеры»
+  const still = () => motion.quiet || reduce();
+
   // ── Данные ───────────────────────────────────────────────
   const els = new Map();     // id → элемент
   const dirty = new Map();   // ещё не отправлено на сервер
@@ -59,7 +68,8 @@
     }
     if (!tx.has(id)) tx.set(id, els.has(id) ? clone(els.get(id)) : null);
   }
-  function act(fn) { tx = null; clearTimeout(txTimer); const r = fn(); tx = null; return r; }
+  // отдельное действие (не набор текста) — его последствия на доске плавно доезжают
+  function act(fn) { tx = null; clearTimeout(txTimer); motion.flip = true; const r = fn(); tx = null; return r; }
   function put(e) { e.u = Date.now(); els.set(e.id, e); dirty.set(e.id, e); changed(); }
   function create(e) { record(e.id); put(e); return e; }
   function patch(id, p) {
@@ -78,6 +88,7 @@
     changed();
   }
   function applyTx(t, to) {
+    motion.flip = true;
     const back = new Map();
     t.forEach((prev, id) => {
       back.set(id, els.has(id) ? clone(els.get(id)) : null);
@@ -135,7 +146,10 @@
       if (loc && loc.u === e.u) return;
       els.set(e.id, e); touched = true;
     });
-    rev = r.rev; loaded = true;
+    if (touched && loaded) motion.flip = true; // правки второго редактора — тоже доезжают, а не прыгают
+    rev = r.rev;
+    if (!loaded) setTimeout(() => { motion.quiet = false; }, 400); // первая загрузка — без анимации
+    loaded = true;
     people = r.people || [];
     if (touched || r.full) changed(true);
     renderPeople();
@@ -192,9 +206,11 @@
     '<div class="bd-pop" role="dialog" hidden></div>';
   document.body.appendChild(root);
   const vp = $('.bd-vp', root), world = $('.bd-world', root), layer = $('.bd-layer', root), svg = $('.bd-links', root);
-  const lk = $('.bd-lk', root), temp = $('.bd-temp', root), side = $('.bd-side', root), popEl = $('.bd-pop', root), mini = $('.bd-mini', root);
+  const lk = $('.bd-lk', root), gunG = document.createElementNS('http://www.w3.org/2000/svg', 'g'), temp = $('.bd-temp', root), side = $('.bd-side', root), popEl = $('.bd-pop', root), mini = $('.bd-mini', root);
   const curLayer = $('.bd-cursors', root);
   const isOpen = () => !root.hidden;
+  gunG.setAttribute('class', 'bd-gunlines');
+  lk.appendChild(gunG);
 
   // ── Вид: сдвиг и масштаб ─────────────────────────────────
   const VKEY = 'np-board-view@' + SCOPE;
@@ -226,12 +242,28 @@
     list.forEach(e => { const b = boxOf(e); if (!b) return; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
     return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
-  function fitTo(b, maxZ) {
+  // «камера» плавно переезжает, когда её ведёт сам сайт (найти, показать карточку, вся доска по кнопке);
+  // колесо, пальцы и клавиши — сразу, без анимации
+  let camRaf = 0;
+  function moveView(to, anim) {
+    cancelAnimationFrame(camRaf);
+    if (!anim || reduce() || !isOpen()) { Object.assign(view, to); applyView(); return; }
+    const from = Object.assign({}, view), t0 = performance.now(), dur = 320;
+    (function step(now) {
+      const k = EASE(Math.min(1, (now - t0) / dur));
+      // масштаб — в логарифме, чтобы приближение ощущалось равномерным
+      view.z = Math.exp(Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * k);
+      view.x = from.x + (to.x - from.x) * k; view.y = from.y + (to.y - from.y) * k;
+      applyView();
+      if (k < 1) camRaf = requestAnimationFrame(step);
+    })(t0);
+  }
+  const stopCam = () => cancelAnimationFrame(camRaf);
+  function fitTo(b, maxZ, anim) {
     if (!b) return;
     const r = vp.getBoundingClientRect(), pad = 60;
     const z = Math.max(0.12, Math.min(maxZ || 1.2, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
-    view.z = z; view.x = (r.width - b.w * z) / 2 - b.x * z; view.y = (r.height - b.h * z) / 2 - b.y * z;
-    applyView();
+    moveView({ z, x: (r.width - b.w * z) / 2 - b.x * z, y: (r.height - b.h * z) / 2 - b.y * z }, anim);
   }
   // крупно — начало первого эпизода, чтобы карточки читались; вся доска — клавиша 0
   function startView() {
@@ -243,14 +275,11 @@
     view.y = Math.max(24, r.height * 0.1) - (f.y || 0) * view.z;
     applyView();
   }
-  function centerOn(e, z) {
+  function centerOn(e, z, anim) {
     const b = boxOf(e);
     if (!b) return;
-    const r = vp.getBoundingClientRect();
-    if (z) view.z = z;
-    view.x = r.width / 2 - (b.x + b.w / 2) * view.z;
-    view.y = r.height / 2.4 - (b.y + Math.min(b.h, 300) / 2) * view.z;
-    applyView();
+    const r = vp.getBoundingClientRect(), zz = z || view.z;
+    moveView({ z: zz, x: r.width / 2 - (b.x + b.w / 2) * zz, y: r.height / 2.4 - (b.y + Math.min(b.h, 300) / 2) * zz }, anim !== false);
   }
   // где элемент на доске (мировые координаты)
   function boxOf(e) {
@@ -311,6 +340,7 @@
       n = document.createElement('section');
       n.className = 'bd-frame';
       n.dataset.id = f.id;
+      n.dataset.fresh = '1';
       n.innerHTML =
         '<header class="bd-frame-h">' + field('title', 'Эпизод', 'bd-ftitle') +
           '<span class="bd-ep"></span>' +
@@ -336,6 +366,7 @@
       n = document.createElement('article');
       n.className = 'bd-card';
       n.dataset.id = c.id;
+      n.dataset.fresh = '1';
       n.innerHTML =
         '<header class="bd-card-h"><span class="bd-line" aria-hidden="true"></span>' + field('title', 'Название сцены', 'bd-title') +
           '<span class="bd-hints"></span>' +
@@ -377,7 +408,7 @@
       const pn = plateNode(p);
       if (pn.parentNode !== ol || ol.children[i] !== pn) ol.insertBefore(pn, ol.children[i] || null);
     });
-    [...ol.children].forEach(ch => { if (!ps.some(p => p.id === ch.dataset.id)) { if (!els.get(ch.dataset.id)) { ch.remove(); nodes.delete(ch.dataset.id); } } });
+    [...ol.children].forEach(ch => { if (!ps.some(p => p.id === ch.dataset.id)) { if (!els.get(ch.dataset.id)) { nodes.delete(ch.dataset.id); exitNode(ch); } } });
     return n;
   }
   function chainBroken(c) {
@@ -394,6 +425,7 @@
       n = document.createElement('li');
       n.className = 'bd-plate k-' + (p.k || 'desc');
       n.dataset.id = p.id;
+      if (!old) n.dataset.fresh = '1';
       n.dataset.k = p.k || 'desc';
       let body = '';
       if (p.k === 'line') body = field('who', 'ИМЯ', 'bd-pwho') + field('text', 'реплика', 'bd-ptext', 'div');
@@ -424,13 +456,87 @@
     return n;
   }
 
+  // где что стояло до перерисовки — чтобы сдвинутое доехало до нового места (FLIP)
+  function snapshot() {
+    const m = new Map();
+    nodes.forEach((n, id) => { if (n.isConnected && !n.classList.contains('is-ghost')) m.set(id, n.getBoundingClientRect()); });
+    motion.from.forEach((r, id) => m.set(id, r));
+    motion.from.clear();
+    return m;
+  }
+  function play(before) {
+    const moved = [], delta = new Map();
+    let i = 0;
+    before.forEach((b, id) => {
+      const n = nodes.get(id);
+      if (!n || !n.isConnected || dragIds.has(id) || n.classList.contains('is-dragging')) return;
+      const a = n.getBoundingClientRect();
+      delta.set(id, { n, dx: (b.left - a.left) / view.z, dy: (b.top - a.top) / view.z });
+    });
+    delta.forEach((d, id) => {
+      // плашка в карточке едет вместе с карточкой — считаем только её собственный сдвиг
+      const host = d.n.parentElement && d.n.parentElement.closest('.bd-card');
+      const hd = host && delta.get(host.dataset.id);
+      const dx = d.dx - (hd ? hd.dx : 0), dy = d.dy - (hd ? hd.dy : 0);
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+      d.n.style.transition = 'none';
+      d.n.style.translate = dx + 'px ' + dy + 'px';
+      moved.push([d.n, motion.stagger ? Math.min(i++ * 14, 160) : 0]);
+    });
+    motion.stagger = false;
+    if (!moved.length) return;
+    void layer.offsetWidth;
+    const dur = moved.length > 30 ? 300 : 240;
+    moved.forEach(([n, delay]) => {
+      n.style.transition = 'translate ' + dur + 'ms cubic-bezier(0.22, 1, 0.36, 1) ' + delay + 'ms';
+      n.style.translate = '0px 0px';
+    });
+    // связи и нити едут вместе с карточками
+    const until = performance.now() + dur + 200;
+    (function follow() { drawLinks(); if (performance.now() < until) requestAnimationFrame(follow); })();
+    moved.forEach(([n]) => {
+      const done = () => { n.style.transition = ''; n.style.translate = ''; };
+      n.addEventListener('transitionend', e => { if (e.propertyName === 'translate' && e.target === n) done(); }, { once: true });
+      setTimeout(done, dur + 2000);
+    });
+  }
+  // появление: из лёгкого размытия на место; удаление — тише появления
+  function exitNode(n) {
+    if (still() || !n.isConnected) { n.remove(); return; }
+    const list = n.parentElement && n.parentElement.classList.contains('bd-plates') ? n.parentElement : null;
+    if (list) { // плашка из стопки: призрак поверх, соседи съезжают на её место
+      const card = list.closest('.bd-card'), pr = n.getBoundingClientRect(), cr = card.getBoundingClientRect();
+      n.style.position = 'absolute';
+      n.style.left = (pr.left - cr.left) / view.z + 'px'; n.style.top = (pr.top - cr.top) / view.z + 'px';
+      n.style.width = pr.width / view.z + 'px';
+      card.appendChild(n);
+    }
+    n.removeAttribute('data-id');
+    n.classList.add('is-ghost', 'bd-exit');
+    n.addEventListener('animationend', () => n.remove(), { once: true });
+    setTimeout(() => n.remove(), 1500);
+  }
+  function enterFresh() {
+    $$('[data-fresh]', layer).forEach(n => {
+      n.removeAttribute('data-fresh');
+      if (still()) return;
+      n.classList.add('bd-enter');
+      const off = () => n.classList.remove('bd-enter');
+      n.addEventListener('animationend', off, { once: true });
+      setTimeout(off, 1500);
+    });
+  }
   function render() {
+    const doFlip = motion.flip && !still();
+    motion.flip = false;
+    const before = doFlip ? snapshot() : null;
+    if (!doFlip) motion.from.clear();
     const seen = new Set();
     const frames = all('frame');
     frames.forEach(f => { frameNode(f); seen.add(f.id); });
     all('card').forEach(c => { const n = cardNode(c); seen.add(c.id); platesOf(c).forEach(p => seen.add(p.id)); n.classList.toggle('is-hit', hits.has(c.id)); });
     all('plate').filter(p => !p.card || !get(p.card)).forEach(p => { if (p.card && !get(p.card)) p = Object.assign({}, p, { card: '' }); plateNode(p); seen.add(p.id); });
-    nodes.forEach((n, id) => { if (!seen.has(id)) { n.remove(); nodes.delete(id); } });
+    nodes.forEach((n, id) => { if (!seen.has(id)) { nodes.delete(id); exitNode(n); } });
     // карточки: свободно — по своим координатам; в рамке с дорожками — по дорожкам
     all('card').forEach(c => {
       const f = get(c.frame), n = nodes.get(c.id);
@@ -444,6 +550,8 @@
       n.style.width = w + 'px'; n.style.height = h + 'px';
     });
     drawLinks();
+    if (before) play(before);
+    enterFresh();
     renderCursors();
     $('.bd-empty', root).hidden = !(loaded && !els.size);
     updateWarnCount();
@@ -502,18 +610,37 @@
     const mid = { x: (p1.x + 3 * c1.x + 3 * c2.x + p2.x) / 8, y: (p1.y + 3 * c1.y + 3 * c2.y + p2.y) / 8 };
     return { d: 'M' + p1.x + ' ' + p1.y + ' C' + c1.x + ' ' + c1.y + ' ' + c2.x + ' ' + c2.y + ' ' + p2.x + ' ' + p2.y, mid };
   }
+  const linkG = new Map(), freshLinks = new Set();
+  const SVGNS = 'http://www.w3.org/2000/svg';
   function drawLinks() {
-    let html = '';
+    const seenL = new Set();
     all('link').forEach(l => {
       const a = anchor(l.a), b = anchor(l.b);
       if (!a || !b) return;
+      seenL.add(l.id);
       const p = pathBetween(a, b);
-      const cls = l.k === 'scene' ? 'bd-l-scene s-' + (l.sense || 'therefore') : 'bd-l-thread t-' + (l.type || 'other');
+      const cls = 'bd-l ' + (l.k === 'scene' ? 'bd-l-scene s-' + (l.sense || 'therefore') : 'bd-l-thread t-' + (l.type || 'other')) + (sel.has(l.id) ? ' is-sel' : '');
       const label = l.k === 'scene' ? (SENSE[l.sense || 'therefore'] + (l.label ? ' · ' + l.label : '')) : (l.label || '');
-      html += '<g class="bd-l ' + cls + (sel.has(l.id) ? ' is-sel' : '') + '" data-id="' + l.id + '">' +
-        '<path class="bd-l-hit" d="' + p.d + '"/><path class="bd-l-p" d="' + p.d + '"' + (l.k === 'scene' ? ' marker-end="url(#bd-arrow)"' : '') + '/>' +
-        (label ? '<foreignObject x="' + (p.mid.x - 90) + '" y="' + (p.mid.y - 13) + '" width="180" height="26"><div class="bd-l-label"><span>' + esc(label) + '</span></div></foreignObject>' : '') + '</g>';
+      let g = linkG.get(l.id);
+      if (!g) {
+        g = document.createElementNS(SVGNS, 'g');
+        g.dataset.id = l.id;
+        g.innerHTML = '<path class="bd-l-hit"/><path class="bd-l-p" pathLength="1"/><foreignObject width="180" height="26"><div class="bd-l-label" xmlns="http://www.w3.org/1999/xhtml"><span></span></div></foreignObject>';
+        lk.insertBefore(g, gunG);
+        linkG.set(l.id, g);
+        // новая связь прочерчивается от начала к концу — видно, что откуда идёт
+        if (freshLinks.has(l.id) && !still()) { g.classList.add('is-fresh'); g.addEventListener('animationend', e => { if (e.target.classList.contains('bd-l-p')) g.classList.remove('is-fresh'); }); setTimeout(() => g.classList.remove('is-fresh'), 2000); }
+      }
+      if (g.getAttribute('class') !== cls) g.setAttribute('class', cls + (g.classList.contains('is-fresh') ? ' is-fresh' : ''));
+      const hit = g.firstChild, path = hit.nextSibling, fo = path.nextSibling;
+      if (hit.getAttribute('d') !== p.d) { hit.setAttribute('d', p.d); path.setAttribute('d', p.d); }
+      if (l.k === 'scene') path.setAttribute('marker-end', 'url(#bd-arrow)'); else path.removeAttribute('marker-end');
+      fo.style.display = label ? '' : 'none';
+      fo.setAttribute('x', p.mid.x - 90); fo.setAttribute('y', p.mid.y - 13);
+      const sp = fo.querySelector('span'); if (sp.textContent !== label) sp.textContent = label;
     });
+    linkG.forEach((g, id) => { if (!seenL.has(id)) { g.remove(); linkG.delete(id); } });
+    let html = '';
     if (prefs.gunThreads) {
       all('gun').forEach(g => {
         const st = gunInfo(g).st.filter(x => x.card);
@@ -524,7 +651,7 @@
         }
       });
     }
-    lk.innerHTML = html;
+    if (gunG.innerHTML !== html) gunG.innerHTML = html;
   }
 
   // ── Кто ещё на доске ─────────────────────────────────────
@@ -605,7 +732,7 @@
     if (!hitList.length) return;
     hitI = (hitI + 1) % hitList.length;
     const e = hitList[hitI];
-    centerOn(e.t === 'plate' && e.card ? get(e.card) || e : e, Math.max(view.z, 0.8));
+    centerOn(e.t === 'plate' && e.card ? get(e.card) || e : e, Math.max(view.z, 0.8), false); // с клавиатуры — сразу
   }
 
   // ── Создание ─────────────────────────────────────────────
@@ -820,6 +947,7 @@
     }
     const eps = epList();
     let made = 0;
+    motion.quiet = true; setTimeout(() => { motion.quiet = false; }, 600);
     act(() => {
       eps.forEach(e => {
         const list = epScenes(e.ep);
@@ -858,6 +986,8 @@
     let y = r.bottom - pr.top + 6;
     if (y + h > pr.height - 10) y = Math.max(10, r.top - pr.top - h - 6);
     popEl.style.left = x + 'px'; popEl.style.top = y + 'px';
+    popEl.style.transformOrigin = (y < r.top - pr.top ? 'bottom' : 'top') + ' left';
+    popEl.classList.remove('is-in'); void popEl.offsetWidth; popEl.classList.add('is-in');
     const first = popEl.querySelector('input, button:not([disabled])');
     if (first && !(opts && opts.noFocus)) setTimeout(() => first.focus(), 0);
   }
@@ -968,7 +1098,7 @@
         SNYDER.forEach(([title, a]) => { const pos = slotInFrame(get(f.id)); newCard(pos.x, pos.y, { frame: f.id, title, act: a }); });
       });
       if (m === 'go') { close(); const ep = +f.ep; $$('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep)); loadEpisode(ep); }
-      if (m === 'fit') fitTo(boxOf(f));
+      if (m === 'fit') fitTo(boxOf(f), 1.2, true);
       if (m === 'del') act(() => { cardsIn(f.id).forEach(c => patch(c.id, { frame: '' })); remove(f.id); });
     });
   }
@@ -1011,8 +1141,10 @@
 
   // ── Боковые панели: ружья, версии, нейросеть, подсказки ──
   function openSide(panel, focusId) {
+    const was = !side.hidden;
     side.dataset.panel = panel;
     side.hidden = false;
+    if (!was) { side.classList.remove('is-in'); void side.offsetWidth; side.classList.add('is-in'); }
     $$('[data-a=guns]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'guns')));
     if (panel === 'guns') renderGuns(focusId);
     if (panel === 'versions') renderVersions();
@@ -1184,6 +1316,7 @@
     return h && h.dataset.id !== except ? h : null;
   }
   vp.addEventListener('pointerdown', e => {
+    stopCam();
     if (e.button > 0) return;
     if (e.target.closest('.bd-l')) return; // связь — щелчком откроется её меню
     hidePop();
@@ -1227,12 +1360,13 @@
       const ids = [...sel].filter(id => get(id) && (get(id).t === 'card' || (get(id).t === 'plate' && !get(id).card)));
       const b0 = boxOf(c);
       drag = { kind: 'move', ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: x.x || 0, y: bb ? bb.y : (x.y || 0) }; }) };
-      ids.forEach(id => dragIds.add(id));
+      ids.forEach(id => { dragIds.add(id); const nn = nodes.get(id); if (nn) nn.classList.add('is-lifted'); });
     } else if (host && host.classList.contains('bd-frame') && t.closest('.bd-frame-h')) {
       const f = get(host.dataset.id);
       select(f.id, e.shiftKey);
       const members = cardsIn(f.id);
       drag = { kind: 'move', ids: [f.id, ...members.map(c => c.id)], sx: w.x, sy: w.y, start: [f, ...members].map(x => ({ id: x.id, x: x.x || 0, y: x.y || 0 })), frame: f.id };
+      dragIds.add(f.id); members.forEach(c => dragIds.add(c.id));
     } else {
       if (!e.shiftKey) { if (sel.size) select(null); }
       drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
@@ -1295,6 +1429,7 @@
     const d = drag;
     drag = null;
     dragIds.clear();
+    $$('.is-lifted', layer).forEach(n => n.classList.remove('is-lifted'));
     vp.classList.remove('is-panning');
     $$('.is-target', layer).forEach(n => n.classList.remove('is-target'));
     if (!d) return;
@@ -1312,15 +1447,19 @@
       const a = get(d.from), b = get(h.dataset.id);
       if (!a || !b) return;
       const scene = a.t === 'card' && b.t === 'card';
-      const l = act(() => create({ id: uid('l'), t: 'link', a: a.id, b: b.id, k: scene ? 'scene' : 'thread', sense: scene ? 'therefore' : undefined, type: scene ? undefined : 'other', label: '' }));
+      const lid = uid('l');
+      freshLinks.add(lid); setTimeout(() => freshLinks.delete(lid), 1000);
+      const l = act(() => create({ id: lid, t: 'link', a: a.id, b: b.id, k: scene ? 'scene' : 'thread', sense: scene ? 'therefore' : undefined, type: scene ? undefined : 'other', label: '' }));
       setLinkMode(false);
       requestAnimationFrame(() => { const g = lk.querySelector('[data-id="' + l.id + '"] .bd-l-p'); const r = g ? g.getBoundingClientRect() : { left: e.clientX, top: e.clientY, bottom: e.clientY }; linkMenu(l, { left: r.left + r.width / 2 - 60, top: r.top, bottom: r.top + r.height / 2 }); });
       return;
     }
     if (d.kind === 'plate') {
+      const gr = d.ghost.getBoundingClientRect();
       d.ghost.remove();
       const pn = nodes.get(d.id); if (pn) pn.classList.remove('is-dragging');
       if (!d.moved) return;
+      motion.from.set(d.id, gr); // плашка доезжает с места, где её отпустили
       const n = document.elementFromPoint(e.clientX, e.clientY);
       const cardN = n && n.closest('.bd-card');
       const p = get(d.id), from = p.card ? get(p.card) : null;
@@ -1381,6 +1520,7 @@
   vp.addEventListener('wheel', e => {
     if (e.target.closest('.bd-side, .bd-pop')) return;
     e.preventDefault();
+    stopCam();
     if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, view.z * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)));
     else { view.x -= e.deltaX * (e.deltaMode ? 20 : 1); view.y -= e.deltaY * (e.deltaMode ? 20 : 1); applyView(); }
   }, { passive: false });
@@ -1398,7 +1538,7 @@
     const lg = e.target.closest('.bd-l');
     if (lg && !b) { const l = get(lg.dataset.id); if (l) { select(l.id); linkMenu(l, { left: e.clientX - 60, top: e.clientY, bottom: e.clientY + 4 }); } return; }
     const vb = e.target.closest('[data-view]');
-    if (vb) { const f = get(vb.closest('.bd-frame').dataset.id); act(() => patch(f.id, { view: vb.dataset.view })); return; }
+    if (vb) { const f = get(vb.closest('.bd-frame').dataset.id); if ((f.view || 'free') === vb.dataset.view) return; motion.stagger = true; act(() => patch(f.id, { view: vb.dataset.view })); return; }
     if (!b || side.contains(b)) return;
     const a = b.dataset.a, host = b.closest('[data-id]'), el = host && get(host.dataset.id);
     const center = () => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); };
@@ -1410,9 +1550,12 @@
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
     if (a === 'more') moreMenu(b);
     if (a === 'import') { b.disabled = true; importAll().finally(() => { b.disabled = false; }); }
-    if (a === 'zin') { const r = vp.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, view.z * 1.25); }
-    if (a === 'zout') { const r = vp.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, view.z / 1.25); }
-    if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]));
+    if (a === 'zin' || a === 'zout') {
+      const r = vp.getBoundingClientRect(), z = Math.max(0.12, Math.min(2.5, view.z * (a === 'zin' ? 1.25 : 0.8)));
+      const cx = r.width / 2, cy = r.height / 2, wx = (cx - view.x) / view.z, wy = (cy - view.y) / view.z;
+      moveView({ z, x: cx - wx * z, y: cy - wy * z }, e.detail > 0);
+    }
+    if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
     if (!el) return;
     if (a === 'cmenu') cardMenu(el, b);
     if (a === 'pmenu') plateMenu(el, b);
@@ -1449,7 +1592,7 @@
     else if (k === 'l' || k === 'д') setLinkMode(!linkMode);
     else if (k === 'g' || k === 'п') $('[data-a=guns]', root).click();
     else if (k === '/' || k === '.') { e.preventDefault(); searchIn.focus(); }
-    else if (k === '0') $('[data-a=fit]', root).click();
+    else if (k === '0') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]));
     else if (k === '+' || k === '=') $('[data-a=zin]', root).click();
     else if (k === '-') $('[data-a=zout]', root).click();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); deleteIds([...sel]); }
@@ -1459,6 +1602,7 @@
   function open(focus) {
     if (!hasToken()) return;
     root.hidden = false;
+    root.classList.remove('is-in'); void root.offsetWidth; root.classList.add('is-in');
     document.documentElement.classList.add('board-open');
     $('.bd-work', root).textContent = (window.Works && Works.current() ? Works.current().name : 'Низкий порог');
     if (location.hash !== '#board') history.replaceState(null, '', location.pathname + location.search + '#board');

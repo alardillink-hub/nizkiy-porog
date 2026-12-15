@@ -3042,3 +3042,52 @@ html[data-theme="light"] .bd-gm-i { color: #26241f; }
 .bd-frame-h .bd-menu { margin-left: 0.1rem; }
 .z-far .bd-title { font-size: calc(0.95rem * min(var(--iz), 3.2)); line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .bd-lane-t { font-size: 0.74rem; color: var(--bd-dim); }
+
+/* ── Доска: движение ──
+   Кривые: «выход» для появлений и перемещений, «ящик» (iOS) для панели. Длительности по размеру:
+   нажатие 100 мс, меню 140, плашка/карточка 220, удаление 160, панель 240, прочерк связи 320. */
+#board { --bd-out: cubic-bezier(0.22, 1, 0.36, 1); --bd-drawer: cubic-bezier(0.32, 0.72, 0, 1); }
+#board.is-in { animation: bd-open 200ms var(--bd-out); }
+@keyframes bd-open { from { opacity: 0; scale: 0.995; } }
+/* появление: из лёгкого размытия чуть снизу */
+.bd-enter { animation: bd-enter 220ms var(--bd-out) backwards; }
+.bd-frame.bd-enter { animation-duration: 300ms; }
+@keyframes bd-enter { from { opacity: 0; translate: 0 6px; scale: 0.98; filter: blur(4px); } }
+/* удаление тише появления: без сдвига, короче */
+.bd-exit { animation: bd-exit 160ms cubic-bezier(0.4, 0, 1, 1) forwards; pointer-events: none; z-index: 1; }
+@keyframes bd-exit { to { opacity: 0; scale: 0.97; filter: blur(2px); } }
+/* взяли в руку: чуть крупнее и выше над доской; отпустили — оседает */
+.bd-card, .bd-plate.is-free, .bd-frame { transition: scale 140ms var(--bd-out), box-shadow 140ms var(--bd-out); }
+.bd-card.is-lifted, .bd-plate.is-lifted { scale: 1.02; z-index: 9; cursor: grabbing; box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3), 0 18px 40px rgba(0, 0, 0, 0.35); }
+.bd-frame.is-lifted { box-shadow: 0 18px 50px rgba(0, 0, 0, 0.25); }
+.bd-ghost { animation: bd-lift 120ms var(--bd-out) both; }
+@keyframes bd-lift { from { transform: none; box-shadow: none; } }
+/* нажатие: короткий отклик */
+.bd-btn, .bd-chip, .bd-add, .bd-pri, .bd-sign, .bd-ico, .bd-mark, .bd-seg button, .dc-pub { transition: scale 100ms var(--bd-out, ease-out), background-color 120ms, color 120ms, border-color 120ms; }
+.bd-btn:active, .bd-chip:active, .bd-add:active, .bd-pri:active, .bd-sign:active, .bd-ico:active, .bd-mark:active, .bd-seg button:active { scale: 0.96; }
+/* меню вырастает из кнопки, закрывается сразу */
+.bd-pop.is-in { animation: bd-pop 140ms var(--bd-out); }
+@keyframes bd-pop { from { opacity: 0; scale: 0.97; filter: blur(2px); } }
+/* панель выезжает справа */
+.bd-side.is-in { animation: bd-side 240ms var(--bd-drawer); }
+@keyframes bd-side { from { opacity: 0; translate: 16px 0; } }
+/* новая связь прочерчивается от начала к концу, подпись проступает следом */
+.bd-l.is-fresh .bd-l-p { stroke-dasharray: 1 1; animation: bd-draw 320ms var(--bd-out) both; }
+.bd-l.is-fresh.bd-l-thread .bd-l-p { stroke-dasharray: none; animation: bd-fade 320ms var(--bd-out) both; }
+.bd-l.is-fresh foreignObject { animation: bd-fade 200ms 200ms var(--bd-out) both; }
+@keyframes bd-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes bd-fade { from { opacity: 0; } }
+/* состояние на карточке меняется цветом, а не скачком */
+.bd-status, .bd-scene, .bd-line, .bd-sign { transition: color 160ms, border-color 160ms, background-color 160ms, scale 100ms; }
+.bd-hit-ring, .bd-card.is-hit, .bd-plate.is-hit { transition: box-shadow 200ms var(--bd-out); }
+.bd-dot { transition: opacity 120ms, background-color 120ms, border-color 120ms, scale 120ms var(--bd-out); }
+.bd-dot:hover { scale: 1.25; }
+.dr-toast .dr-undo:active { scale: 0.96; }
+
+@media (prefers-reduced-motion: reduce) {
+  #board.is-in, .bd-enter, .bd-pop.is-in, .bd-side.is-in, .bd-ghost, .bd-l.is-fresh .bd-l-p, .bd-l.is-fresh foreignObject { animation: none; }
+  .bd-exit { animation: none; opacity: 0; }
+  .bd-card, .bd-plate, .bd-frame, .bd-btn, .bd-chip, .bd-add, .bd-pri, .bd-sign, .bd-ico, .bd-mark, .bd-dot { transition: none; }
+  .bd-card.is-lifted, .bd-plate.is-lifted { scale: 1; }
+  .bd-btn:active, .bd-chip:active, .bd-add:active, .bd-pri:active, .bd-sign:active, .bd-ico:active, .bd-mark:active, .bd-dot:hover { scale: 1; }
+}
