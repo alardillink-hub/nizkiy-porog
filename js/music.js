@@ -667,10 +667,29 @@
       '<div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok">Готово</button></div>';
     const ta = $('textarea', host);
     ta.value = t.lyrics || '';
-    const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(240, ta.scrollHeight + 4) + 'px'; };
-    ta.addEventListener('input', fit); fit(); ta.focus();
-    $('.wf-cancel', host).onclick = () => renderSong();
+    // поле растёт под текст. Высоту меряем на невидимой копии: если схлопывать само поле,
+    // страница на миг укорачивается и браузер прокручивает её — строка с курсором уходит к нижнему краю
+    const mirror = ta.cloneNode(false);
+    mirror.className = 'mu-ly-mirror'; mirror.removeAttribute('aria-label'); mirror.removeAttribute('placeholder'); mirror.tabIndex = -1; mirror.setAttribute('aria-hidden', 'true');
+    mirror.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;height:0;min-height:0;resize:none;overflow:hidden';
+    host.appendChild(mirror); // внутри того же блока — тот же шрифт
+    const fit = () => {
+      if (!ta.isConnected) { mirror.remove(); return; }
+      mirror.style.width = ta.offsetWidth + 'px'; mirror.value = ta.value;
+      const need = Math.max(240, mirror.scrollHeight + 4) + 'px';
+      if (ta.style.height !== need) { const sc = root.scrollTop, sy = window.scrollY; ta.style.height = need; if (root.scrollTop !== sc) root.scrollTop = sc; if (window.scrollY !== sy) window.scrollTo(window.scrollX, sy); }
+      // строка с курсором — в поле зрения, но без рывка: докручиваем ровно настолько, насколько надо
+      const cs = getComputedStyle(ta), lh = parseFloat(cs.lineHeight) || 26;
+      mirror.value = ta.value.slice(0, ta.selectionEnd); mirror.style.height = '0px';
+      const cy = ta.getBoundingClientRect().top + parseFloat(cs.borderTopWidth) + mirror.scrollHeight - parseFloat(cs.paddingBottom);
+      const vr = root.getBoundingClientRect(), dock = $('.mu-dock', root), bottom = Math.min(vr.bottom, innerHeight) - (dock && !dock.hidden ? dock.offsetHeight : 0) - 16;
+      if (cy > bottom) root.scrollTop += cy - bottom;
+      else if (cy - lh < vr.top + 16) root.scrollTop -= vr.top + 16 - (cy - lh);
+    };
+    ta.addEventListener('input', fit); fit(); ta.focus({ preventScroll: true });
+    $('.wf-cancel', host).onclick = () => { mirror.remove(); renderSong(); };
     $('.wf-ok', host).onclick = () => {
+      mirror.remove();
       const v = ta.value.replace(/\r/g, '').replace(/…/g, '...');
       if (v !== t.lyrics) {
         // тайминги держатся, пока число строк то же; иначе их надо расставить заново

@@ -537,7 +537,7 @@
     setText($('[data-f=title]', n), c.title);
     setText($('[data-f=place]', n), c.place);
     // персонажи — метки: тянуть на другую карточку — скопировать, на пустое место — убрать
-    const th = (c.who || []).map(nm => '<span class="bd-tag" data-tag="' + esc(nm) + '" style="--tc:' + colorOf('who:' + nm) + '"><span class="bd-tag-t">' + esc(nm) + '</span><button type="button" class="bd-tag-x" data-a="tagdel" aria-label="убрать ' + esc(nm) + ' из сцены">×</button></span>').join('');
+    const th = (c.who || []).map((nm, i) => '<span class="bd-tag' + (i === 0 ? ' is-lead' : '') + '" data-tag="' + esc(nm) + '" style="--tc:' + colorOf('who:' + nm) + '" title="' + (i === 0 ? 'ведёт сцену: по нему карточка встаёт в ряд вида «персонажи». ' : '') + 'Тяните, чтобы поменять порядок или скопировать на другую карточку"><span class="bd-tag-t">' + esc(nm) + '</span><button type="button" class="bd-tag-x" data-a="tagdel" aria-label="убрать ' + esc(nm) + ' из сцены">×</button></span>').join('');
     const tb = $('.bd-tags', n); if (tb.dataset.h !== th) { tb.innerHTML = th; tb.dataset.h = th; }
     setText($('[data-f=from]', n), c.from);
     setText($('[data-f=to]', n), c.to);
@@ -2098,6 +2098,12 @@
   });
   function moveGhost(d, e) { d.ghost.style.left = (e.clientX - d.ox) + 'px'; d.ghost.style.top = (e.clientY - d.oy) + 'px'; }
   let moveQ = 0;
+  const tagIns = document.createElement('i'); tagIns.className = 'bd-tag-ins'; tagIns.setAttribute('aria-hidden', 'true');
+  // номер места среди меток: перед первой, у которой курсор левее середины (или строкой выше)
+  function tagIndexAt(tags, x, y) {
+    const i = tags.findIndex(t => { const r = t.getBoundingClientRect(); return y < r.top || (y <= r.bottom && x < r.left + r.width / 2); });
+    return i < 0 ? tags.length : i;
+  }
   const lastWhisk = { k: '', t: 0 };
   vp.addEventListener('pointermove', e => {
     const w = toWorld(e.clientX, e.clientY);
@@ -2127,6 +2133,14 @@
       const cn = document.elementFromPoint(e.clientX, e.clientY), card = cn && cn.closest('.bd-card');
       if (card && card.dataset.id !== drag.from) card.classList.add('is-target');
       vp.classList.toggle('is-tag-out', !card);
+      // где встанет метка — тонкая черта между соседями
+      const has = card && get(card.dataset.id) && card.dataset.id !== drag.from && (get(card.dataset.id).who || []).some(x => x.toLowerCase() === drag.name.toLowerCase());
+      if (card && !has) {
+        const tags = $$('.bd-tag', card).filter(x => x !== drag.el), i = tagIndexAt(tags, e.clientX, e.clientY);
+        const box = $('.bd-tags', card);
+        if (!tagIns.isConnected || tagIns.parentNode !== box || tagIns.nextSibling !== (tags[i] || null)) box.insertBefore(tagIns, tags[i] || null);
+        drag.ins = { card: card.dataset.id, i };
+      } else { tagIns.remove(); drag.ins = null; }
       return;
     }
     drag.moved = true;
@@ -2201,6 +2215,7 @@
     if (d.kind === 'tag') {
       if (d.ghost) d.ghost.remove();
       d.el.classList.remove('is-dragging');
+      tagIns.remove();
       if (!d.moved) return;
       const cn = document.elementFromPoint(e.clientX, e.clientY), cardN = cn && cn.closest('.bd-card');
       const src = get(d.from);
@@ -2208,15 +2223,14 @@
       if (cardN && cardN.dataset.id !== d.from) {
         const c = get(cardN.dataset.id);
         if ((c.who || []).some(x => x.toLowerCase() === d.name.toLowerCase())) { toast('«' + d.name + '» уже в этой сцене'); return; }
-        act(() => patch(c.id, { who: (c.who || []).concat(d.name) }));
+        const who = (c.who || []).slice(); who.splice(d.ins && d.ins.card === c.id ? d.ins.i : who.length, 0, d.name);
+        act(() => patch(c.id, { who }));
         toast('«' + d.name + '» скопирован в сцену «' + (c.title || 'без названия') + '»', () => undo());
       } else if (cardN) {
         // на ту же карточку — поменять порядок: первым идёт тот, чья сцена
-        const tags = $$('.bd-tag', cardN).filter(x => x !== d.el);
-        let i = tags.findIndex(x => { const r = x.getBoundingClientRect(); return e.clientY < r.top || (e.clientY < r.bottom && e.clientX < r.left + r.width / 2); });
-        if (i < 0) i = tags.length;
+        const tags = $$('.bd-tag', cardN).filter(x => x !== d.el), i = d.ins ? d.ins.i : tagIndexAt(tags, e.clientX, e.clientY);
         const order = tags.map(x => x.dataset.tag); order.splice(i, 0, d.name);
-        act(() => patch(src.id, { who: order }));
+        if (order.join('\n') !== (src.who || []).join('\n')) { motion.flip = true; act(() => patch(src.id, { who: order })); }
       } else {
         act(() => patch(src.id, { who: (src.who || []).filter(x => x !== d.name) }));
         toast('«' + d.name + '» убран из сцены «' + (src.title || 'без названия') + '»', () => undo());

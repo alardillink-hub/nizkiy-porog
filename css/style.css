@@ -2483,7 +2483,7 @@ html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-tog
 .mu-rec-stamp { height: 44px; padding: 0 1.2rem; font: inherit; font-size: 0.95rem; color: #15130c; background: var(--accent); border: 0; border-radius: 6px; cursor: pointer; }
 .mu-rec-stamp:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .mu-rec kbd { margin-left: 0.4rem; padding: 0 0.35rem; font: inherit; font-size: 0.72rem; border: 1px solid currentColor; border-radius: 3px; opacity: 0.7; }
-.mu-ly-input { width: 100%; min-height: 240px; padding: 0.9rem 1rem; font: inherit; font-size: 1.02rem; line-height: 1.6; color: #eee; background: #0f0f12; border: 1px solid #333; border-radius: 6px; resize: vertical; caret-color: var(--accent); }
+.mu-ly-input, .mu-ly-mirror { width: 100%; min-height: 240px; padding: 0.9rem 1rem; font: inherit; font-size: 1.02rem; line-height: 1.6; color: #eee; background: #0f0f12; border: 1px solid #333; border-radius: 6px; resize: vertical; caret-color: var(--accent); }
 .mu-ly-input:focus { outline: none; border-color: #6a5f30; }
 .mu-lyrics .wf-btns { margin-top: 0.8rem; justify-content: flex-start; }
 
@@ -3344,3 +3344,7 @@ html[data-theme="light"] .sync-btn { background: #f3f0e8; border-color: #d6d0c2;
 .bd-selbar-n { margin-right: 8px; font-size: 0.78rem; color: var(--bd-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bd-selbar .bd-danger { color: #d9826f; }
 @media (prefers-reduced-motion: reduce) { .bd-selbar { animation: none; } }
+
+/* метки персонажей: кто ведёт сцену и куда встанет перетаскиваемая */
+.bd-tag.is-lead { font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tc) 70%, transparent); }
+.bd-tag-ins { display: inline-block; flex: none; width: 2px; height: 20px; margin: 0 -3px; background: var(--bd-accent); border-radius: 1px; }
