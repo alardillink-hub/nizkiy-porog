@@ -72,13 +72,16 @@
   scr.id = 'works-screen';
   scr.setAttribute('aria-label', 'Выбор произведения');
   scr.hidden = !wantScreen;
+  const coarse = matchMedia('(pointer: coarse)').matches;
   scr.innerHTML =
+    '<div class="ws-atmo" aria-hidden="true"><i class="ws-beam"></i><i class="ws-strip"></i><i class="ws-strip ws-strip--r"></i></div>' +
+    '<p class="ws-slug" aria-hidden="true"></p>' +
     '<div class="ws-inner">' +
-      '<p class="ws-slug" aria-hidden="true"></p>' +
       '<h1 class="ws-sr">Произведения</h1>' +
       '<ol class="ws-list"></ol>' +
       '<div class="ws-new"></div>' +
-    '</div>';
+    '</div>' +
+    '<p class="ws-hint" aria-hidden="true">' + (coarse ? 'листайте — названия проплывают через свет' : 'колесо или ↑ ↓ — листать · Enter — открыть') + '</p>';
   document.body.appendChild(scr);
   if (wantScreen) document.documentElement.classList.add('works-open');
   const list = $('.ws-list', scr), newBox = $('.ws-new', scr);
@@ -125,6 +128,57 @@
     })();
   }
   if (wantScreen) { renderWorks(); listeners.push(() => { if (!scr.hidden) renderWorks(); }); }
+
+  // ── Барабан названий ─────────────────────────────────────
+  // Названия проходят через «свет проектора»: то, что в центре экрана, — крупно и ярко, остальные
+  // поворачиваются на барабане, тускнеют и уходят в глубину. Прокрутка обычная (колесо, пальцы,
+  // клавиши), с мягким прилипанием к центру. Плёнка по краям бежит вместе с прокруткой.
+  // При «уменьшить движение» — простой список без поворотов.
+  const reduceM = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let reelRaf = 0, reelCenter = null, scrolledOnce = false, reelSilent = false;
+  function reel() {
+    reelRaf = 0;
+    if (scr.hidden) return;
+    const H = scr.clientHeight, mid = H / 2, top = scr.getBoundingClientRect().top;
+    scr.style.setProperty('--scroll', String(scr.scrollTop));
+    let best = null, bd = Infinity;
+    [...list.children].forEach(li => {
+      const ob = li.querySelector('.ws-open');
+      if (!ob) return;
+      const r = li.getBoundingClientRect(), c = r.top - top + Math.min(r.height, ob.offsetHeight * 1.6) / 2;
+      const d = Math.max(-1.8, Math.min(1.8, (c - mid) / (H * 0.4)));
+      li.style.setProperty('--d', d.toFixed(3));
+      li.style.setProperty('--ad', Math.abs(d).toFixed(3));
+      if (Math.abs(d) < bd) { bd = Math.abs(d); best = li; }
+    });
+    if (best !== reelCenter) {
+      if (reelCenter) reelCenter.classList.remove('is-center');
+      reelCenter = best;
+      if (best) best.classList.add('is-center');
+      // фокус клавиатуры идёт за светом — не бывает двух выделенных названий
+      const ae = document.activeElement;
+      if (best && ae && ae.matches && ae.matches('.ws-open') && list.contains(ae) && !best.contains(ae)) { reelSilent = true; best.querySelector('.ws-open').focus({ preventScroll: true }); reelSilent = false; }
+    }
+  }
+  const reelKick = () => { if (!reelRaf) reelRaf = requestAnimationFrame(reel); };
+  if (wantScreen || !IS_HOME) {
+    scr.classList.toggle('ws-reel', !reduceM());
+    scr.addEventListener('scroll', () => {
+      reelKick();
+      if (!scrolledOnce && scr.scrollTop > 8) { scrolledOnce = true; scr.classList.add('is-scrolled'); }
+    }, { passive: true });
+    addEventListener('resize', reelKick);
+    listeners.push(() => setTimeout(reelKick, 0));
+    // клавиатура и фокус: выбранное название встаёт в центр
+    scr.addEventListener('focusin', e => {
+      const li = e.target.closest('.ws-item');
+      if (li && e.target.matches('.ws-open') && !reelSilent) li.scrollIntoView({ block: 'center', behavior: reduceM() ? 'auto' : 'smooth' });
+    });
+    // открытая форма (пароль, правка) — этот пункт без поворота, чтобы было удобно вводить
+    new MutationObserver(() => { list.querySelectorAll('.ws-item').forEach(li => li.classList.toggle('has-form', !!li.querySelector('.ws-form:not([hidden])'))); reelKick(); })
+      .observe(list, { subtree: true, attributes: true, attributeFilter: ['hidden'], childList: true });
+    setTimeout(reelKick, 0); setTimeout(reelKick, 600);
+  }
 
   // произведение с паролем (кроме «Низкого порога» — у него своя заставка) спрашивает пароль прямо здесь
   function choose(id) {
@@ -315,7 +369,7 @@
   function renderBar() {
     const w = curWork() || { name: 'Низкий порог', reds: [] }, r = curRed() || { name: 'Основная редакция' };
     bar.innerHTML =
-      '<button type="button" class="sb-home"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>все произведения</button>' +
+      '<button type="button" class="sb-home"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Произведения</button>' +
       '<div class="sb-work">' + esc(w.name) + '</div>' +
       '<div class="sb-lab" id="sb-lab">Редакция</div>' +
       '<button type="button" class="sb-cur" aria-haspopup="true" aria-expanded="' + barOpen + '" aria-labelledby="sb-lab sb-cur-t"><span id="sb-cur-t">' + esc(r.name) + '</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
@@ -362,15 +416,40 @@
     if (!scr.hidden) renderWorks();
   }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
-  // на титуле — тихая ссылка ко всем произведениям
+  // ── Путь: где вы и как подняться выше ────────────────────
+  // Одно правило на всех уровнях: в левом верхнем углу — цепочка от «Произведений» до раздела,
+  // в котором вы сейчас; каждое звено ведёт на свой уровень. Само место — заголовком на странице.
+  const CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function trailHtml(items, cls) {
+    return '<nav class="trail' + (cls ? ' ' + cls : '') + '" aria-label="Где вы"><ol>' + items.map((it, i) =>
+      '<li>' + (i ? '<span class="trail-sep" aria-hidden="true">/</span>' : CHEV) + '<a href="' + esc(it.href) + '"' + (it.act ? ' data-trail="' + esc(it.act) + '"' : '') + '>' + esc(it.t) + '</a></li>').join('') + '</ol></nav>';
+  }
+  const HOME_ITEM = () => ({ t: 'Произведения', href: location.pathname });
+  window.Trail = { html: trailHtml, home: HOME_ITEM };
+  // текстовое произведение: на титуле — «Произведения», при чтении — ещё и название (ведёт на титул)
   const title = document.getElementById('title-screen');
-  if (title) {
-    const a = document.createElement('button');
-    a.type = 'button';
-    a.className = 'title-home';
-    a.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>все произведения';
-    a.addEventListener('click', (e) => { e.stopPropagation(); goHome(); });
-    title.appendChild(a);
+  if (title && !IS_HOME) {
+    const tr = document.createElement('div');
+    tr.id = 'site-trail';
+    document.body.appendChild(tr);
+    const upd = () => {
+      const w = curWork() || { name: 'Низкий порог' };
+      if (w.type === 'music' || document.documentElement.classList.contains('music-mode')) { tr.innerHTML = ''; return; } // у музыки путь свой, на странице
+      const reading = title.classList.contains('hidden');
+      const html = trailHtml(reading ? [HOME_ITEM(), { t: w.name, href: location.pathname + location.search, act: 'title' }] : [HOME_ITEM()]);
+      if (tr.innerHTML !== html) tr.innerHTML = html;
+      tr.classList.toggle('is-reading', reading);
+    };
+    upd();
+    listeners.push(upd);
+    new MutationObserver(upd).observe(title, { attributes: true, attributeFilter: ['class'] });
+    tr.addEventListener('click', e => {
+      const a = e.target.closest('[data-trail=title]');
+      if (!a) return;
+      e.preventDefault(); // к титулу — без перезагрузки
+      title.classList.remove('hidden');
+      document.querySelectorAll('#menu.open, #scenes-panel.open').forEach(n => n.classList.remove('open'));
+    });
   }
   // ── Страница произведения, открытая по адресу ────────────
   // «Низкий порог» ведёт заставка (gate.js). Остальные: музыка — Music; текст — сразу,

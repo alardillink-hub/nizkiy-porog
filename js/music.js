@@ -51,6 +51,7 @@
     (list || []).forEach(a => { if (typeof a.cover !== 'string') a.cover = a.cover && typeof a.cover.url === 'string' ? a.cover.url : ''; if (!Array.isArray(a.tracks)) a.tracks = []; });
     return list || [];
   }
+  let musicLoaded = false;
   async function load() {
     const k = getReaderKey(W.id), tok = getToken();
     const url = API_URL + '?action=music&w=' + encodeURIComponent(W.id) + (k ? '&key=' + encodeURIComponent(k) : '') + (tok ? '&token=' + encodeURIComponent(tok) : '') + '&t=' + Date.now();
@@ -59,12 +60,13 @@
     try {
       const r = await fetch(url).then(x => x.json());
       if (r && r.ok) {
+        musicLoaded = true;
         if (!dirty) { albums = fixAlbums(r.albums); rev = r.rev || 0; }
         try { localStorage.setItem(cacheKey, JSON.stringify({ albums: r.albums, rev: r.rev })); } catch (e) {}
         render();
       } else if (r && r.error === 'draft') { location.href = location.pathname; }
       else if (r && r.error === 'key') { setReaderKey('', W.id); location.href = location.pathname; }
-    } catch (e) { if (!albums.length) { view.innerHTML = '<p class="mu-empty">Не получилось загрузить альбомы. Проверьте связь и обновите страницу.</p>'; } }
+    } catch (e) { musicLoaded = true; if (!albums.length) { view.innerHTML = '<p class="mu-empty">Не получилось загрузить альбомы. Проверьте связь и обновите страницу.</p>'; } }
   }
 
   // ── Сохранение (редактор) ────────────────────────────────
@@ -417,12 +419,14 @@
   };
   const back = (label, hash) => '<a class="mu-back" href="' + hash + '"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' + esc(label) + '</a>';
 
+  // путь в левом верхнем углу — как на всех уровнях сайта
+  const trail = items => (window.Trail ? Trail.html([Trail.home()].concat(items), 'trail--music') : '');
   function renderHome() {
     applyAccent(albums[0]);
     bg.classList.remove('has-cover');
     view.innerHTML =
       '<header class="mu-head">' +
-        '<a class="mu-back" href="' + esc(location.pathname) + '"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>все произведения</a>' +
+        trail([]) +
         '<h1 class="mu-work">' + esc(W.name) + '</h1>' +
         (W.kind ? '<p class="mu-kind">' + esc(W.kind) + '</p>' : '') +
       '</header>' +
@@ -461,7 +465,7 @@
     const curA = playing && playing.a.id === a.id;
     view.innerHTML =
       '<article class="mu-album' + (curA && !audio.paused ? ' is-spinning' : '') + '">' +
-        '<div class="mu-album-nav">' + (albums.length > 1 || ed ? back('все альбомы', '#/') : back('все произведения', location.pathname)) + '</div>' +
+        trail(albums.length > 1 || ed ? [{ t: W.name, href: '#/' }] : []) +
         '<div class="mu-album-art">' +
           '<div class="mu-stage"><div class="mu-sleeve mu-sleeve--big mu-3d' + (coverBusy === a.id ? ' is-uploading' : '') + '">' + coverHtml(a, 'mu-cover') + '<span class="mu-glare" aria-hidden="true"></span><span class="mu-disc" aria-hidden="true"></span>' + (coverBusy === a.id ? '<span class="mu-cover-busy" role="status">загружаю на Диск…</span>' : '') + '</div></div>' +
           (ed ? '<div class="mu-cover-tools"><button type="button" class="mu-tool" data-do="cover"' + (coverBusy === a.id ? ' disabled' : '') + '>' + (a.cover ? 'сменить обложку' : 'добавить обложку') + '</button>' +
@@ -501,6 +505,8 @@
 
   function renderSong() {
     const f = findTrack(route.t);
+    // ссылка на песню при первой загрузке: ждём альбомы, а не сбрасываем адрес
+    if (!f && !musicLoaded) { view.innerHTML = '<p class="mu-empty">Загружаю песню…</p>'; return; }
     if (!f) { route.t = null; render(); return; }
     const { a, t } = f;
     applyAccent(a);
@@ -513,7 +519,7 @@
     view.innerHTML =
       '<article class="mu-song">' +
         '<header class="mu-song-head">' +
-          back(a.title, '#/a/' + a.id) +
+          trail((albums.length > 1 || ed ? [{ t: W.name, href: '#/' }] : []).concat({ t: a.title, href: '#/a/' + a.id })) +
           '<div class="mu-song-top">' +
             '<div class="mu-sleeve mu-sleeve--small">' + coverHtml(a, 'mu-cover') + '</div>' +
             '<div><p class="mu-song-n">' + (idx + 1) + ' / ' + a.tracks.length + '</p>' +
