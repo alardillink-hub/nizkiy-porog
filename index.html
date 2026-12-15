@@ -8,7 +8,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Низкий порог — сценарий</title>
 <link rel="preload" href="fonts/courier-prime.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=104">
+<link rel="stylesheet" href="css/style.css?v=105">
 <style>#title-screen .title-block,#title-screen .enter-block{opacity:0}html.title-ready #title-screen .title-block,html.title-ready #title-screen .enter-block{opacity:1}</style></head>
 <body>
 <div id="align-guides" style="display:none; position:fixed; inset:0; pointer-events:none; z-index:110;"></div>
@@ -151,6 +151,11 @@
     <dt><kbd>B</kbd></dt><dd>При чтении — закладка на строку в верхней трети экрана.</dd>
     <dt><kbd>Esc</kbd></dt><dd>Закрыть панель.</dd>
   </dl>
+  <section class="help-restore help-aside" id="aside-box" hidden>
+    <h4>Отложенные правки этого браузера</h4>
+    <p>Когда на сайте оказывалась другая версия эпизода и вы оставляли её, правки этого браузера откладывались сюда. Вернуть — значит отправить их на сайт вместо текущего текста эпизода.</p>
+    <ul id="aside-list" class="aside-list"></ul>
+  </section>
   <section class="help-restore">
     <h4>Восстановить текст из копии</h4>
     <p>Файл копии — на Google Диске: «Низкий порог — данные сайта.json» (Управление версиями) или папка «Низкий порог — резервные копии». Титул и заставка не меняются, только текст эпизодов.</p>
@@ -311,7 +316,7 @@
 <script src="js/safety.js?v=1"></script>
 <script src="js/effects.js?v=36"></script>
 <script src="js/imagefx.js?v=2"></script>
-<script src="js/store.js?v=27"></script>
+<script src="js/store.js?v=28"></script>
 <script src="js/format.js?v=6"></script>
 <script src="js/app.js?v=153"></script>
 <script src="js/notes.js?v=14"></script>

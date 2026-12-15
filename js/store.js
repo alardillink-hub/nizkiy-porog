@@ -182,9 +182,42 @@ function readDraft(ep) {
 }
 
 function writeDraft(ep, scenesData, dirty) {
+  // «что уже ушло на сервер» сохраняем: по нему после перезагрузки видно, дошла ли отправка
+  const prev = dirty ? readDraft(ep) : null;
   store.ls.set(draftKey(ep), JSON.stringify({
-    v: 2, ts: Date.now(), dirty: !!dirty, baseRev: store.rev[ep] || 0, scenes: scenesData
+    v: 2, ts: Date.now(), dirty: !!dirty, baseRev: store.rev[ep] || 0, scenes: scenesData, sent: prev && prev.sent || undefined
   }));
+}
+// отпечаток текста эпизода: совпадает — значит, это тот же текст
+// сервер при сохранении вычищает из разметки опасное (cleanHtml_ в Code.gs) — сравниваем уже вычищенное
+const HASH_BAD_TAGS = 'script|style|object|embed|applet|base|meta|link|form|frame|frameset|noscript|template|svg|math|xml|portal';
+function cleanForHash(html) {
+  let s = String(html || '');
+  s = s.replace(new RegExp('<(' + HASH_BAD_TAGS + ')\\b[\\s\\S]*?<\\/\\1\\s*>', 'gi'), '');
+  s = s.replace(new RegExp('<\\/?(' + HASH_BAD_TAGS + ')\\b[^>]*>', 'gi'), '');
+  s = s.replace(/(\s|&quot;|\/)on[a-z]+\s*=\s*("[^"]*"|'[^']*'|&quot;[\s\S]*?&quot;|[^\s>]+)/gi, '$1');
+  s = s.replace(/\ssrcdoc\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/\sformaction\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/(href|src|action|poster|data|xlink:href)\s*=\s*(["']|&quot;)?\s*(javascript|vbscript|data:text\/html|data:image\/svg)[^"'>\s]*/gi, '$1=$2#');
+  return s;
+}
+function scenesHash(scenes) {
+  const str = JSON.stringify((scenes || []).map(x => cleanForHash(x && x.html)));
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36) + ':' + str.length;
+}
+// этот текст уже уходил отсюда на сервер?
+function wasSent(d, h) { return !!(d && d.sent && (d.sent.h === h || (Array.isArray(d.sent.hs) && d.sent.hs.includes(h)))); }
+// пометить в черновике, что вот этот текст отправлен на сервер
+function markSent(ep, scenes, baseRev) {
+  const d = readDraft(ep);
+  if (!d) return;
+  const h = scenesHash(scenes);
+  // помним несколько последних отправок: при перезагрузке страница успевает отправить ещё раз
+  const prev = d.sent && Array.isArray(d.sent.hs) ? d.sent.hs : (d.sent && d.sent.h ? [d.sent.h] : []);
+  d.sent = { base: baseRev, h, hs: [h].concat(prev.filter(x => x !== h)).slice(0, 6), t: Date.now() };
+  store.ls.set(draftKey(ep), JSON.stringify(d));
 }
 
 // Какой текст эпизода показывать: сервер, черновик редактора или запасной scenes.json.
@@ -227,10 +260,24 @@ async function pickEpisodeData(ep) {
   if (draft && draft.dirty && draft.scenes.length) {
     if (!r) { scheduleSave(); return draft.scenes; }
     if (!draft.legacy && draft.baseRev === r.rev) { scheduleSave(); return draft.scenes; }
-    const msg = draft.legacy
-      ? 'В этом браузере есть текст, сохранённый старой версией сайта.\n\nОтправить его на сайт? Он заменит то, что сейчас видят читатели. «Отмена» — оставить версию с сайта.'
-      : 'В этом браузере есть несохранённые правки, а на сайте за это время появилась другая версия (с другого устройства?).\n\nОК — оставить правки этого браузера и отправить их. Отмена — взять версию с сайта.';
-    if (confirm(msg)) { store.forceNext = true; scheduleSave(); return draft.scenes; }
+    // Версия на сайте новее, чем та, от которой шли правки этого браузера. Чаще всего это наши же
+    // правки: страницу закрыли или перезагрузили, отправка дошла, а ответ — уже нет. Проверяем по тексту.
+    const siteH = scenesHash(r.scenes);
+    if (!draft.legacy && siteH === scenesHash(draft.scenes)) { // на сайте ровно то, что здесь, — всё сохранено
+      store.rev[ep] = r.rev;
+      writeDraft(ep, r.scenes, false);
+      return r.scenes;
+    }
+    if (!draft.legacy && wasSent(draft, siteH)) { // дошла наша отправка, а здесь правили ещё — досылаем
+      store.rev[ep] = r.rev;
+      writeDraft(ep, draft.scenes, true);
+      scheduleSave();
+      return draft.scenes;
+    }
+    // Настоящее расхождение: на сайте текст, которого этот браузер не отправлял
+    const pick = await askConflict(ep, draft, r);
+    if (pick === 'mine') { store.forceNext = true; scheduleSave(); return draft.scenes; }
+    keepAside(ep, draft);
     writeDraft(ep, r.scenes, false);
     return r.scenes;
   }
@@ -326,11 +373,23 @@ async function flushSave() {
           name: episodeName(ep), force: !!store.forceNext, draft: !!store.epDraft[ep]
         });
       }
+      if (body.scenes) markSent(ep, body.scenes, body.baseRev);
       const res = await apiPost(body);
       if (res.error === 'auth') { onAuthLost(); return; }
       if (res.conflict) {
-        const ok = confirm('Эпизод ' + ep + ' на сайте менялся с другого устройства.\n\nОК — заменить его правками из этого браузера. Отмена — загрузить версию с сайта (правки этого браузера пропадут).');
-        if (ok) { store.forceNext = true; store.saving = false; return flushSave(); }
+        const fresh = await apiGet('content').catch(() => null);
+        const r = fresh && fresh.episodes && fresh.episodes[ep];
+        // на сайте уже наш текст (дошла прошлая отправка) — просто принимаем его версию
+        if (r && (scenesHash(r.scenes) === scenesHash(draft.scenes) || wasSent(draft, scenesHash(r.scenes)))) {
+          store.rev[ep] = r.rev;
+          const now = readDraft(ep);
+          writeDraft(ep, (now || draft).scenes, scenesHash(r.scenes) !== scenesHash((now || draft).scenes));
+          if (scenesHash(r.scenes) !== scenesHash((now || draft).scenes)) store.again = true;
+          continue;
+        }
+        const pick = await askConflict(ep, draft, r);
+        if (pick === 'mine') { store.forceNext = true; store.saving = false; return flushSave(); }
+        keepAside(ep, draft);
         await reloadFromServer(ep);
         continue;
       }
@@ -416,7 +475,8 @@ document.addEventListener('visibilitychange', () => {
   dirtyEpisodes().forEach(ep => {
     const d = readDraft(ep);
     if (!d || d.legacy || !Array.isArray(d.scenes) || (!d.scenes.length && !store.allowEmpty)) return;
-    const body = JSON.stringify({ action: 'save', token: getToken(), episode: ep, scenes: d.scenes, baseRev: d.baseRev, name: episodeName(ep), scope: IS_MAIN_SCOPE ? undefined : SCOPE });
+    const body = JSON.stringify({ action: 'save', token: getToken(), episode: ep, scenes: d.scenes, baseRev: d.baseRev, name: episodeName(ep), scope: IS_MAIN_SCOPE ? undefined : SCOPE, draft: !!store.epDraft[ep] });
+    markSent(ep, d.scenes, d.baseRev); // ответа не будет — запомним, что именно отправили
     try { navigator.sendBeacon(API_URL, new Blob([body], { type: 'text/plain;charset=utf-8' })); } catch (e) {}
   });
 });
@@ -727,4 +787,94 @@ const isGuestId = n => !n || /^anon(_|$)/.test(n) || n === 'аноним';
 // как подписать читателя: имя, если он его вписал, иначе прозвище; guest — чтобы показать прозвище иначе, чем имя
 function readerLabel(raw) {
   return isGuestId(raw) ? { name: raw && raw !== 'аноним' ? guestName(raw) : 'Гость', guest: true } : { name: String(raw), guest: false };
+}
+
+// ── Расхождение версий: понятный выбор вместо системного окна ──
+// Правки этого браузера, от которых отказались, не пропадают: они откладываются (последние пять).
+function keepAside(ep, draft) {
+  try {
+    const k = scopedKey('np-aside');
+    const list = JSON.parse(store.ls.get(k) || '[]');
+    list.unshift({ ep: String(ep), t: draft.ts || Date.now(), scenes: draft.scenes });
+    store.ls.set(k, JSON.stringify(list.slice(0, 5)));
+  } catch (e) {}
+  renderAside();
+  setTimeout(() => { if (window.DraftUI) DraftUI.toast('Правки этого браузера отложены — их можно вернуть', () => restoreAside(0), 'Вернуть'); }, 600);
+}
+function asideList() { try { return JSON.parse(store.ls.get(scopedKey('np-aside')) || '[]'); } catch (e) { return []; } }
+// вернуть отложенное: правки снова становятся текстом эпизода и уходят на сайт
+function restoreAside(i) {
+  const list = asideList(), it = list[i];
+  if (!it) return;
+  list.splice(i, 1);
+  store.ls.set(scopedKey('np-aside'), JSON.stringify(list));
+  writeDraft(it.ep, it.scenes, true);
+  store.forceNext = true;
+  scheduleSave();
+  renderAside();
+  if (String(currentEpisode) === String(it.ep) && typeof loadEpisode === 'function') loadEpisode(+it.ep);
+}
+function renderAside() {
+  const box = document.getElementById('aside-box'), ul = document.getElementById('aside-list');
+  if (!box || !ul) return;
+  const list = asideList();
+  box.hidden = !list.length;
+  ul.innerHTML = '';
+  list.forEach((it, i) => {
+    const li = document.createElement('li');
+    const t = document.createElement('span');
+    t.textContent = (typeof episodeName === 'function' ? episodeName(it.ep) : 'Эпизод ' + it.ep) + ' · ' + new Date(it.t).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'np-btn np-btn--small'; b.textContent = 'вернуть';
+    b.addEventListener('click', () => restoreAside(i));
+    li.append(t, b);
+    ul.appendChild(li);
+  });
+}
+document.addEventListener('DOMContentLoaded', renderAside);
+setTimeout(renderAside, 0);
+function askConflict(ep, draft, r) {
+  return new Promise(resolve => {
+    const fmt = t => {
+      if (!t) return '';
+      const d = new Date(t), now = new Date();
+      const hm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      return d.toDateString() === now.toDateString() ? 'сегодня в ' + hm : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) + ' в ' + hm;
+    };
+    const name = typeof episodeName === 'function' ? episodeName(ep) : 'Эпизод ' + ep;
+    const box = document.createElement('div');
+    box.className = 'sync-plaque';
+    box.setAttribute('role', 'alertdialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-labelledby', 'sync-h');
+    box.setAttribute('aria-describedby', 'sync-d');
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    box.innerHTML =
+      '<div class="sync-card">' +
+        '<h3 id="sync-h">' + esc(name) + ': на сайте другая версия</h3>' +
+        '<div id="sync-d">' +
+          '<p>В этом браузере есть правки' + (draft.ts ? ' (' + esc(fmt(draft.ts)) + ')' : '') + ', которых нет на сайте. А текст на сайте тем временем изменился' + (r && r.updatedAt ? ' (' + esc(fmt(r.updatedAt)) + ')' : '') + ' — в другой вкладке или на другом устройстве.</p>' +
+          '<p>Сохранить можно только одну из версий.</p>' +
+        '</div>' +
+        '<div class="sync-opts">' +
+          '<button type="button" class="sync-btn" data-v="mine"><b>Отправить правки этого браузера</b><span>Они заменят текст на сайте.</span></button>' +
+          '<button type="button" class="sync-btn" data-v="site"><b>Оставить версию с сайта</b><span>Правки этого браузера отложатся в резервную копию — их можно будет вернуть.</span></button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(box);
+    const first = box.querySelector('[data-v=site]');
+    setTimeout(() => first.focus(), 0);
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-v]');
+      if (!b) return;
+      box.remove();
+      resolve(b.dataset.v);
+    });
+    box.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const bs = [...box.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      e.preventDefault();
+      bs[(i + (e.shiftKey ? bs.length - 1 : 1)) % bs.length].focus();
+    });
+  });
 }
