@@ -198,6 +198,7 @@
         '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
         '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="все ружья (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
+        '<button type="button" class="bd-btn" data-a="coach" aria-pressed="false" title="помощник автора: путь с нуля, «застрял», самопроверка (H)"><span class="bd-t">помощник</span></button>' +
         '<label class="bd-search"><span class="sr">поиск по доске</span><input type="search" placeholder="поиск  /" data-a="search"></label>' +
       '</div>' +
       '<div class="bd-right">' +
@@ -217,7 +218,7 @@
       '<div class="bd-empty" hidden>' +
         '<p class="bd-empty-t">Доска пуста</p>' +
         '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену. Или начните с чистого листа: двойной щелчок по полю — новая карточка.</p>' +
-        '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка эпизода</span></button></div>' +
+        '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="copath"><span class="bd-t">пошагово с нуля</span></button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка</span></button></div>' +
       '</div>' +
     '</div>' +
     '<div class="bd-zoom"><button type="button" class="bd-btn bd-ico" data-a="zout" aria-label="мельче (−)">−</button><button type="button" class="bd-btn bd-zv" data-a="fit" title="вся доска (0)">100%</button><button type="button" class="bd-btn bd-ico" data-a="zin" aria-label="крупнее (+)">+</button></div>' +
@@ -228,6 +229,9 @@
   const vp = $('.bd-vp', root), world = $('.bd-world', root), layer = $('.bd-layer', root), svg = $('.bd-links', root);
   const lk = $('.bd-lk', root), gunG = document.createElementNS('http://www.w3.org/2000/svg', 'g'), temp = $('.bd-temp', root), side = $('.bd-side', root), popEl = $('.bd-pop', root), mini = $('.bd-mini', root);
   const curLayer = $('.bd-cursors', root);
+  const tipEl = document.createElement('div'); // подсказка к полю, которое сейчас заполняют
+  tipEl.className = 'bd-tip'; tipEl.hidden = true; tipEl.setAttribute('role', 'note');
+  root.appendChild(tipEl);
   const isOpen = () => !root.hidden;
   gunG.setAttribute('class', 'bd-gunlines');
   lk.appendChild(gunG);
@@ -236,7 +240,7 @@
   const VKEY = 'np-board-view@' + SCOPE;
   let view = { x: 80, y: 80, z: 1 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VKEY) || '{}')); } catch (e) {}
-  let prefs = { hints: true, gunThreads: true };
+  let prefs = { hints: true, gunThreads: true, level: 'new', tipN: {}, helped: {} };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('np-board-prefs') || '{}')); } catch (e) {}
   const savePrefs = () => { try { localStorage.setItem('np-board-prefs', JSON.stringify(prefs)); } catch (e) {} };
   let viewT = 0;
@@ -249,6 +253,7 @@
     clearTimeout(viewT);
     viewT = setTimeout(() => { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 300);
     drawMini();
+    if (!tipEl.hidden) tipPlace();
   }
   function toWorld(cx, cy) { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
   function zoomAt(cx, cy, z) {
@@ -396,7 +401,7 @@
       n.innerHTML =
         '<header class="bd-card-h">' + field('title', 'Название сцены', 'bd-title') +
           '<button type="button" class="bd-ico bd-menu" data-a="cmenu" aria-label="меню карточки">' + I.more + '</button></header>' +
-        '<p class="bd-chelp" hidden></p>' +
+        '<p class="bd-chelp" hidden></p><p class="bd-cex" hidden></p>' +
         '<dl class="bd-meta">' +
           '<dt class="bd-k">где</dt><dd>' + field('place', 'ИНТ. МЕСТО — ВРЕМЯ', 'bd-place') + '</dd>' +
           '<dt class="bd-k">кто</dt><dd>' + field('who', 'имена через запятую', 'bd-who') + '</dd>' +
@@ -423,6 +428,9 @@
     const ch = $('.bd-chelp', n);
     ch.hidden = !c.help; if (c.help && ch.textContent !== c.help) ch.textContent = c.help;
     const tpl = !!c.tpl && !(c.scene && c.scene.sid);
+    // разобранный пример — пока точка каркаса пустая и автор не отказался от подсказок
+    const cx = $('.bd-cex', n), exOn = !!c.ex && tpl && prefs.level !== 'pro' && !platesOf(c).some(plateFilled);
+    cx.hidden = !exOn; if (exOn && cx.textContent !== 'Пример: ' + c.ex) cx.textContent = 'Пример: ' + c.ex;
     n.classList.toggle('is-tpl', tpl);
     // у карточки каркаса пустые сведения о сцене не показываем — только название и что это за точка
     $('.bd-meta', n).hidden = tpl && !c.place && !(c.who && c.who.length) && !c.from && !c.to && !c.sign && !n.contains(document.activeElement);
@@ -604,6 +612,7 @@
     $('.bd-empty', root).hidden = !(loaded && !els.size);
     updateWarnCount();
     if (side.dataset.panel === 'guns' && !side.hidden && !side.contains(document.activeElement)) renderGuns();
+    if (side.dataset.panel === 'coach' && !side.hidden && !side.contains(document.activeElement)) renderCoach();
     drawMini();
   }
   function lanesOf(f) {
@@ -1101,7 +1110,8 @@
       { h: 'акт' }, ...ACTS.map((t, i) => ({ m: 'act:' + (i + 1), t, d: ACT_SHORT[i], tip: ACT_HINT[i], on: (Number(c.act) || 1) === i + 1 })), '-',
       { h: 'добавить шаги с подсказками' },
       { m: 'tpl:grid', t: TPL.grid.name, d: 'Пять плашек-вопросов: что запускает сцену, что её усложняет, какой выбор, какое решение, что изменилось.' },
-      { m: 'tpl:swain', t: TPL.swain.name, d: 'Цель, конфликт, исход — и как герой переживает неудачу и что решает дальше.' }, '-'];
+      { m: 'tpl:swain', t: TPL.swain.name, d: 'Цель, конфликт, исход — и как герой переживает неудачу и что решает дальше.' }, '-',
+      { h: 'помощник' }, { m: 'costuck', t: 'застрял с этой сценой…', d: 'Выберите, что не так, — получите способы решения.' }, { m: 'cocheck', t: 'проверить сцену' }, '-'];
     if (c.scene && c.scene.sid) items.push({ m: 'go', t: 'открыть сцену в тексте' }, { m: 'unlink', t: 'отвязать от текста' });
     else items.push({ m: 'make', t: 'сделать сценой (скрытой)' }, { m: 'link', t: 'связать с готовой сценой…' });
     items.push('-', { m: 'del', t: 'удалить карточку', danger: true });
@@ -1111,14 +1121,9 @@
       if (k === 'st') act(() => patch(c.id, { status: v }));
       if (k === 'ln') act(() => patch(c.id, { line: v }));
       if (k === 'act') act(() => patch(c.id, { act: +v }));
-      if (k === 'tpl') {
-        const t = TPL[v];
-        act(() => {
-          if (t.gcd) newPlate(get(c.id), 'gcd', { help: t.gcd });
-          t.beats.forEach(([label, help]) => newPlate(get(c.id), 'beat', { label, help }));
-        });
-        toast(t.intro);
-      }
+      if (k === 'tpl') applyTpl(c, v);
+      if (m === 'costuck') openCoach('stuck', c.id);
+      if (m === 'cocheck') openCoach('check', c.id);
       if (m === 'go') goText(c);
       if (m === 'unlink') act(() => patch(c.id, { scene: null }));
       if (m === 'make') makeScene(c);
@@ -1181,7 +1186,9 @@
   function frameMenu(f, el) {
     const eps = epList();
     const items = [{ h: 'эпизод в тексте' }, ...eps.map(e => ({ m: 'ep:' + e.ep, t: e.name, on: +f.ep === e.ep })), { m: 'newep', t: '+ новый эпизод (черновик)' }, '-',
-      { h: 'каркас истории' }, { m: 'snyder', t: '15 битов Снайдера', d: 'Отдельная рамка под этой: пятнадцать опорных точек по актам, у каждой — что она значит.' }, '-'];
+      { h: 'каркас истории' }, { m: 'copath', t: 'пошаговый путь с нуля…', d: 'Выбрать каркас: 8 фраз, круг Хармона или 15 битов Снайдера — и пройти по шагам.' },
+      { m: 'snyder', t: '15 битов Снайдера', d: 'Отдельная рамка под этой: пятнадцать опорных точек по актам, у каждой — что она значит.' }, '-',
+      { m: 'cocheck', t: 'проверить эпизод' }, { m: 'costuck', t: 'застрял с эпизодом…' }, '-'];
     if (f.ep) items.push({ m: 'go', t: 'открыть эпизод в тексте' });
     items.push({ m: 'fit', t: 'показать рамку целиком' }, { m: 'del', t: 'удалить рамку (карточки останутся)', danger: true });
     pop(el, menu(items), b => {
@@ -1195,18 +1202,10 @@
         const n = epList().find(x => !before.has(x.ep));
         if (n) act(() => patch(f.id, { ep: n.ep, title: f.title || n.name }));
       }
-      if (m === 'snyder') {
-        // каркас — отдельной рамкой под эпизодом, по актам; у каждой карточки — что это за точка
-        const b = boxOf(f);
-        const sf = act(() => {
-          const nf = create({ id: uid('f'), t: 'frame', x: b ? b.x : 0, y: (b ? b.y + b.h : 0) + 120, w: 1480, h: 520, title: 'Каркас: 15 битов Снайдера', ep: '', view: 'acts', tpl: 'snyder',
-            note: 'Опорные точки истории по Блейку Снайдеру. Под каждым названием — что это за точка. Перетащите сюда карточки своих сцен или впишите, какая сцена играет эту роль, и свяжите нитью. Каркас в текст не попадает.' });
-          const xs = {};
-          SNYDER.forEach(([title, a, help]) => { const x = xs[a] = (xs[a] == null ? nf.x + 24 : xs[a] + CARD_W + 28); create({ id: uid('c'), t: 'card', frame: nf.id, x, y: nf.y + 80, w: CARD_W, title, act: a, help, tpl: 'snyder', status: 'idea', order: [] }); });
-          return nf;
-        });
-        setTimeout(() => { const bb = boxOf(sf); if (bb) fitTo({ x: bb.x, y: bb.y, w: bb.w, h: Math.min(bb.h, 900) }, 0.9, true); }, 120);
-      }
+      if (m === 'snyder') { const b = boxOf(f); buildFramework('snyder', null, { x: b ? b.x : 0, y: (b ? b.y + b.h : 0) + 120 }); }
+      if (m === 'copath') openCoach('path', f.id);
+      if (m === 'cocheck') openCoach('check', f.id);
+      if (m === 'costuck') openCoach('stuck', f.id);
       if (m === 'go') { close(); const ep = +f.ep; $$('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep)); loadEpisode(ep); }
       if (m === 'fit') fitTo(boxOf(f), 1.2, true);
       if (m === 'del') act(() => { cardsIn(f.id).forEach(c => patch(c.id, { frame: '' })); remove(f.id); });
@@ -1257,12 +1256,14 @@
     side.hidden = false;
     if (!was) { side.classList.remove('is-in'); void side.offsetWidth; side.classList.add('is-in'); }
     $$('[data-a=guns]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'guns')));
+    $$('[data-a=coach]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'coach')));
+    if (panel === 'coach') renderCoach();
     if (panel === 'guns') renderGuns(focusId);
     if (panel === 'versions') renderVersions();
     if (panel === 'ai') renderAi();
     if (panel === 'help') renderHelp();
   }
-  function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
+  function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
   const sideHead = t => '<header class="bd-side-h"><h3>' + esc(t) + '</h3><button type="button" class="bd-ico" data-a="sideclose" aria-label="закрыть панель">×</button></header>';
   function updateWarnCount() {
     const n = all('gun').filter(g => gunInfo(g).warn.length).length;
@@ -1324,7 +1325,8 @@
       '<dt>Шесть точек у плашки</dt><dd>перетащить: внутри карточки, в другую карточку или на поле</dd>' +
       '<dt>Ружьё</dt><dd>меню плашки → «ружьё…»: заряд, напоминание, выстрел. Все ружья и замечания — кнопка «ружья»</dd>' +
       '<dt>Сделать сценой</dt><dd>карточка становится скрытой сценой в тексте эпизода рамки; плашки-описания и реплики — её черновой текст</dd>' +
-      '<dt><kbd>N</kbd> <kbd>T</kbd> <kbd>F</kbd> <kbd>L</kbd> <kbd>G</kbd></dt><dd>сцена, заметка, рамка, связь, ружья</dd>' +
+      '<dt><kbd>N</kbd> <kbd>T</kbd> <kbd>F</kbd> <kbd>L</kbd> <kbd>G</kbd> <kbd>H</kbd></dt><dd>сцена, заметка, рамка, связь, ружья, помощник</dd>' +
+      '<dt>Помощник</dt><dd>путь с нуля по каркасу, «застрял» — способы решить типичные проблемы, вопросы для самопроверки. Подсказки в полях появляются, когда вы их заполняете</dd>' +
       '<dt><kbd>/</kbd> <kbd>0</kbd> <kbd>+</kbd> <kbd>−</kbd></dt><dd>поиск, вся доска, масштаб</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Delete</kbd>, <kbd>Esc</kbd></dt><dd>отменить, удалить выделенное, снять выделение</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></dt><dd>текст ↔ доска (откроется карточка текущей сцены)</dd>' +
@@ -1348,6 +1350,423 @@
     if (a === 'airevoke') { await apiPost({ action: 'board_ai', token: getToken(), op: 'revoke' }).catch(() => null); renderAi(); }
     if (a === 'aicopy') { const t = $('.bd-ai-txt', side); try { await navigator.clipboard.writeText(t.value); b.textContent = 'скопировано'; } catch (err) { t.select(); } }
   });
+
+  // ── Помощник автора ──────────────────────────────────────
+  // Четыре слоя, по минимализму Кэрролла и постепенному снятию опор: путь с нуля по каркасу (каждый шаг
+  // создаёт настоящее на доске), подсказки в полях (вопрос и примеры в фокусе, гаснут, когда автор
+  // справляется), «застрял» (проблема → способы решения кнопками) и самопроверка (что доска видит сама
+  // и вопросы, на которые отвечает автор). Тексты — в coach-data.js.
+  const CO = window.COACH || { frameworks: {}, fields: {}, problems: [], checks: {}, words: [] };
+  const FW_KINDS = ['spine', 'harmon', 'snyder'];
+  const coach = { tab: 'path', scope: null, open: '', pick: false, applied: null, sigs: [] };
+  const plateFilled = p => !!String(p.text || p.goal || p.conflict || p.outcome || '').trim();
+  const isTplCard = c => !!c.tpl && !(c.scene && c.scene.sid);
+  const sceneCards = () => all('card').filter(c => !isTplCard(c));
+  const probById = id => CO.problems.find(p => p.id === id);
+  const short = (t, n) => { t = String(t || '').trim().replace(/\s+/g, ' '); return t.length > n ? t.slice(0, n - 1).replace(/[\s,.;:—-]+\S*$/, '') + '…' : t; };
+
+  function applyTpl(c, v) {
+    const t = TPL[v];
+    act(() => {
+      if (t.gcd) newPlate(get(c.id), 'gcd', { help: t.gcd });
+      t.beats.forEach(([label, help]) => newPlate(get(c.id), 'beat', { label, help }));
+    });
+    toast(t.intro);
+  }
+  function coachScope(id) {
+    let e = get(id || [...sel][0]);
+    if (e && e.t === 'plate') e = get(e.card) || null;
+    if (e && e.t === 'card') return { k: 'scene', e };
+    if (e && e.t === 'frame') return { k: 'episode', e };
+    return { k: 'board', e: null };
+  }
+  function openCoach(tab, id) {
+    if (tab) coach.tab = tab;
+    coach.scope = coachScope(id);
+    coach.pin = id || null;
+    openSide('coach');
+  }
+
+  // ── каркас: построить или сменить, перенеся написанное ──
+  function phOf(c) {
+    if (c.ph != null) return c.ph;
+    const si = SNYDER.findIndex(x => x[0] === c.title);
+    if (si >= 0) return si / (SNYDER.length - 1);
+    const pts = cardsIn(c.frame), i = pts.indexOf(c);
+    return pts.length > 1 ? i / (pts.length - 1) : 0;
+  }
+  const scaffolds = () => all('frame').filter(f => FW_KINDS.includes(f.tpl)).sort((a, b) => String(b.id).localeCompare(String(a.id)));
+  function buildFramework(kind, old, at) {
+    const fw = CO.frameworks[kind] || {};
+    const beats = kind === 'snyder' ? SNYDER.map(([t, a, h]) => [t, h, '', a]) : fw.beats;
+    const n = beats.length, ob = old ? boxOf(old) : null;
+    const s = ob ? { x: ob.x, y: ob.y } : at || nextFrameSlot();
+    const W = fw.circle ? 1700 : kind === 'spine' ? 48 + n * (CARD_W + 40) : 1480, H = fw.circle ? 1220 : 520;
+    const nf = act(() => {
+      const f = create({ id: uid('f'), t: 'frame', x: s.x, y: s.y, w: W, h: H, title: 'Каркас: ' + (fw.name || ''), ep: '', view: kind === 'snyder' ? 'acts' : 'free', tpl: kind,
+        note: fw.note || 'Опорные точки истории по Блейку Снайдеру. Под каждым названием — что это за точка. Перетащите сюда карточки своих сцен или впишите, какая сцена играет эту роль, и свяжите нитью. Каркас в текст не попадает.' });
+      const cards = beats.map((b, i) => {
+        const ph = n > 1 ? i / (n - 1) : 0;
+        let x = s.x + 24 + i * (CARD_W + 40), y = s.y + 100;
+        if (fw.circle) { const ang = i / n * 2 * Math.PI, cx = s.x + W / 2, cy = s.y + 110 + 470; x = Math.round(cx + 600 * Math.sin(ang) - CARD_W / 2); y = Math.round(cy - 430 * Math.cos(ang) - 90); }
+        return create({ id: uid('c'), t: 'card', frame: f.id, x, y, w: CARD_W, title: b[0], help: b[1], ex: b[2] || '', act: b[3] || 1 + Math.min(3, Math.floor(ph * 4)), ph, tpl: kind, status: 'idea', order: [] });
+      });
+      // у позвоночника причины видны стрелками: «но однажды» — поворот, дальше — «поэтому»
+      if (kind === 'spine') cards.forEach((c, i) => { if (i >= 2) create({ id: uid('l'), t: 'link', a: cards[i - 1].id, b: c.id, k: 'scene', sense: i === 2 ? 'but' : 'therefore', label: '' }); });
+      if (ob && H > ob.h) {
+        // новый каркас выше прежнего — то, что стояло под ним, отъезжает вниз
+        const dy = H - ob.h + 60, below = all('frame').filter(x => x.id !== f.id && x.id !== old.id && (x.y || 0) >= ob.y + ob.h - 4);
+        below.forEach(x => { patch(x.id, { y: (x.y || 0) + dy }); cardsIn(x.id).forEach(c => patch(c.id, { y: (c.y || 0) + dy })); });
+      }
+      if (old) {
+        // написанное в прежнем каркасе переезжает в ближайшую по смыслу точку нового
+        const olds = cardsIn(old.id), oldIds = new Set(olds.map(c => c.id));
+        all('link').forEach(l => { if (oldIds.has(l.a) && oldIds.has(l.b)) remove(l.id); });
+        olds.forEach(oc => {
+          const ph = phOf(oc), tgt = cards.reduce((a, c) => Math.abs(c.ph - ph) < Math.abs(a.ph - ph) ? c : a);
+          const keep = platesOf(oc).filter(p => plateFilled(p) || (p.marks || []).length);
+          platesOf(oc).filter(p => !keep.includes(p)).forEach(p => remove(p.id));
+          keep.forEach(p => patch(p.id, { card: tgt.id }));
+          if (keep.length) patch(tgt.id, { order: (get(tgt.id).order || []).concat(keep.map(p => p.id)) });
+          all('link').forEach(l => { if (l.a === oc.id) patch(l.id, { a: tgt.id }); if (l.b === oc.id) patch(l.id, { b: tgt.id }); });
+          remove(oc.id);
+        });
+        remove(old.id);
+      }
+      // в каждой точке — пустая плашка: писать можно сразу
+      cards.forEach(c => { if (!platesOf(get(c.id)).length) newPlate(get(c.id), 'desc', { text: '' }); });
+      return f;
+    });
+    setTimeout(() => { const bb = boxOf(nf); if (bb) fitTo({ x: bb.x, y: bb.y, w: bb.w, h: Math.min(bb.h, 1300) }, 0.9, true); }, 120);
+    return nf;
+  }
+  function pointScenes(pt) {
+    const out = [];
+    all('link').forEach(l => {
+      const o = l.a === pt.id ? get(l.b) : l.b === pt.id ? get(l.a) : null;
+      if (o && o.t === 'card' && !isTplCard(o) && !out.includes(o)) out.push(o);
+    });
+    return out;
+  }
+  function sceneFromPoint(pt, sc) {
+    const linked = cardsIn(sc.id).flatMap(pointScenes);
+    let f = linked.length && get(linked[linked.length - 1].frame);
+    if (!f) f = all('frame').filter(x => !x.tpl).sort((a, b) => (a.y || 0) - (b.y || 0))[0];
+    const text = (platesOf(pt).find(plateFilled) || {}).text || '';
+    const c = act(() => {
+      if (!f) f = newFrame('', 'Новый эпизод');
+      const slot = slotInFrame(f);
+      const nc = create({ id: uid('c'), t: 'card', frame: f.id, x: slot.x, y: slot.y, w: CARD_W, title: short(text, 70) || pt.title, act: pt.act || 1 + Math.min(3, Math.floor(phOf(pt) * 4)), status: 'idea', order: [] });
+      newPlate(nc, 'gcd');
+      create({ id: uid('l'), t: 'link', a: pt.id, b: nc.id, k: 'thread', type: 'ref', label: pt.title });
+      return nc;
+    });
+    setTimeout(() => goPlate(c, 'goal'), 60);
+    toast('Сцена появилась в рамке «' + (f.title || 'эпизод') + '» и связана с точкой «' + pt.title + '» нитью. Впишите, чего хочет герой и что ему мешает.');
+  }
+  function goPlate(c, f) {
+    centerOn(c, Math.max(view.z, 0.9)); select(c.id);
+    setTimeout(() => { const n = nodes.get(c.id), el = n && $('[data-f=' + (f || 'text') + ']', n); if (el) el.focus(); }, 380);
+  }
+
+  // ── что доска видит сама ──
+  const UNFILM = v => CO.fields.desc && CO.fields.desc.check ? CO.fields.desc.check(v) : '';
+  function nobutRuns(cs) {
+    const out = new Set();
+    let run = [];
+    for (let i = 1; i < cs.length; i++) {
+      const l = all('link').find(x => x.k === 'scene' && x.a === cs[i - 1].id && x.b === cs[i].id);
+      if (l && (l.sense || 'therefore') === 'but') { run = []; continue; }
+      run.push(cs[i - 1], cs[i]);
+      if (new Set(run).size >= 4) run.forEach(c => out.add(c.id));
+    }
+    return [...out];
+  }
+  function findCards(v, s) {
+    const pool = s.k === 'scene' ? [s.e] : s.k === 'episode' ? cardsIn(s.e.id).filter(c => !isTplCard(c)) : sceneCards();
+    if (v === 'noshift') return pool.filter(c => !c.from && !c.to).map(c => c.id);
+    if (v === 'chain') return pool.filter(chainBroken).map(c => c.id);
+    if (v === 'nogoal') return pool.filter(c => !platesOf(c).some(p => p.k === 'gcd' && p.goal)).map(c => c.id);
+    if (v === 'unfilmable') return pool.flatMap(c => platesOf(c).filter(p => (p.k || 'desc') === 'desc' && UNFILM(p.text)).map(p => p.id));
+    if (v === 'nobut') {
+      const fs = s.k === 'episode' ? [s.e] : s.k === 'scene' ? [get(s.e.frame)].filter(Boolean) : all('frame').filter(f => !f.tpl);
+      return fs.flatMap(f => nobutRuns(cardsIn(f.id).filter(c => !isTplCard(c))));
+    }
+    return [];
+  }
+  function showIds(ids, what) {
+    if (!ids.length) { toast('Таких мест не нашлось.'); return; }
+    sel.clear(); ids.forEach(id => sel.add(id)); changed(true);
+    const boxes = ids.map(id => { const e = get(id); return e && e.t === 'plate' && e.card ? get(e.card) : e; }).filter(Boolean);
+    const b = bbox(boxes); if (b) fitTo({ x: b.x - 60, y: b.y - 60, w: b.w + 120, h: b.h + 120 }, 1, true);
+    toast((what ? what + ': ' : 'Выделено: ') + ids.length);
+  }
+  function signals(s) {
+    const out = [];
+    const add = (t, ids, a) => out.push({ t, ids: ids || [], a });
+    if (s.k === 'scene') {
+      const c = s.e;
+      if (isTplCard(c)) { add('Это точка каркаса, а не сцена. Её проверяют вопросами ниже, а сцены из неё — каждую отдельно.'); return out; }
+      if (!c.from && !c.to) add('Нет сдвига: не записано, что было и что стало.', [], { a: 'field', f: 'from' });
+      else if (c.from && c.to && c.from.trim().toLowerCase() === c.to.trim().toLowerCase()) add('Было и стало совпадают: сцена ничего не меняет?', [], { a: 'field', f: 'to' });
+      if (!platesOf(c).some(p => p.k === 'gcd' && p.goal)) add('Не записано, чего герой хочет в сцене.', [], { a: 'gcd' });
+      if (!(c.who && c.who.length)) add('Не указано, кто в сцене.', [], { a: 'field', f: 'who' });
+      if (chainBroken(c)) add(HINT_TEXT.chain[1], [c.id]);
+      const uf = findCards('unfilmable', s); if (uf.length) add('Есть описания, которые не снять («понимает», «чувствует»).', uf);
+      platesOf(c).forEach(p => (p.marks || []).forEach(m => { const g = get(m.g); if (g) { const w = gunInfo(g).warn; if (w.length) add('Ружьё «' + (g.name || '…') + '»: ' + w.join(', '), [p.id]); } }));
+    } else {
+      const pool = s.k === 'episode' ? cardsIn(s.e.id).filter(c => !isTplCard(c)) : sceneCards();
+      if (s.k === 'episode' && s.e.tpl) {
+        const empty = cardsIn(s.e.id).filter(c => !platesOf(c).some(plateFilled));
+        if (empty.length) add('Пустых точек каркаса: ' + empty.length + '.', empty.map(c => c.id));
+        return out;
+      }
+      if (!pool.length) { add(s.k === 'episode' ? 'В эпизоде ещё нет сцен.' : 'На доске ещё нет сцен.'); return out; }
+      const ns = findCards('noshift', s); if (ns.length) add('Сцен без сдвига: ' + ns.length + ' из ' + pool.length + '.', ns);
+      const ng = findCards('nogoal', s); if (ng.length) add('Сцен, где не записана цель героя: ' + ng.length + '.', ng);
+      const ch = findCards('chain', s); if (ch.length) add('Где рвётся цепь причин (нет стрелки от предыдущей сцены): ' + ch.length + '.', ch);
+      const nb = findCards('nobut', s); if (nb.length) add('Четыре сцены подряд и больше без «но»: история катится по прямой.', nb);
+      const uf = findCards('unfilmable', s); if (uf.length) add('Описаний, которые не снять: ' + uf.length + '.', uf);
+      const gw = all('gun').filter(g => gunInfo(g).warn.length && (s.k === 'board' || gunInfo(g).st.some(x => x.card && x.card.frame === s.e.id)));
+      if (gw.length) add('Ружей с замечаниями: ' + gw.length + ' (' + gw.map(g => '«' + (g.name || '…') + '»').join(', ') + ').', [], { a: 'guns' });
+      if (s.k === 'board') { const loose = sceneCards().filter(c => !c.frame); if (loose.length) add('Сцен вне рамок эпизодов: ' + loose.length + '.', loose.map(c => c.id)); }
+    }
+    return out;
+  }
+
+  // ── панель ──
+  const CO_TABS = [['path', 'Путь'], ['stuck', 'Застрял'], ['check', 'Проверка']];
+  const scopeName = s => s.k === 'scene' ? 'сцена «' + esc(short(s.e.title, 40) || 'без названия') + '»' : s.k === 'episode' ? 'эпизод «' + esc(short(s.e.title, 40) || 'без названия') + '»' : 'вся история';
+  function renderCoach() {
+    let s = sel.size ? coachScope() : coach.pin && get(coach.pin) ? coachScope(coach.pin) : { k: 'board', e: null };
+    if (sel.size) coach.pin = null;
+    coach.scope = s;
+    const top = side.scrollTop;
+    const body = coach.tab === 'path' ? coPath() : coach.tab === 'stuck' ? coStuck(s) : coCheck(s);
+    side.innerHTML = sideHead('Помощник автора') +
+      '<div class="bd-seg bd-co-tabs" role="tablist" aria-label="разделы помощника">' + CO_TABS.map(([k, t]) => '<button type="button" role="tab" data-a="cotab" data-v="' + k + '" aria-selected="' + (coach.tab === k) + '" aria-checked="' + (coach.tab === k) + '">' + t + '</button>').join('') + '</div>' +
+      (coach.tab !== 'path' ? '<p class="bd-co-scope">Для чего: <b>' + scopeName(s) + '</b>' + (s.k === 'board' ? '<span>Выберите карточку или рамку — советы подстроятся под неё.</span>' : '') + '</p>' : '') +
+      '<div class="bd-co-body">' + body + '</div>' +
+      '<div class="bd-co-level"><span>Подсказки в полях</span><div class="bd-seg" role="radiogroup" aria-label="подсказки в полях">' +
+        [['new', 'я новичок'], ['pro', 'пишу давно']].map(([k, t]) => '<button type="button" role="radio" data-a="colevel" data-v="' + k + '" aria-checked="' + (prefs.level === k) + '">' + t + '</button>').join('') + '</div>' +
+        '<small>' + (prefs.level === 'pro' ? 'Вопросы и примеры скрыты, остаются только замечания.' : 'Вопрос и примеры появляются в поле, которое вы заполняете. Освоенные сворачиваются в «?».') + '</small></div>';
+    side.scrollTop = top;
+  }
+  function coPath() {
+    const sc = scaffolds()[0];
+    const fws = FW_KINDS.map(k => [k, CO.frameworks[k] || {}]);
+    if (!sc || coach.pick) {
+      return '<p class="bd-side-note">' + (sc ? 'Другой каркас займёт место нынешнего. Написанное в точках переедет в ближайшие по смыслу точки нового — ничего не пропадёт, а смену можно отменить.' :
+        'Пройдите от пустой доски до сцен в тексте. Сначала выберите каркас — он появится отдельной рамкой: в каждой точке вопрос и пример. Каркас в текст сценария не попадает, передумать можно в любой момент.') + '</p>' +
+        '<div class="bd-co-fws">' + fws.map(([k, f]) => '<button type="button" class="bd-co-fw' + (sc && sc.tpl === k ? ' is-cur' : '') + '" data-a="cofw" data-v="' + k + '"' + (sc && sc.tpl === k ? ' disabled' : '') + '><b>' + esc(f.name || k) + '<small>' + esc(f.short || '') + (sc && sc.tpl === k ? ' · сейчас' : '') + '</small></b><span>' + esc(f.d || '') + '</span></button>').join('') + '</div>' +
+        (sc ? '<button type="button" class="bd-btn" data-a="copickno"><span class="bd-t">оставить как есть</span></button>' : '');
+    }
+    const fw = CO.frameworks[sc.tpl] || {};
+    const pts = cardsIn(sc.id), filled = pts.filter(c => platesOf(c).some(plateFilled));
+    const nextEmpty = pts.slice().sort((a, b) => phOf(a) - phOf(b)).find(c => !platesOf(c).some(plateFilled));
+    const withScene = filled.filter(c => pointScenes(c).length), noScene = filled.slice().sort((a, b) => phOf(a) - phOf(b)).find(c => !pointScenes(c).length);
+    const scenes = [...new Set(pts.flatMap(pointScenes))];
+    const isReady = c => platesOf(c).some(p => p.k === 'gcd' && p.goal && p.conflict && p.outcome) && c.from && c.to;
+    const ready = scenes.filter(isReady), notReady = scenes.find(c => !isReady(c));
+    const inText = scenes.filter(c => c.scene && c.scene.sid), notText = scenes.find(c => !(c.scene && c.scene.sid));
+    const steps = [
+      { t: 'Каркас', done: true, n: fw.name || '', d: '' },
+      { t: 'Заполнить точки', done: filled.length === pts.length, n: filled.length + ' из ' + pts.length,
+        d: 'В каждой точке — одна-две фразы своими словами. Под названием точки — вопрос и пример. Порядок любой: начните с той, что видите яснее.',
+        b: nextEmpty ? ['next', 'к точке «' + short(nextEmpty.title, 28) + '»', nextEmpty.id] : null },
+      { t: 'Разложить на сцены', done: filled.length > 0 && withScene.length === filled.length && filled.length === pts.length, n: withScene.length + ' из ' + filled.length + ' точек',
+        d: 'Из каждой точки — одна-три сцены. Карточка сцены появится в рамке эпизода и будет связана с точкой нитью.',
+        b: noScene ? ['scene', 'сцена из точки «' + short(noScene.title, 24) + '»', noScene.id] : null },
+      { t: 'Цель, конфликт, исход, сдвиг', done: scenes.length > 0 && ready.length === scenes.length, n: ready.length + ' из ' + scenes.length + ' сцен',
+        d: 'Чего герой хочет, что мешает, чем кончилось, что было и что стало. Без этого сцена — пересказ, а не событие.',
+        b: notReady ? ['ready', 'к сцене «' + short(notReady.title, 26) + '»', notReady.id] : null },
+      { t: 'Текст сцены', done: scenes.length > 0 && inText.length === scenes.length, n: inText.length + ' из ' + scenes.length,
+        d: 'Карточка станет скрытой сценой в тексте эпизода: плашки-описания и реплики — её черновик. Читатели не увидят, пока вы не покажете.',
+        b: notText ? ['text', 'сделать сценой «' + short(notText.title, 24) + '»', notText.id] : null }
+    ];
+    const cur = steps.findIndex(x => !x.done);
+    const html = '<p class="bd-co-fwname">Каркас: <b>' + esc(fw.name || '') + '</b><button type="button" class="bd-link" data-a="copick">сменить</button></p>' +
+      '<ol class="bd-co-steps">' + steps.map((x, i) => '<li class="' + (x.done ? 'is-done' : i === cur ? 'is-now' : 'is-later') + '"><p class="bd-co-stt"><span>' + esc(x.t) + '</span><small>' + esc(x.n) + '</small></p>' +
+        (i === cur ? '<p class="bd-co-std">' + esc(x.d) + '</p>' + (x.b ? '<button type="button" class="bd-pri" data-a="cogo" data-v="' + x.b[0] + '" data-id="' + x.b[2] + '">' + esc(x.b[1]) + '</button>' : '') : '') + '</li>').join('') +
+        '<li class="' + (cur < 0 ? 'is-now' : 'is-later') + '"><p class="bd-co-stt"><span>Самопроверка</span></p>' + (cur < 0 ? '<p class="bd-co-std">Каркас пройден: сцены есть, у каждой цель и сдвиг, текст начат. Дальше — проверка вопросами и правка. Подсказки в полях можно убрать: «пишу давно» внизу.</p><button type="button" class="bd-pri" data-a="cotab" data-v="check">открыть проверку</button>' : '') + '</li></ol>';
+    return html;
+  }
+  const solScore = (pid, i) => { const h = prefs.helped[pid + ':' + i]; return h ? (h.y || 0) - (h.n || 0) : 0; };
+  const solsOf = p => p.sol.map((x, i) => [x, i]).sort((a, b) => solScore(p.id, b[1]) - solScore(p.id, a[1]));
+  function solHtml(p, x, i) {
+    const ap = coach.applied && coach.applied.p === p.id && coach.applied.i === i;
+    return '<li class="bd-co-sol"><p class="bd-co-st">' + esc(x.t) + '</p>' + (x.who ? '<p class="bd-co-who">' + esc(x.who) + '</p>' : '') + '<p class="bd-co-sd">' + esc(x.d) + '</p>' +
+      '<div class="bd-co-sa"><button type="button" class="bd-btn" data-a="coact" data-p="' + p.id + '" data-i="' + i + '"><span class="bd-t">' + esc(x.btn || 'применить') + '</span></button>' +
+      (ap ? '<span class="bd-co-fb">помогло?<button type="button" class="bd-link" data-a="cohelp" data-v="y">да</button><button type="button" class="bd-link" data-a="cohelp" data-v="n">нет</button></span>' : '') + '</div></li>';
+  }
+  function coStuck(s) {
+    const rel = CO.problems.filter(p => p.scope.includes(s.k)), rest = CO.problems.filter(p => !p.scope.includes(s.k));
+    const item = p => {
+      const on = coach.open === p.id;
+      return '<section class="bd-co-p' + (on ? ' is-open' : '') + '"><button type="button" class="bd-co-pt" data-a="coprob" data-p="' + p.id + '" aria-expanded="' + on + '">' + esc(p.t) + '</button>' +
+        (on ? '<div class="bd-co-pb"><p class="bd-co-why">' + esc(p.why) + '</p><ul class="bd-co-sols">' + solsOf(p).map(([x, i]) => solHtml(p, x, i)).join('') + '</ul></div>' : '') + '</section>';
+    };
+    return '<p class="bd-side-note">Что мешает? Выберите — появятся способы, которыми с этим справляются мастера. Кнопка у способа делает первый шаг прямо на доске.</p>' +
+      rel.map(item).join('') + (rest.length ? '<p class="bd-pop-h bd-co-more">для других мест</p>' + rest.map(item).join('') : '');
+  }
+  const BOARD_CHK = 'np-board-chk@' + SCOPE;
+  function chkOf(s) {
+    if (s.e) return s.e.chk || {};
+    try { return JSON.parse(localStorage.getItem(BOARD_CHK) || '{}'); } catch (e) { return {}; }
+  }
+  function coCheck(s) {
+    const sig = coach.sigs = signals(s);
+    const qs = s.k === 'scene' && isTplCard(s.e) ? [] : CO.checks[s.k] || [];
+    const ans = chkOf(s), yes = qs.filter(q => ans[q.id] === 'y').length, done = qs.filter(q => ans[q.id]).length;
+    const ANS = [['y', 'да'], ['u', 'не уверен'], ['n', 'нет']];
+    return '<p class="bd-pop-h">что видно на доске</p>' +
+      (sig.length ? '<ul class="bd-co-sig">' + sig.map((x, i) => '<li><span>' + esc(x.t) + '</span>' + (x.ids.length || x.a ? '<button type="button" class="bd-link" data-a="cosig" data-i="' + i + '">' + (x.a && x.a.a === 'gcd' ? 'добавить' : x.a && x.a.a === 'field' ? 'заполнить' : x.a && x.a.a === 'guns' ? 'открыть ружья' : 'показать') + '</button>' : '') + '</li>').join('') + '</ul>'
+        : '<p class="bd-co-ok">Явных недочётов не видно. Остальное проверьте вопросами.</p>') +
+      (qs.length ? '<p class="bd-pop-h">вопросы к себе <small>' + done + ' из ' + qs.length + (done ? ', «да» — ' + yes : '') + '</small></p><ol class="bd-co-qs">' + qs.map(q => {
+        const a = ans[q.id], p = probById(q.no);
+        return '<li class="bd-co-q" data-v="' + (a || '') + '"><p>' + esc(q.q) + '</p><div class="bd-seg" role="radiogroup" aria-label="ответ">' +
+          ANS.map(([k, t]) => '<button type="button" role="radio" data-a="coans" data-q="' + q.id + '" data-v="' + k + '" aria-checked="' + (a === k) + '">' + t + '</button>').join('') + '</div>' +
+          ((a === 'n' || a === 'u') && p ? '<div class="bd-co-qfix"><p class="bd-co-why">' + esc(p.why) + '</p><ul class="bd-co-sols">' + solsOf(p).slice(0, 2).map(([x, i]) => solHtml(p, x, i)).join('') + '</ul><button type="button" class="bd-link" data-a="coprob" data-p="' + p.id + '" data-tab="stuck">все способы: «' + esc(p.t) + '»</button></div>' : '') + '</li>';
+      }).join('') + '</ol>' : '');
+  }
+  function freeNotes(items, s) {
+    const r = vp.getBoundingClientRect(), c0 = toWorld(r.left + r.width / 2, r.top + r.height / 2.4);
+    const fb = s.k === 'episode' ? boxOf(s.e) : null;
+    const x0 = fb ? fb.x + fb.w + 40 : c0.x - 110, y0 = fb ? fb.y : c0.y;
+    return items.map((t, i) => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: t, x: Math.round(x0), y: Math.round(y0 + i * 110) }));
+  }
+  function coAct(a, s) {
+    const card = s.k === 'scene' ? get(s.e.id) : null;
+    if (a.a === 'q' || a.a === 'binom') {
+      const W = CO.words, pick = () => W[Math.floor(Math.random() * W.length)];
+      let w1 = pick(), w2 = pick(); while (w2 === w1 && W.length > 1) w2 = pick();
+      const items = a.a === 'binom' ? ['А что, если «' + w1 + '» + «' + w2 + '»? Что из этого может случиться с героем?'] : a.items;
+      const made = act(() => card ? items.map(t => newPlate(get(card.id), 'q', { text: t })) : freeNotes(items, s));
+      const tgt = card || made[0];
+      setTimeout(() => { centerOn(tgt, Math.max(view.z, 0.85)); const n = nodes.get(made[made.length - 1].id), f = n && $('[data-f=text]', n); if (f) { f.focus(); const rg = document.createRange(); rg.selectNodeContents(f); rg.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } }, 80);
+      toast(card ? 'Вопрос' + (items.length > 1 ? 'ы' : '') + ' — в карточке. Ответьте прямо в плашке, потом её можно удалить.' : 'Вопрос' + (items.length > 1 ? 'ы' : '') + ' — заметкой на поле. Ответьте прямо в ней.');
+      return true;
+    }
+    if (a.a === 'gcd') {
+      if (!card || isTplCard(card)) { toast('Выберите карточку сцены — плашка появится в ней.'); return false; }
+      const p = act(() => newPlate(get(card.id), 'gcd'));
+      setTimeout(() => goPlate(card, 'goal'), 60);
+      return !!p;
+    }
+    if (a.a === 'tpl') {
+      if (!card || isTplCard(card)) { toast('Выберите карточку сцены — шаги появятся в ней.'); return false; }
+      applyTpl(card, a.v); centerOn(card, Math.max(view.z, 0.85)); return true;
+    }
+    if (a.a === 'show') { showIds(findCards(a.v, s), { noshift: 'Сцен без сдвига', chain: 'Где рвётся цепь', nogoal: 'Без цели', unfilmable: 'Не снять', nobut: 'Без «но»' }[a.v]); return true; }
+    if (a.a === 'guns') { openSide('guns'); return true; }
+    if (a.a === 'path') { coach.tab = 'path'; renderCoach(); return true; }
+    if (a.a === 'field') { if (card) goPlate(card, a.f); return true; }
+    return false;
+  }
+  side.addEventListener('click', e => {
+    const b = e.target.closest('[data-a]');
+    if (!b || side.dataset.panel !== 'coach') return;
+    const a = b.dataset.a, s = coach.scope || { k: 'board' };
+    if (a === 'cotab') { coach.tab = b.dataset.v; coach.applied = null; renderCoach(); side.scrollTop = 0; }
+    if (a === 'colevel') { prefs.level = b.dataset.v; savePrefs(); changed(true); renderCoach(); }
+    if (a === 'coprob') { const id = b.dataset.p; if (b.dataset.tab) { coach.tab = 'stuck'; coach.open = id; } else coach.open = coach.open === id ? '' : id; coach.applied = null; renderCoach(); const sec = $('.bd-co-p.is-open', side); if (sec) sec.scrollIntoView({ block: 'nearest' }); }
+    if (a === 'coact') { const p = probById(b.dataset.p), i = +b.dataset.i; if (p && coAct(p.sol[i].a, s)) { if (!['path', 'guns'].includes(p.sol[i].a.a)) { coach.applied = { p: p.id, i }; renderCoach(); } } }
+    if (a === 'cohelp' && coach.applied) { const k = coach.applied.p + ':' + coach.applied.i, h = prefs.helped[k] = prefs.helped[k] || {}; h[b.dataset.v] = (h[b.dataset.v] || 0) + 1; savePrefs(); coach.applied = null; renderCoach(); toast(b.dataset.v === 'y' ? 'Этот способ будет выше в списке.' : 'Попробуйте следующий способ — они разные.'); }
+    if (a === 'copick') { coach.pick = true; renderCoach(); }
+    if (a === 'copickno') { coach.pick = false; renderCoach(); }
+    if (a === 'cofw') { const old = scaffolds()[0]; coach.pick = false; buildFramework(b.dataset.v, old || null); if (old) toast('Каркас сменён, написанное перенесено.', () => undo()); renderCoach(); }
+    if (a === 'cogo') {
+      const el = get(b.dataset.id), sc = scaffolds()[0];
+      if (!el) return;
+      if (b.dataset.v === 'next') goPlate(el, 'text');
+      if (b.dataset.v === 'scene' && sc) sceneFromPoint(el, sc);
+      if (b.dataset.v === 'ready') { const g = platesOf(el).find(p => p.k === 'gcd'); goPlate(el, !g || !g.goal ? 'goal' : !g.conflict ? 'conflict' : !g.outcome ? 'outcome' : !el.from ? 'from' : 'to'); }
+      if (b.dataset.v === 'text') makeScene(el);
+    }
+    if (a === 'cosig') {
+      const x = coach.sigs[+b.dataset.i];
+      if (!x) return;
+      if (x.a) coAct(x.a, s); else showIds(x.ids);
+    }
+    if (a === 'coans') {
+      const q = b.dataset.q, cur = chkOf(s), v = cur[q] === b.dataset.v ? '' : b.dataset.v;
+      const nx = Object.assign({}, cur); if (v) nx[q] = v; else delete nx[q];
+      if (s.e) act(() => patch(s.e.id, { chk: nx })); else { try { localStorage.setItem(BOARD_CHK, JSON.stringify(nx)); } catch (err) {} }
+      coach.applied = null; renderCoach();
+    }
+  });
+
+  // ── подсказки в полях ──
+  let tipF = null, tipEx = false, tipUsed = false, tipOpen = false;
+  function tipKey(f) {
+    const host = f.closest('[data-id]'), e = host && get(host.dataset.id);
+    if (!e) return null;
+    const k = f.dataset.f;
+    if (e.t === 'card') return isTplCard(e) ? null : ['title', 'place', 'who', 'from', 'to'].includes(k) ? k : null;
+    if (e.t === 'plate') {
+      const c = e.card && get(e.card);
+      if (c && isTplCard(c)) return null;
+      if (['goal', 'conflict', 'outcome'].includes(k)) return k;
+      if (k === 'text') return e.k === 'line' ? 'line' : e.k === 'q' ? 'q' : (e.k || 'desc') === 'desc' ? 'desc' : null;
+    }
+    return null;
+  }
+  function tipShow(f) {
+    if (tipF !== f) { tipEx = false; tipUsed = false; tipOpen = false; }
+    tipF = f; tipDraw();
+  }
+  function tipDraw() {
+    const f = tipF;
+    if (!f || !f.isConnected || !isOpen()) { tipHide(); return; }
+    const key = tipKey(f), d = key && CO.fields[key];
+    if (!d) { tipHide(); return; }
+    const e = get(f.closest('[data-id]').dataset.id);
+    const warn = d.check ? d.check(f.textContent, Object.assign({}, e, { [f.dataset.f]: f.textContent })) : '';
+    const pro = prefs.level === 'pro', faded = (prefs.tipN[key] || 0) >= 3 && !tipOpen;
+    let h = '';
+    if (!pro) {
+      if (faded) h += '<button type="button" class="bd-tip-more" data-t="open" aria-label="подсказка к полю" title="подсказка к полю">?</button>';
+      else h += '<p class="bd-tip-q">' + esc(d.q) + '</p>' + (d.ex && d.ex.length ? (tipEx ? '<ul class="bd-tip-ex">' + d.ex.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '<button type="button" class="bd-tip-b" data-t="ex">' + (tipEx ? 'скрыть примеры' : 'примеры') + '</button>' : '');
+    }
+    if (warn) h += '<p class="bd-tip-w">' + esc(warn) + '</p>';
+    if (!h) { tipHide(true); return; }
+    if (tipEl.innerHTML !== h) tipEl.innerHTML = h;
+    tipEl.classList.toggle('is-mini', !!faded && !warn && !pro);
+    const was = tipEl.hidden;
+    tipEl.hidden = false;
+    tipPlace();
+    if (was && !reduce()) { tipEl.classList.remove('is-in'); void tipEl.offsetWidth; tipEl.classList.add('is-in'); }
+  }
+  function tipPlace() {
+    if (!tipF || !tipF.isConnected) return;
+    const r = tipF.getBoundingClientRect(), pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    if (r.bottom < vr.top || r.top > vr.bottom) { tipEl.style.visibility = 'hidden'; return; }
+    tipEl.style.visibility = '';
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    const x = Math.min(pr.width - w - 10, Math.max(10, r.left - pr.left));
+    let y = r.bottom - pr.top + 8;
+    if (y + h > pr.height - 10) y = Math.max(vr.top - pr.top + 6, r.top - pr.top - h - 8);
+    tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+  }
+  function tipHide(keep) { tipEl.hidden = true; if (!keep) tipF = null; }
+  tipEl.addEventListener('pointerdown', e => e.preventDefault()); // фокус остаётся в поле
+  tipEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-t]');
+    if (!b) return;
+    if (b.dataset.t === 'ex') { tipEx = !tipEx; tipUsed = true; }
+    if (b.dataset.t === 'open') { tipOpen = true; tipUsed = true; }
+    tipDraw();
+  });
+  layer.addEventListener('focusin', e => { const f = e.target.closest('[data-f]'); if (f) tipShow(f); });
+  layer.addEventListener('focusout', e => {
+    const f = e.target.closest('[data-f]');
+    if (!f) return;
+    // освоенное поле: заполнено без подглядывания в примеры — в следующий раз подсказка свернётся
+    const key = tipKey(f);
+    if (key && f.textContent.trim() && !tipUsed && prefs.level !== 'pro') { prefs.tipN[key] = (prefs.tipN[key] || 0) + 1; savePrefs(); }
+    setTimeout(() => { const a = document.activeElement; if (!a || !a.closest || !a.closest('.bd-layer [data-f]')) tipHide(); }, 0);
+  });
+  layer.addEventListener('input', e => { const f = e.target.closest('[data-f]'); if (f && f === tipF) tipDraw(); });
 
   // ── Экспорт ──────────────────────────────────────────────
   async function exportImage(kind, pdf) {
@@ -1480,6 +1899,8 @@
       dragIds.add(f.id); members.forEach(c => dragIds.add(c.id));
     } else {
       if (!e.shiftKey) { if (sel.size) select(null); }
+      const ae = document.activeElement; // щелчок по пустому полю заканчивает правку текста
+      if (ae && ae.closest && ae.closest('.bd-layer [data-f]')) ae.blur();
       drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       vp.classList.add('is-panning');
     }
@@ -1659,6 +2080,8 @@
     if (a === 'note') { const p = center(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(p.x - 110), y: Math.round(p.y) })); focusField(n.id, 'text'); }
     if (a === 'linkmode') setLinkMode(!linkMode);
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
+    if (a === 'coach') { if (!side.hidden && side.dataset.panel === 'coach') closeSide(); else openCoach(coach.tab); }
+    if (a === 'copath') openCoach('path');
     if (a === 'more') moreMenu(b);
     if (a === 'import') { b.disabled = true; importAll().finally(() => { b.disabled = false; }); }
     if (a === 'zin' || a === 'zout') {
@@ -1694,7 +2117,7 @@
     const typing = e.target.closest && e.target.closest('input, textarea, [contenteditable=true], [contenteditable=plaintext-only]');
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) { e.preventDefault(); redo(); return; }
-    if (e.key === 'Escape') { if (!popEl.hidden) hidePop(); else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
+    if (e.key === 'Escape') { if (!tipEl.hidden && e.target.closest && e.target.closest('[data-f]')) tipHide(); if (!popEl.hidden) hidePop(); else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const at = () => { const w = cursor.on ? { x: cursor.x, y: cursor.y } : (() => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); })(); return w; };
@@ -1703,6 +2126,7 @@
     else if (k === 'f' || k === 'а') { e.preventDefault(); $('[data-a=frame]', root).click(); }
     else if (k === 'l' || k === 'д') setLinkMode(!linkMode);
     else if (k === 'g' || k === 'п') $('[data-a=guns]', root).click();
+    else if (k === 'h' || k === 'р') $('[data-a=coach]', root).click();
     else if (k === '/' || k === '.') { e.preventDefault(); searchIn.focus(); }
     else if (k === '0') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]));
     else if (k === '+' || k === '=') $('[data-a=zin]', root).click();
@@ -1731,7 +2155,7 @@
   function close() {
     if (!isOpen()) return;
     root.hidden = true;
-    hidePop();
+    hidePop(); tipHide();
     document.documentElement.classList.remove('board-open');
     if (location.hash === '#board') history.replaceState(null, '', location.pathname + location.search);
     cursor.on = false;
