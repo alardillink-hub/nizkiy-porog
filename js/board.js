@@ -235,6 +235,12 @@
   const isOpen = () => !root.hidden;
   gunG.setAttribute('class', 'bd-gunlines');
   lk.appendChild(gunG);
+  const whiskG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  whiskG.setAttribute('class', 'bd-whisk');
+  svg.appendChild(whiskG);
+  const guideEl = document.createElement('div'); // направляющие при перетаскивании и рамка выделения
+  guideEl.className = 'bd-guides';
+  world.appendChild(guideEl);
 
   // ── Вид: сдвиг и масштаб ─────────────────────────────────
   const VKEY = 'np-board-view@' + SCOPE;
@@ -254,6 +260,112 @@
     viewT = setTimeout(() => { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 300);
     drawMini();
     if (!tipEl.hidden) tipPlace();
+  }
+  // рамка по данным и по своим карточкам (кроме тех, что сейчас переносят)
+  function frameRect(f, skip) {
+    let x0 = f.x || 0, y0 = f.y || 0, x1 = x0 + (f.w || 1200), y1 = y0 + (f.h || 480);
+    if ((f.view || 'free') !== 'free') { const b = boxOf(f); return b || { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }; }
+    const head = frameHead(f);
+    cardsIn(f.id).forEach(c => {
+      if (skip && skip.has(c.id)) return;
+      const n = nodes.get(c.id), h = n ? n.offsetHeight : 160, w = n ? n.offsetWidth : (c.w || CARD_W);
+      x0 = Math.min(x0, (c.x || 0) - 36); y0 = Math.min(y0, (c.y || 0) - head - 20);
+      x1 = Math.max(x1, (c.x || 0) + w + 36); y1 = Math.max(y1, (c.y || 0) + h + 36);
+    });
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  // куда попала карточка: в рамку под ней; рядом со своей прежней — остаётся в ней, рамка дорастёт
+  function frameFor(c, h, prev, skip) {
+    const w = c.w || CARD_W, cx = (c.x || 0) + w / 2, cy = (c.y || 0) + Math.min(h, 120) / 2;
+    const hit = framesSorted().reverse().find(f => { if (skip.has(f.id)) return false; const r = frameRect(f, skip); return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h; });
+    if (hit) return hit;
+    const pf = get(prev);
+    if (pf && !skip.has(pf.id)) {
+      const r = frameRect(pf, skip), x = c.x || 0, y = c.y || 0;
+      const dx = Math.max(r.x - (x + w), 0, x - (r.x + r.w)), dy = Math.max(r.y - (y + h), 0, y - (r.y + r.h));
+      if (Math.hypot(dx, dy) < 480) return pf;
+    }
+    return null;
+  }
+  // карточки ушли влево или вверх за край рамки — рамка сдвигается к ним (правый и нижний край на месте)
+  function growFrames(ids) {
+    ids.forEach(id => {
+      const f = get(id);
+      if (!f || (f.view || 'free') !== 'free') return;
+      const r = frameRect(f), x = f.x || 0, y = f.y || 0;
+      if (r.x < x || r.y < y) patch(f.id, { x: Math.min(x, r.x), y: Math.min(y, r.y), w: (f.w || 1200) + Math.max(0, x - r.x), h: (f.h || 480) + Math.max(0, y - r.y) });
+    });
+  }
+  // прилипание при переносе: ровный отступ до соседа в ряду, выравнивание по левому краю и по верху
+  const GAP = 96;
+  function snapMove(d, dx, dy) {
+    const L = d.start.find(s => s.id === d.lead), c = L && get(L.id);
+    if (!c) return null;
+    const cf = get(c.frame);
+    if (cf && (cf.view || 'free') !== 'free') return null;
+    const n = nodes.get(c.id), lw = n ? n.offsetWidth : (c.w || CARD_W), lh = n ? n.offsetHeight : 160;
+    const nx = L.x + dx, ny = L.y + dy, th = 14 / view.z, moving = new Set(d.ids);
+    let bx = null, by = null;
+    all('card').forEach(o => {
+      if (moving.has(o.id)) return;
+      const of = get(o.frame); if (of && (of.view || 'free') !== 'free') return;
+      const on = nodes.get(o.id); if (!on) return;
+      const ow = on.offsetWidth, oh = on.offsetHeight, ox = o.x || 0, oy = o.y || 0;
+      if (ny < oy + oh + 40 && ny + lh > oy - 40) {
+        [[ox + ow + GAP, 1], [ox - lw - GAP, -1]].forEach(([x, side]) => { const dd = Math.abs(nx - x); if (dd < th && (!bx || dd < bx.d)) bx = { x, d: dd, k: 'gap', o, ow, side }; });
+        const d2 = Math.abs(ny - oy); if (d2 < th && (!by || d2 < by.d)) by = { y: oy, d: d2, o, ow };
+      }
+      const da = Math.abs(nx - ox);
+      if (da < th && Math.abs(ny - oy) < 1400 && (!bx || da < bx.d)) bx = { x: ox, d: da, k: 'align', o, oh };
+    });
+    if (!bx && !by) return null;
+    const fx = bx ? bx.x : nx, fy = by ? by.y : ny;
+    let html = '';
+    if (bx && bx.k === 'gap') html += '<i class="bd-gd-gap" style="left:' + (bx.side > 0 ? bx.o.x + bx.ow : fx + lw) + 'px;top:' + (Math.max(fy, bx.o.y || 0) + 22) + 'px;width:' + GAP + 'px"></i>';
+    if (bx && bx.k === 'align') { const t0 = Math.min(fy, bx.o.y || 0), t1 = Math.max(fy + lh, (bx.o.y || 0) + bx.oh); html += '<i class="bd-gd-v" style="left:' + fx + 'px;top:' + t0 + 'px;height:' + (t1 - t0) + 'px"></i>'; }
+    if (by) { const x0 = Math.min(fx, by.o.x || 0), x1 = Math.max(fx + lw, (by.o.x || 0) + by.ow); html += '<i class="bd-gd-h" style="left:' + x0 + 'px;top:' + fy + 'px;width:' + (x1 - x0) + 'px"></i>'; }
+    return { dx: fx - nx, dy: fy - ny, html };
+  }
+  // ровные отступы: карточки раскладываются по рядам, между соседями — GAP
+  function alignRows(ids) {
+    const cs = ids.map(get).filter(c => c && c.t === 'card' && (!get(c.frame) || (get(c.frame).view || 'free') === 'free'));
+    if (cs.length < 2) { toast('Нужно хотя бы две карточки в свободной рамке'); return; }
+    const groups = {};
+    cs.forEach(c => (groups[c.frame || ''] = groups[c.frame || ''] || []).push(c));
+    let moved = 0;
+    act(() => Object.values(groups).forEach(list => {
+      list.sort((a, b) => (a.y || 0) - (b.y || 0));
+      const rows = [];
+      list.forEach(c => { const r = rows.find(r => Math.abs((c.y || 0) - r.y) < 110); if (r) r.cs.push(c); else rows.push({ y: c.y || 0, cs: [c] }); });
+      rows.forEach(r => {
+        r.cs.sort((a, b) => (a.x || 0) - (b.x || 0));
+        let x = r.cs[0].x || 0;
+        r.cs.forEach(c => {
+          const p = {};
+          if ((c.x || 0) !== x) p.x = x;
+          if ((c.y || 0) !== r.y) p.y = r.y;
+          if (Object.keys(p).length) { patch(c.id, p); moved++; }
+          const n = nodes.get(c.id);
+          x += (n ? n.offsetWidth : (c.w || CARD_W)) + GAP;
+        });
+      });
+    }));
+    toast(moved ? 'Выровнено: между карточками в ряду одинаковый отступ' : 'Уже ровно');
+  }
+  // панель выбранного: сколько выбрано и что с этим сделать
+  const selBar = document.createElement('div');
+  selBar.className = 'bd-selbar'; selBar.hidden = true; selBar.setAttribute('role', 'toolbar'); selBar.setAttribute('aria-label', 'выбранное');
+  root.appendChild(selBar);
+  function updateSelBar() {
+    const ids = [...sel].filter(id => { const e = get(id); return e && (e.t === 'card' || e.t === 'plate'); });
+    const nC = ids.filter(id => get(id).t === 'card').length;
+    if (ids.length < 2) { selBar.hidden = true; return; }
+    const h = '<span class="bd-selbar-n">Выбрано: ' + ids.length + '</span>' +
+      (nC >= 2 ? '<button type="button" class="bd-btn" data-a="selalign" title="одинаковые отступы между карточками в каждом ряду"><span class="bd-t">выровнять отступы</span></button>' : '') +
+      '<button type="button" class="bd-btn bd-danger" data-a="seldel"><span class="bd-t">удалить</span></button>' +
+      '<button type="button" class="bd-btn" data-a="selnone" title="Esc"><span class="bd-t">снять выделение</span></button>';
+    if (selBar.innerHTML !== h) selBar.innerHTML = h;
+    selBar.hidden = false;
   }
   function toWorld(cx, cy) { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
   function zoomAt(cx, cy, z) {
@@ -404,7 +516,7 @@
         '<p class="bd-chelp" hidden></p><p class="bd-cex" hidden></p>' +
         '<dl class="bd-meta">' +
           '<dt class="bd-k">где</dt><dd>' + field('place', 'ИНТ. МЕСТО — ВРЕМЯ', 'bd-place') + '</dd>' +
-          '<dt class="bd-k">кто</dt><dd>' + field('who', 'имена через запятую', 'bd-who') + '</dd>' +
+          '<dt class="bd-k">кто</dt><dd class="bd-whos"><span class="bd-tags"></span>' + field('whoadd', '+ имя', 'bd-who-add') + '</dd>' +
           '<dt class="bd-k" title="Что меняется для героя к концу сцены: было → стало">сдвиг</dt>' +
           '<dd class="bd-shift"><button type="button" class="bd-sign" data-a="sign" aria-label="знак сдвига: плюс — герою лучше, минус — хуже" title="плюс — к концу сцены герою лучше, минус — хуже"></button>' + field('from', 'было', 'bd-from') + '<span class="bd-arr" aria-hidden="true">→</span>' + field('to', 'стало', 'bd-to') + '</dd>' +
         '</dl>' +
@@ -417,7 +529,9 @@
     }
     setText($('[data-f=title]', n), c.title);
     setText($('[data-f=place]', n), c.place);
-    setText($('[data-f=who]', n), (c.who || []).join(', '));
+    // персонажи — метки: тянуть на другую карточку — скопировать, на пустое место — убрать
+    const th = (c.who || []).map(nm => '<span class="bd-tag" data-tag="' + esc(nm) + '" style="--tc:' + colorOf('who:' + nm) + '"><span class="bd-tag-t">' + esc(nm) + '</span><button type="button" class="bd-tag-x" data-a="tagdel" aria-label="убрать ' + esc(nm) + ' из сцены">×</button></span>').join('');
+    const tb = $('.bd-tags', n); if (tb.dataset.h !== th) { tb.innerHTML = th; tb.dataset.h = th; }
     setText($('[data-f=from]', n), c.from);
     setText($('[data-f=to]', n), c.to);
     const sign = $('.bd-sign', n);
@@ -601,9 +715,9 @@
     frames.forEach(f => {
       if ((f.view || 'free') !== 'free') { layoutLanes(f); return; }
       // свободная рамка растёт под свои карточки (на вид; размер в данных — тот, что задан)
-      const n = nodes.get(f.id); let w = f.w || 1200, h = f.h || 480;
-      cardsIn(f.id).forEach(c => { const cn = nodes.get(c.id); if (!cn) return; w = Math.max(w, (c.x || 0) - (f.x || 0) + cn.offsetWidth + 36); h = Math.max(h, (c.y || 0) - (f.y || 0) + cn.offsetHeight + 36); });
-      n.style.width = w + 'px'; n.style.height = h + 'px';
+      // свободная рамка обнимает свои карточки со всех сторон — и пока их тянут
+      const n = nodes.get(f.id), r = frameRect(f);
+      n.style.left = r.x + 'px'; n.style.top = r.y + 'px'; n.style.width = r.w + 'px'; n.style.height = r.h + 'px';
     });
     drawLinks();
     if (before) play(before);
@@ -613,6 +727,7 @@
     updateWarnCount();
     if (side.dataset.panel === 'guns' && !side.hidden && !side.contains(document.activeElement)) renderGuns();
     if (side.dataset.panel === 'coach' && !side.hidden && !side.contains(document.activeElement)) renderCoach();
+    updateSelBar();
     drawMini();
   }
   function lanesOf(f) {
@@ -660,7 +775,7 @@
     const e = get(id);
     return boxOf(e);
   }
-  function pathBetween(a, b) {
+  function pathBetween(a, b, l) {
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
     const dx = bc.x - ac.x, dy = bc.y - ac.y;
     let p1, p2, c1, c2;
@@ -675,8 +790,11 @@
       const k = Math.max(40, Math.abs(p2.y - p1.y) / 2);
       c1 = { x: p1.x, y: p1.y + s * k }; c2 = { x: p2.x, y: p2.y - s * k };
     }
+    // изгиб, заданный вручную, — вектор от конца связи до его «уса»
+    if (l && l.c1) c1 = { x: p1.x + l.c1.x, y: p1.y + l.c1.y };
+    if (l && l.c2) c2 = { x: p2.x + l.c2.x, y: p2.y + l.c2.y };
     const mid = { x: (p1.x + 3 * c1.x + 3 * c2.x + p2.x) / 8, y: (p1.y + 3 * c1.y + 3 * c2.y + p2.y) / 8 };
-    return { d: 'M' + p1.x + ' ' + p1.y + ' C' + c1.x + ' ' + c1.y + ' ' + c2.x + ' ' + c2.y + ' ' + p2.x + ' ' + p2.y, mid };
+    return { d: 'M' + p1.x + ' ' + p1.y + ' C' + c1.x + ' ' + c1.y + ' ' + c2.x + ' ' + c2.y + ' ' + p2.x + ' ' + p2.y, mid, p1, p2, c1, c2 };
   }
   const linkG = new Map(), freshLinks = new Set();
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -686,7 +804,7 @@
       const a = anchor(l.a), b = anchor(l.b);
       if (!a || !b) return;
       seenL.add(l.id);
-      const p = pathBetween(a, b);
+      const p = pathBetween(a, b, l);
       const cls = 'bd-l ' + (l.k === 'scene' ? 'bd-l-scene s-' + (l.sense || 'therefore') : 'bd-l-thread t-' + (l.type || 'other')) + (sel.has(l.id) ? ' is-sel' : '');
       const label = l.k === 'scene' ? (SENSE[l.sense || 'therefore'] + (l.label ? ' · ' + l.label : '')) : (l.label || '');
       let g = linkG.get(l.id);
@@ -708,6 +826,19 @@
       const sp = fo.querySelector('span'); if (sp.textContent !== label) sp.textContent = label;
     });
     linkG.forEach((g, id) => { if (!seenL.has(id)) { g.remove(); linkG.delete(id); } });
+    // «усы» у выбранной связи: тянуть — менять изгиб, двойной щелчок — вернуть как было
+    const sl = sel.size === 1 ? get([...sel][0]) : null;
+    let wh = '';
+    if (sl && sl.t === 'link') {
+      const a = anchor(sl.a), b = anchor(sl.b);
+      if (a && b) {
+        const q = pathBetween(a, b, sl);
+        [[q.p1, q.c1, 1], [q.p2, q.c2, 2]].forEach(([p0, c, k]) => {
+          wh += '<line x1="' + p0.x + '" y1="' + p0.y + '" x2="' + c.x + '" y2="' + c.y + '"/><circle cx="' + c.x + '" cy="' + c.y + '" r="7" data-whisk="' + k + '" data-id="' + sl.id + '"><title>тяните, чтобы изменить изгиб; двойной щелчок — как было</title></circle>';
+        });
+      }
+    }
+    if (whiskG.innerHTML !== wh) whiskG.innerHTML = wh;
     let html = '';
     if (prefs.gunThreads) {
       all('gun').forEach(g => {
@@ -1190,6 +1321,7 @@
       { m: 'snyder', t: '15 битов Снайдера', d: 'Отдельная рамка под этой: пятнадцать опорных точек по актам, у каждой — что она значит.' }, '-',
       { m: 'cocheck', t: 'проверить эпизод' }, { m: 'costuck', t: 'застрял с эпизодом…' }, '-'];
     if (f.ep) items.push({ m: 'go', t: 'открыть эпизод в тексте' });
+    if ((f.view || 'free') === 'free') items.push({ m: 'align', t: 'выровнять отступы между карточками', d: 'В каждом ряду — одинаковое расстояние, чтобы были видны подписи связей.' });
     items.push({ m: 'fit', t: 'показать рамку целиком' }, { m: 'del', t: 'удалить рамку (карточки останутся)', danger: true });
     pop(el, menu(items), b => {
       const m = b.dataset.m, [k, v] = m.split(':');
@@ -1208,6 +1340,7 @@
       if (m === 'costuck') openCoach('stuck', f.id);
       if (m === 'go') { close(); const ep = +f.ep; $$('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep)); loadEpisode(ep); }
       if (m === 'fit') fitTo(boxOf(f), 1.2, true);
+      if (m === 'align') alignRows(cardsIn(f.id).map(c => c.id));
       if (m === 'del') act(() => { cardsIn(f.id).forEach(c => patch(c.id, { frame: '' })); remove(f.id); });
     });
   }
@@ -1216,13 +1349,14 @@
       ? [{ h: 'смысл перехода' }, ...Object.keys(SENSE).map(k => ({ m: 'sense:' + k, t: SENSE[k], on: (l.sense || 'therefore') === k }))]
       : [{ h: 'вид нити' }, ...Object.keys(TYPE).map(k => ({ m: 'type:' + k, t: TYPE[k], on: (l.type || 'other') === k }))];
     pop(at, menu(items) + '<div class="bd-pop-new"><input type="text" placeholder="подпись" maxlength="80" value="' + esc(l.label || '') + '" aria-label="подпись связи"><button type="button" data-m="label" data-enter>ок</button></div>' +
-      menu(['-', { m: 'del', t: 'удалить связь', danger: true }]),
+      menu(['-', { h: 'изгиб — тяните за кружки на концах «усов»' }, l.c1 || l.c2 ? { m: 'bend', t: 'вернуть изгиб как было' } : null, { m: 'del', t: 'удалить связь', danger: true }].filter(Boolean)),
       b => {
         const [k, v] = (b.dataset.m || '').split(':');
         if (k === 'sense') act(() => patch(l.id, { sense: v }));
         if (k === 'type') act(() => patch(l.id, { type: v }));
         if (k === 'label') act(() => patch(l.id, { label: $('.bd-pop-new input', popEl).value.trim() }));
         if (k === 'del') act(() => remove(l.id));
+        if (k === 'bend') act(() => patch(l.id, { c1: null, c2: null }));
         hidePop();
       }, { noFocus: true });
   }
@@ -1321,6 +1455,10 @@
     side.innerHTML = sideHead('Как устроена доска') + '<dl class="bd-help">' +
       '<dt>Двойной щелчок по полю</dt><dd>новая карточка сцены (внутри рамки — в этом эпизоде)</dd>' +
       '<dt>Тянуть за поле</dt><dd>двигать доску; колесо или два пальца — тоже. <kbd>Ctrl</kbd> + колесо или щипок — масштаб</dd>' +
+      '<dt><kbd>Shift</kbd> + тянуть по пустому месту</dt><dd>выделить несколько карточек рамкой; <kbd>Shift</kbd> + щелчок — добавить к выделению, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
+      '<dt>Перенос карточки</dt><dd>прилипает к ровному отступу от соседей и к их краям. <kbd>Alt</kbd> — без прилипания. Меню рамки → «выровнять отступы» разложит ряды ровно</dd>' +
+      '<dt>Изгиб связи</dt><dd>щёлкните по связи — у неё появятся «усы»: тяните кружки. Двойной щелчок по кружку — как было</dd>' +
+      '<dt>Персонажи</dt><dd>метки в строке «кто»: перетащите на другую карточку — скопируется, на пустое место — уберётся, внутри карточки — первым станет тот, чья сцена</dd>' +
       '<dt>Точка на краю карточки или плашки</dt><dd>потяните к другой: между сценами — стрелка со смыслом, между плашками — нить</dd>' +
       '<dt>Шесть точек у плашки</dt><dd>перетащить: внутри карточки, в другую карточку или на поле</dd>' +
       '<dt>Ружьё</dt><dd>меню плашки → «ружьё…»: заряд, напоминание, выстрел. Все ружья и замечания — кнопка «ружья»</dd>' +
@@ -1510,7 +1648,7 @@
       if (!c.from && !c.to) add('Нет сдвига: не записано, что было и что стало.', [], { a: 'field', f: 'from' });
       else if (c.from && c.to && c.from.trim().toLowerCase() === c.to.trim().toLowerCase()) add('Было и стало совпадают: сцена ничего не меняет?', [], { a: 'field', f: 'to' });
       if (!platesOf(c).some(p => p.k === 'gcd' && p.goal)) add('Не записано, чего герой хочет в сцене.', [], { a: 'gcd' });
-      if (!(c.who && c.who.length)) add('Не указано, кто в сцене.', [], { a: 'field', f: 'who' });
+      if (!(c.who && c.who.length)) add('Не указано, кто в сцене.', [], { a: 'field', f: 'whoadd' });
       if (chainBroken(c)) add(HINT_TEXT.chain[1], [c.id]);
       const uf = findCards('unfilmable', s); if (uf.length) add('Есть описания, которые не снять («понимает», «чувствует»).', uf);
       platesOf(c).forEach(p => (p.marks || []).forEach(m => { const g = get(m.g); if (g) { const w = gunInfo(g).warn; if (w.length) add('Ружьё «' + (g.name || '…') + '»: ' + w.join(', '), [p.id]); } }));
@@ -1702,7 +1840,7 @@
     const host = f.closest('[data-id]'), e = host && get(host.dataset.id);
     if (!e) return null;
     const k = f.dataset.f;
-    if (e.t === 'card') return isTplCard(e) ? null : ['title', 'place', 'who', 'from', 'to'].includes(k) ? k : null;
+    if (e.t === 'card') return isTplCard(e) ? null : k === 'whoadd' ? 'who' : ['title', 'place', 'from', 'to'].includes(k) ? k : null;
     if (e.t === 'plate') {
       const c = e.card && get(e.card);
       if (c && isTplCard(c)) return null;
@@ -1819,9 +1957,18 @@
     if (!f || !host) return;
     const k = f.dataset.f;
     let v = f.textContent;
-    if (k === 'who' && get(host.dataset.id) && get(host.dataset.id).t === 'card') v = v.split(',').map(x => x.trim()).filter(Boolean);
+    if (k === 'whoadd') { if (v.includes(',')) commitWho(f); return; }
     patch(host.dataset.id, { [k]: v });
   });
+  function commitWho(f) {
+    const c = get(f.closest('[data-id]').dataset.id), names = f.textContent.split(',').map(x => x.trim()).filter(Boolean);
+    f.textContent = '';
+    if (!c || !names.length) return;
+    const who = (c.who || []).slice();
+    names.forEach(nm => { if (!who.some(w => w.toLowerCase() === nm.toLowerCase())) who.push(nm); });
+    act(() => patch(c.id, { who }));
+  }
+  layer.addEventListener('focusout', e => { const f = e.target.closest && e.target.closest('[data-f=whoadd]'); if (f && f.textContent.trim()) commitWho(f); });
   layer.addEventListener('paste', e => {
     if (!e.target.closest('[data-f]')) return;
     e.preventDefault();
@@ -1831,6 +1978,11 @@
   layer.addEventListener('keydown', e => {
     const f = e.target.closest('[data-f]');
     if (!f) return;
+    if (f.dataset.f === 'whoadd') {
+      if (e.key === 'Enter') { e.preventDefault(); commitWho(f); return; }
+      if (e.key === 'Backspace' && !f.textContent) { const c = get(f.closest('[data-id]').dataset.id); if (c && (c.who || []).length) { e.preventDefault(); act(() => patch(c.id, { who: c.who.slice(0, -1) })); } return; }
+      if (e.key === 'Escape') { f.textContent = ''; f.blur(); e.stopPropagation(); return; }
+    }
     if (e.key === 'Escape') { f.blur(); e.stopPropagation(); }
     if (e.key === 'Enter' && !e.shiftKey && f.tagName === 'SPAN') { e.preventDefault(); f.blur(); }
   });
@@ -1858,6 +2010,16 @@
     }
     const t = e.target;
     const w = toWorld(e.clientX, e.clientY);
+    const wk = t.closest && t.closest('[data-whisk]');
+    if (wk) {
+      // двойной щелчок по усу — изгиб как было (dblclick при захвате указателя сюда не доходит)
+      const now = Date.now(), key = wk.dataset.id + wk.dataset.whisk;
+      if (lastWhisk.k === key && now - lastWhisk.t < 400) { lastWhisk.t = 0; e.preventDefault(); act(() => patch(wk.dataset.id, { ['c' + wk.dataset.whisk]: null })); return; }
+      lastWhisk.k = key; lastWhisk.t = now;
+    }
+    if (wk) { const l = get(wk.dataset.id); if (l) { drag = { kind: 'whisk', id: l.id, h: wk.dataset.whisk, start: clone(l), moved: false }; e.preventDefault(); vp.setPointerCapture(e.pointerId); } return; }
+    const tg = t.closest('.bd-tag');
+    if (tg && !t.closest('.bd-tag-x')) { drag = { kind: 'tag', name: tg.dataset.tag, from: tg.closest('.bd-card').dataset.id, el: tg, ox: e.clientX, oy: e.clientY, moved: false }; e.preventDefault(); vp.setPointerCapture(e.pointerId); return; }
     // поле в шапке карточки или рамки, ещё не в правке: потянули — двигаем карточку, щёлкнули — правим текст
     const hf = t.closest('.bd-card-h [data-f], .bd-meta [data-f], .bd-frame-h [data-f]');
     const pendingField = hf && document.activeElement !== hf ? hf : null;
@@ -1889,7 +2051,7 @@
       if (!sel.has(c.id)) select(c.id, e.shiftKey);
       const ids = [...sel].filter(id => get(id) && (get(id).t === 'card' || (get(id).t === 'plate' && !get(id).card)));
       const b0 = boxOf(c);
-      drag = { kind: 'move', ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: x.x || 0, y: bb ? bb.y : (x.y || 0) }; }) };
+      drag = { kind: 'move', lead: c.id, ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: x.x || 0, y: bb ? bb.y : (x.y || 0), fr: x.frame || '' }; }) };
       ids.forEach(id => { dragIds.add(id); const nn = nodes.get(id); if (nn) nn.classList.add('is-lifted'); });
     } else if (host && host.classList.contains('bd-frame') && t.closest('.bd-frame-h')) {
       const f = get(host.dataset.id);
@@ -1901,6 +2063,12 @@
       if (!e.shiftKey) { if (sel.size) select(null); }
       const ae = document.activeElement; // щелчок по пустому полю заканчивает правку текста
       if (ae && ae.closest && ae.closest('.bd-layer [data-f]')) ae.blur();
+      if (e.shiftKey) { // Shift + тянуть по пустому месту — рамка выделения
+        drag = { kind: 'marquee', sx: w.x, sy: w.y, base: new Set(sel) };
+        drag.moved = false;
+        e.preventDefault(); vp.setPointerCapture(e.pointerId);
+        return;
+      }
       drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       vp.classList.add('is-panning');
     }
@@ -1912,6 +2080,7 @@
   });
   function moveGhost(d, e) { d.ghost.style.left = (e.clientX - d.ox) + 'px'; d.ghost.style.top = (e.clientY - d.oy) + 'px'; }
   let moveQ = 0;
+  const lastWhisk = { k: '', t: 0 };
   vp.addEventListener('pointermove', e => {
     const w = toWorld(e.clientX, e.clientY);
     cursor.x = w.x; cursor.y = w.y; cursor.on = true;
@@ -1926,7 +2095,39 @@
       return;
     }
     if (drag.field && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 5) return;
+    if (drag.kind === 'tag') {
+      if (!drag.moved && Math.hypot(e.clientX - drag.ox, e.clientY - drag.oy) < 4) return;
+      if (!drag.ghost) {
+        const r = drag.el.getBoundingClientRect();
+        drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('bd-ghost', 'bd-tag-ghost');
+        drag.dx = e.clientX - r.left; drag.dy = e.clientY - r.top;
+        root.appendChild(drag.ghost); drag.el.classList.add('is-dragging');
+      }
+      drag.moved = true;
+      drag.ghost.style.left = (e.clientX - drag.dx) + 'px'; drag.ghost.style.top = (e.clientY - drag.dy) + 'px';
+      $$('.is-target', layer).forEach(n => n.classList.remove('is-target'));
+      const cn = document.elementFromPoint(e.clientX, e.clientY), card = cn && cn.closest('.bd-card');
+      if (card && card.dataset.id !== drag.from) card.classList.add('is-target');
+      vp.classList.toggle('is-tag-out', !card);
+      return;
+    }
     drag.moved = true;
+    if (drag.kind === 'whisk') {
+      const l = get(drag.id), a = anchor(l.a), b = anchor(l.b);
+      if (!a || !b) return;
+      const q = pathBetween(a, b, null), p0 = drag.h === '1' ? q.p1 : q.p2;
+      els.set(l.id, Object.assign({}, l, { ['c' + drag.h]: { x: Math.round(w.x - p0.x), y: Math.round(w.y - p0.y) } }));
+      cancelAnimationFrame(moveQ); moveQ = requestAnimationFrame(drawLinks);
+      return;
+    }
+    if (drag.kind === 'marquee') {
+      const x = Math.min(drag.sx, w.x), y = Math.min(drag.sy, w.y), mw = Math.abs(w.x - drag.sx), mh = Math.abs(w.y - drag.sy);
+      guideEl.innerHTML = '<i class="bd-marquee" style="left:' + x + 'px;top:' + y + 'px;width:' + mw + 'px;height:' + mh + 'px"></i>';
+      sel.clear(); drag.base.forEach(id => sel.add(id));
+      [...all('card'), ...all('plate').filter(p => !p.card)].forEach(el => { const bb = boxOf(el); if (bb && bb.x < x + mw && bb.x + bb.w > x && bb.y < y + mh && bb.y + bb.h > y) sel.add(el.id); });
+      cancelAnimationFrame(moveQ); moveQ = requestAnimationFrame(() => changed(true));
+      return;
+    }
     if (drag.kind === 'pan') { view.x = drag.vx + e.clientX - drag.sx; view.y = drag.vy + e.clientY - drag.sy; applyView(); return; }
     if (drag.kind === 'link') {
       const a = anchor(drag.from); if (!a) return;
@@ -1951,7 +2152,10 @@
       return;
     }
     if (drag.kind === 'move') {
-      const dx = w.x - drag.sx, dy = w.y - drag.sy;
+      let dx = w.x - drag.sx, dy = w.y - drag.sy;
+      const sn = e.altKey ? null : snapMove(drag, dx, dy);
+      if (sn) { dx += sn.dx; dy += sn.dy; }
+      guideEl.innerHTML = sn ? sn.html : '';
       drag.start.forEach(s => { const x = get(s.id); if (x) els.set(s.id, Object.assign({}, x, { x: Math.round(s.x + dx), y: Math.round(s.y + dy) })); });
       cancelAnimationFrame(moveQ); moveQ = requestAnimationFrame(render);
     }
@@ -1964,8 +2168,43 @@
     $$('.is-lifted', layer).forEach(n => n.classList.remove('is-lifted'));
     vp.classList.remove('is-panning');
     $$('.is-target', layer).forEach(n => n.classList.remove('is-target'));
+    guideEl.innerHTML = '';
+    vp.classList.remove('is-tag-out');
     if (!d) return;
     if (d.kind === 'pinch') return;
+    if (d.kind === 'marquee') { changed(true); updateSelBar(); return; }
+    if (d.kind === 'whisk') {
+      if (!d.moved) return;
+      const cur = els.get(d.id);
+      els.set(d.id, d.start);
+      act(() => patch(d.id, { c1: cur.c1 || null, c2: cur.c2 || null }));
+      return;
+    }
+    if (d.kind === 'tag') {
+      if (d.ghost) d.ghost.remove();
+      d.el.classList.remove('is-dragging');
+      if (!d.moved) return;
+      const cn = document.elementFromPoint(e.clientX, e.clientY), cardN = cn && cn.closest('.bd-card');
+      const src = get(d.from);
+      if (!src) return;
+      if (cardN && cardN.dataset.id !== d.from) {
+        const c = get(cardN.dataset.id);
+        if ((c.who || []).some(x => x.toLowerCase() === d.name.toLowerCase())) { toast('«' + d.name + '» уже в этой сцене'); return; }
+        act(() => patch(c.id, { who: (c.who || []).concat(d.name) }));
+        toast('«' + d.name + '» скопирован в сцену «' + (c.title || 'без названия') + '»', () => undo());
+      } else if (cardN) {
+        // на ту же карточку — поменять порядок: первым идёт тот, чья сцена
+        const tags = $$('.bd-tag', cardN).filter(x => x !== d.el);
+        let i = tags.findIndex(x => { const r = x.getBoundingClientRect(); return e.clientY < r.top || (e.clientY < r.bottom && e.clientX < r.left + r.width / 2); });
+        if (i < 0) i = tags.length;
+        const order = tags.map(x => x.dataset.tag); order.splice(i, 0, d.name);
+        act(() => patch(src.id, { who: order }));
+      } else {
+        act(() => patch(src.id, { who: (src.who || []).filter(x => x !== d.name) }));
+        toast('«' + d.name + '» убран из сцены «' + (src.title || 'без названия') + '»', () => undo());
+      }
+      return;
+    }
     if (d.field && !d.moved) { // щелчок по тексту — правка с курсором в месте щелчка
       d.field.focus();
       const rng = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
@@ -2020,15 +2259,17 @@
     }
     if (d.kind === 'move' && d.moved) {
       // положение — в общий журнал; карточка попала в рамку — теперь её
-      act(() => d.start.forEach(s => {
+      const moving = new Set(d.ids), touched = new Set();
+      act(() => { d.start.forEach(s => {
         const x = els.get(s.id); if (!x) return;
         const prev = Object.assign({}, x, { x: s.x, y: s.y });
         els.set(s.id, prev);
         const p = { x: x.x, y: x.y };
         if (x.t === 'card' && !d.frame) {
           const n = nodes.get(x.id), h = n ? n.offsetHeight : 160;
-          const f = frameAt(x.x + (x.w || CARD_W) / 2, x.y + Math.min(h, 120) / 2);
+          const f = frameFor(x, h, s.fr, moving);
           p.frame = f ? f.id : '';
+          if (p.frame) touched.add(p.frame);
           if (f && (f.view || 'free') !== 'free' && f._lanes) {
             const lane = (f._lanes.list || []).find(l => x.y + 30 >= l.y0 && x.y + 30 < l.y1);
             if (lane) {
@@ -2039,7 +2280,7 @@
           }
         }
         patch(s.id, p);
-      }));
+      }); growFrames(touched); });
     }
   }
   // поле не прокручивается — только сдвигается (браузер иногда прокручивает его к фокусу)
@@ -2057,6 +2298,8 @@
     else { view.x -= e.deltaX * (e.deltaMode ? 20 : 1); view.y -= e.deltaY * (e.deltaMode ? 20 : 1); applyView(); }
   }, { passive: false });
   vp.addEventListener('dblclick', e => {
+    const un = document.elementFromPoint(e.clientX, e.clientY);
+    if (un && un.closest && un.closest('[data-whisk], .bd-tag, .bd-selbar')) return; // у усов свой двойной щелчок
     const under = document.elementFromPoint(e.clientX, e.clientY);
     if (!under || under.closest('.bd-card, .bd-plate, [data-f], button, .bd-frame-h, .bd-l')) return;
     const w = toWorld(e.clientX, e.clientY);
@@ -2082,6 +2325,9 @@
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
     if (a === 'coach') { if (!side.hidden && side.dataset.panel === 'coach') closeSide(); else openCoach(coach.tab); }
     if (a === 'copath') openCoach('path');
+    if (a === 'selalign') alignRows([...sel]);
+    if (a === 'seldel') deleteIds([...sel].filter(id => get(id)));
+    if (a === 'selnone') select(null);
     if (a === 'more') moreMenu(b);
     if (a === 'import') { b.disabled = true; importAll().finally(() => { b.disabled = false; }); }
     if (a === 'zin' || a === 'zout') {
@@ -2091,6 +2337,7 @@
     }
     if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
     if (!el) return;
+    if (a === 'tagdel') { const nm = b.closest('.bd-tag').dataset.tag; act(() => patch(el.id, { who: (el.who || []).filter(x => x !== nm) })); }
     if (a === 'cmenu') cardMenu(el, b);
     if (a === 'pmenu') plateMenu(el, b);
     if (a === 'fmenu') frameMenu(el, b);
@@ -2117,6 +2364,7 @@
     const typing = e.target.closest && e.target.closest('input, textarea, [contenteditable=true], [contenteditable=plaintext-only]');
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA' && !typing) { e.preventDefault(); sel.clear(); [...all('card'), ...all('plate').filter(p => !p.card)].forEach(x => sel.add(x.id)); changed(true); return; }
     if (e.key === 'Escape') { if (!tipEl.hidden && e.target.closest && e.target.closest('[data-f]')) tipHide(); if (!popEl.hidden) hidePop(); else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();

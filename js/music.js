@@ -46,15 +46,20 @@
     for (const a of albums) { const t = a.tracks.find(x => x.id === id); if (t) return { a, t }; }
     return null;
   }
+  // обложка — всегда строка-адрес (раньше в альбом мог попасть объект)
+  function fixAlbums(list) {
+    (list || []).forEach(a => { if (typeof a.cover !== 'string') a.cover = a.cover && typeof a.cover.url === 'string' ? a.cover.url : ''; if (!Array.isArray(a.tracks)) a.tracks = []; });
+    return list || [];
+  }
   async function load() {
     const k = getReaderKey(W.id), tok = getToken();
     const url = API_URL + '?action=music&w=' + encodeURIComponent(W.id) + (k ? '&key=' + encodeURIComponent(k) : '') + (tok ? '&token=' + encodeURIComponent(tok) : '') + '&t=' + Date.now();
     const cacheKey = 'np-music@' + W.id;
-    try { const c = JSON.parse(localStorage.getItem(cacheKey) || 'null'); if (c && c.albums) { albums = c.albums; rev = c.rev || 0; render(); } } catch (e) {}
+    try { const c = JSON.parse(localStorage.getItem(cacheKey) || 'null'); if (c && c.albums) { albums = fixAlbums(c.albums); rev = c.rev || 0; render(); } } catch (e) {}
     try {
       const r = await fetch(url).then(x => x.json());
       if (r && r.ok) {
-        if (!dirty) { albums = r.albums || []; rev = r.rev || 0; }
+        if (!dirty) { albums = fixAlbums(r.albums); rev = r.rev || 0; }
         try { localStorage.setItem(cacheKey, JSON.stringify({ albums: r.albums, rev: r.rev })); } catch (e) {}
         render();
       } else if (r && r.error === 'draft') { location.href = location.pathname; }
@@ -124,7 +129,7 @@
     const acc = (a && a.accent) || '#d4af37';
     root.style.setProperty('--mu-acc', acc);
     bg.style.setProperty('--mu-acc', acc);
-    const cover = a && a.cover;
+    const cover = a && typeof a.cover === 'string' ? a.cover : '';
     bg.classList.toggle('has-cover', !!cover);
     bg.style.backgroundImage = cover ? 'url("' + cover.replace(/"/g, '%22') + '")' : '';
   }
@@ -322,6 +327,11 @@
     render();
     window.scrollTo(0, 0);
     view.focus({ preventScroll: true });
+    if (focusNew && route.t === focusNew) {
+      const el = $('.mu-song .mu-title', view);
+      if (el && el.isContentEditable) { el.focus(); const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); }
+    }
+    focusNew = '';
   }
   window.addEventListener('hashchange', () => { if (root && !root.hidden) readRoute(); });
 
@@ -336,7 +346,7 @@
     updateDock();
   }
 
-  const coverHtml = (a, cls) => a.cover
+  const coverHtml = (a, cls) => typeof a.cover === 'string' && a.cover
     ? '<img class="' + cls + '" src="' + esc(a.cover) + '" alt="Обложка альбома «' + esc(a.title) + '»" crossorigin="anonymous" decoding="async">'
     : '<div class="' + cls + ' mu-nocover" aria-hidden="true"><span>' + esc((a.title || '?').slice(0, 1)) + '</span></div>';
   const albumMeta = a => {
@@ -391,9 +401,9 @@
       '<article class="mu-album' + (curA && !audio.paused ? ' is-spinning' : '') + '">' +
         '<div class="mu-album-nav">' + (albums.length > 1 || ed ? back('все альбомы', '#/') : back('все произведения', location.pathname)) + '</div>' +
         '<div class="mu-album-art">' +
-          '<div class="mu-sleeve mu-sleeve--big">' + coverHtml(a, 'mu-cover') + '<span class="mu-disc" aria-hidden="true"></span></div>' +
-          (ed ? '<div class="mu-cover-tools"><button type="button" class="mu-tool" data-do="cover">' + (a.cover ? 'сменить обложку' : 'добавить обложку') + '</button>' +
-            (a.cover ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
+          '<div class="mu-sleeve mu-sleeve--big' + (coverBusy === a.id ? ' is-uploading' : '') + '">' + coverHtml(a, 'mu-cover') + '<span class="mu-disc" aria-hidden="true"></span>' + (coverBusy === a.id ? '<span class="mu-cover-busy" role="status">загружаю на Диск…</span>' : '') + '</div>' +
+          (ed ? '<div class="mu-cover-tools"><button type="button" class="mu-tool" data-do="cover"' + (coverBusy === a.id ? ' disabled' : '') + '>' + (a.cover ? 'сменить обложку' : 'добавить обложку') + '</button>' +
+            (a.cover && coverBusy !== a.id ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
         '</div>' +
         '<div class="mu-album-body">' +
           (ed && a.draft && window.DraftUI ? '<div class="mu-draft">' + DraftUI.chip('mu-dchip', 'альбом не опубликован', 'Альбом слышите только вы', 'Опубликовать альбом', ' data-do="album-pub"') + '</div>' : '') +
@@ -565,6 +575,7 @@
       i.click();
     });
   }
+  let coverBusy = '', focusNew = '';
   async function setCover(a) {
     const file = await pickFile('image/*');
     if (!file) return;
@@ -572,11 +583,16 @@
     const img = new Image();
     img.onload = () => { a.accent = accentFrom(img) || a.accent; };
     img.src = local;
-    a.cover = local; render();
+    const prev = a.cover;
+    a.cover = local; coverBusy = a.id; render();
     status('обложка загружается на Диск…', 'wait');
-    const url = await driveImage(local, 'обложка ' + a.title).catch(() => null);
-    if (!url || /^data:/.test(url)) { toast('Обложка не загрузилась на Диск. Попробуйте ещё раз.'); a.cover = ''; render(); status('', ''); return; }
+    // driveImage отдаёт { ok, url }: в альбом идёт только адрес
+    const r = await driveImage(local, 'обложка ' + a.title).catch(() => null);
+    const url = r && typeof r.url === 'string' ? r.url : '';
+    coverBusy = '';
+    if (!url || /^data:/.test(url)) { toast('Обложка не загрузилась на Диск. Попробуйте ещё раз.'); a.cover = prev || ''; render(); status('', ''); return; }
     a.cover = url; changed(true);
+    toast('Обложка сохранена');
   }
   async function uploadAudio(t, file) {
     if (!file) return;
@@ -616,7 +632,11 @@
     if ((d === 'album-pub' || d === 'album-hide') && a) { setAlbumDraft(a, d === 'album-hide'); return; }
     if (d === 'cover' && a) { setCover(a); return; }
     if (d === 'cover-del' && a) { a.cover = ''; a.accent = ''; changed(true); return; }
-    if (d === 'track-add' && a) { const t = { id: uid('t'), title: 'Новая песня', dur: 0, audio: null, desc: '', lyrics: '', sync: null }; a.tracks.push(t); changed(false); go('t', t.id); return; }
+    if (d === 'track-add' && a) { const t = { id: uid('t'), title: 'Новая песня', dur: 0, audio: null, desc: '', lyrics: '', sync: null }; a.tracks.push(t); changed(false); go('t', t.id);
+      // название сразу в правке — видно, что песня появилась, и можно печатать
+      focusNew = t.id;
+      toast('Песня добавлена — впишите название');
+      return; }
     if (d === 'album-left' && a) { const i = albums.indexOf(a); if (i > 0) { albums.splice(i, 1); albums.splice(i - 1, 0, a); changed(true); toast('Альбом в дискографии на место раньше'); } return; }
     if (d === 'album-del' && a) {
       confirmBox($('.mu-confirm', view), 'Удалить альбом «' + a.title + '» и все его песни? Файлы со звуком останутся на Диске.', 'Удалить альбом', () => {
