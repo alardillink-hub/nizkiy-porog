@@ -892,7 +892,7 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
 // чужое оформление; жирный, курсив и зачёркнутый из вставки становятся своими.
 // Эффекты, картинки, видео и проигрыватели не трогаются.
 const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title, .scene-label';
-const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, ' +
+const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, .sd-mark, ' +
   '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]';
 const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background(-[a-z-]+)?|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
 function normalizeScene(root) {
@@ -1036,7 +1036,7 @@ function pasteToLines(html, text) {
     if (n.nodeType === 3) return esc(n.data.replace(/[\s ]+/g, ' '));
     if (n.nodeType !== 1) return '';
     const tag = n.tagName;
-    if (SKIP.test(tag) || n.classList.contains('rate-wrap') || n.classList.contains('bookmark-ribbon')) return '';
+    if (SKIP.test(tag) || n.classList.contains('rate-wrap') || n.classList.contains('bookmark-ribbon') || n.classList.contains('sd-mark')) return '';
     if (tag === 'BR') return LB;
     if (n.classList.contains('footnote') && n.dataset.note !== undefined) { // сноска с сайта — без «запечённого» вида
       const c = n.cloneNode(true);
@@ -1486,7 +1486,7 @@ function renderScenes() {
         '<p class="soon-line">Сцена ещё пишется. Скоро здесь будет текст.</p></div>';
     } else if (scene.html != null) {
       page.innerHTML = scene.html;
-      page.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      page.querySelectorAll('.rate-wrap, .bookmark-ribbon, .sd-mark, .local-glitch, canvas').forEach(el => el.remove());
       // проигрыватель без трека (заглушка «демо» из первой версии) — убрать вместе с пустой рамкой
       page.querySelectorAll('.player').forEach(pl => {
         const a = pl.querySelector('audio');
@@ -1724,7 +1724,7 @@ function serializeEpisode(ep) {
     const pages = [...document.querySelectorAll('.scene-page')];
     return pages.map(page => {
       const clone = page.cloneNode(true);
-      clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
+      clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .sd-mark, .local-glitch, canvas').forEach(el => el.remove());
       // подсветка обсуждений читателей и служебные классы эффектов — не часть текста
       clone.querySelectorAll('.cm-anchor').forEach(el => el.replaceWith(...el.childNodes));
       clone.querySelectorAll('.glx-live, .fx-editing, .cm-has').forEach(el => el.classList.remove('glx-live', 'fx-editing', 'cm-has'));

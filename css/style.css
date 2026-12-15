@@ -2595,26 +2595,59 @@ html[data-theme="light"] { --draft: #575184; --draft-line: rgba(87, 81, 132, 0.4
 }
 .soon-tag { margin-left: 0.6rem; font-size: 0.78em; font-style: italic; font-weight: 400; color: var(--text-dim); white-space: nowrap; }
 
-/* полоса над текстом у автора */
-#draft-bar {
-  /* над нижней строкой редактора («отменить · сохранено · выйти») — там же, где статус правок */
-  position: fixed; z-index: 108; bottom: calc(1.2rem + 48px); left: 50%; translate: -50% 0;
-  display: flex; align-items: center; gap: 0.75rem; width: max-content; max-width: calc(100vw - 1.5rem);
-  padding: 0.4rem 0.4rem 0.4rem 0.85rem; font-size: 0.8rem; line-height: 1.3; color: var(--draft);
-  background: var(--draft-bg); border: 1px dashed var(--draft-line); border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+/* «не видно читателям»: иконка-глаз, при наведении — пояснение и «Опубликовать» */
+.dchip { position: relative; display: inline-flex; align-items: center; font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; user-select: none; -webkit-user-select: none; }
+.dc-ico {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  color: var(--draft); background: none; border: 1px dashed var(--draft-line); border-radius: 50%; cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
 }
-#draft-bar[hidden], .dr-toast[hidden] { display: none; }
-.db-mark { flex: none; width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; }
-.db-t { min-width: 0; }
-.db-pub {
-  flex: none; padding: 0.35rem 0.75rem; font: inherit; font-size: 0.78rem; font-weight: 700;
-  color: var(--draft-bg); background: var(--draft); border: 0; border-radius: 4px; cursor: pointer;
-  transition: filter 0.15s;
+.dchip:hover .dc-ico, .dchip.is-open .dc-ico, .dc-ico:focus-visible { background: var(--draft-bg); border-style: solid; border-color: var(--draft); outline: none; }
+.dc-pop {
+  position: absolute; z-index: 5; display: flex; align-items: center; gap: 0.7rem; width: max-content; max-width: min(26rem, 80vw);
+  padding: 0.35rem 0.35rem 0.35rem 0.8rem; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 0.8rem; line-height: 1.3; color: var(--draft);
+  background: var(--draft-bg); border: 1px solid var(--draft-line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.15s ease, visibility 0s linear 0.15s;
 }
-.db-pub:hover { filter: brightness(1.12); }
-.db-pub:focus-visible { outline: 2px solid var(--draft); outline-offset: 2px; }
-.db-pub:disabled { opacity: 0.6; cursor: default; }
+/* мостик, чтобы мышь доходила до кнопки, не теряя наведения */
+.dc-pop::before { content: ''; position: absolute; }
+.dchip:hover .dc-pop, .dchip:focus-within .dc-pop, .dchip.is-open .dc-pop { opacity: 1; visibility: visible; pointer-events: auto; transition-delay: 0s; }
+.dc-pub {
+  flex: none; padding: 0.3rem 0.7rem; font: inherit; font-size: 0.78rem; font-weight: 700;
+  color: var(--draft-bg); background: var(--draft); border: 0; border-radius: 4px; cursor: pointer; transition: filter 0.15s;
+}
+.dc-pub:hover { filter: brightness(1.12); }
+.dc-pub:focus-visible { outline: 2px solid var(--draft); outline-offset: 2px; }
+.dc-pub:disabled { opacity: 0.6; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .dc-pop { transition: none; } }
+
+/* в нижней строке редактора: первым слева, пояснение — над строкой */
+#draft-chip { display: inline-flex; padding: 0 0.2rem 0 0.1rem; margin-right: 0.15rem; border-right: 1px solid var(--np-line-strong); }
+#draft-chip[hidden] { display: none; }
+#draft-chip .dc-ico { width: 28px; height: 28px; margin-right: 0.3rem; }
+#draft-chip .dc-pop { left: -0.35rem; bottom: calc(100% + 12px); }
+#draft-chip .dc-pop::before { left: 0; right: 0; top: 100%; height: 14px; }
+/* общие стили кнопок нижней строки не должны перебивать пометку */
+#undo-bar #draft-chip .dc-ico { display: grid; min-height: 0; padding: 0; color: var(--draft); border-radius: 50%; }
+#undo-bar #draft-chip .dc-ico:hover, #undo-bar #draft-chip .dchip:hover .dc-ico { background: var(--draft-bg); }
+#undo-bar #draft-chip .dc-pub { display: inline-block; min-height: 0; font-weight: 700; padding: 0.3rem 0.7rem; color: var(--draft-bg); background: var(--draft); border-radius: 4px; }
+#undo-bar #draft-chip .dc-pub:hover { background: var(--draft); }
+.dc-t { white-space: nowrap; }
+@media (max-width: 520px) { .dc-t { white-space: normal; } }
+#title-screen > #draft-chip { position: absolute; z-index: 3; bottom: 1rem; left: 1.2rem; border: 0; padding: 0; }
+#title-screen > #draft-chip .dc-pop { left: 0; }
+#title-screen:has(> #draft-chip:not([hidden])) .title-home { left: 3.4rem; }
+
+/* у скрытой сцены: на правом поле у заголовка (левое занято «+» строк, пометками и закладкой),
+   пояснение раскрывается вправо, не заслоняя текст */
+body.editor-mode .scene-inner[data-draft="1"] { position: relative; }
+.sd-mark { position: absolute; z-index: 4; left: calc(100% + 1.4rem); top: 0.1rem; }
+.sd-mark .dc-pop { left: calc(100% + 8px); top: 50%; translate: 0 -50%; }
+.sd-mark .dc-pop::before { right: 100%; top: 0; bottom: 0; width: 10px; }
+@media (max-width: 900px) {
+  /* поля нет — пометка над заголовком, пояснение вправо */
+  .sd-mark { position: relative; left: auto; top: auto; display: flex; width: max-content; margin-bottom: 0.6rem; }
+}
 
 /* подсказка с «Отменить» */
 .dr-toast {
@@ -2657,9 +2690,8 @@ html[data-theme="light"] { --draft: #575184; --draft-line: rgba(87, 81, 132, 0.4
 .mu-tile.is-soon .mu-tile-title { color: var(--text-dim); }
 .mu-tile.is-soon .soon-tag { margin-left: 0; }
 .mu-tile.is-draft .mu-sleeve { outline: 1px dashed var(--draft-line); outline-offset: 5px; }
-.mu-draft {
-  display: flex; align-items: center; gap: 0.75rem; margin: 0 0 1.4rem; padding: 0.4rem 0.4rem 0.4rem 0.85rem; width: max-content; max-width: 100%;
-  font-size: 0.8rem; color: var(--draft); background: var(--draft-bg); border: 1px dashed var(--draft-line); border-radius: 6px;
-}
+.mu-draft { margin: 0 0 0.9rem; }
+.mu-dchip .dc-pop { left: calc(100% + 8px); top: 50%; translate: 0 -50%; }
+.mu-dchip .dc-pop::before { right: 100%; top: 0; bottom: 0; width: 10px; }
 .mu-tile.is-soon .soon-tag { font-size: 0.85rem; }
 body.editor-mode .ws-item.is-draft .ws-name { opacity: 0.72; }

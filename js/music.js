@@ -396,7 +396,7 @@
             (a.cover ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
         '</div>' +
         '<div class="mu-album-body">' +
-          (ed && a.draft ? '<div class="mu-draft"><span class="db-mark" aria-hidden="true"></span><span class="db-t">Альбом — черновик. Видно только вам.</span><button type="button" class="db-pub" data-do="album-pub">Опубликовать альбом</button></div>' : '') +
+          (ed && a.draft && window.DraftUI ? '<div class="mu-draft">' + DraftUI.chip('mu-dchip', 'альбом не опубликован', 'Альбом слышите только вы', 'Опубликовать альбом', ' data-do="album-pub"') + '</div>' : '') +
           '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="title" aria-label="название альбома"' : '') + '>' + esc(a.title) + '</h1>' +
           '<p class="mu-meta">' + (ed ? '<input class="mu-year" data-field="year" value="' + esc(a.year) + '" placeholder="год" maxlength="12" aria-label="год"> · ' + esc(albumMeta(a).replace(/^\d{3,4} · /, '')) : esc(albumMeta(a))) + '</p>' +
           (a.desc || ed ? '<div class="mu-desc"' + (ed ? ' contenteditable="true" data-field="desc" data-ph="Пара слов об альбоме — о чём он, как писался" aria-label="описание альбома"' : '') + '>' + cleanRich(a.desc) + '</div>' : '') +
