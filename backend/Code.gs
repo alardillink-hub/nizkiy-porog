@@ -1059,10 +1059,10 @@ function docHtml_(store) {
       const conv = htmlToLines_(stripAuthorNotes_(scene.html || ''));
       conv.lines.forEach(function (line) {
         const t = esc_(line.text);
-        if (line.kind === 'name') out.push('<p style="margin-left:2in;font-weight:bold;margin-top:8pt;margin-bottom:0;">' + t + '</p>');
-        else if (line.kind === 'paren') out.push('<p style="margin-left:1.5in;font-style:italic;margin:0 0 0 1.5in;">' + t + '</p>');
-        else if (line.kind === 'dialogue') out.push('<p style="margin-left:1in;margin-right:1in;margin-top:0;margin-bottom:6pt;">' + t + '</p>');
-        else if (line.kind === 'plaque') out.push('<p style="font-style:italic;margin-bottom:6pt;">' + t + '</p>');
+        if (line.kind === 'name') out.push('<p style="font-weight:bold;margin:8pt 0 0;">' + t + '</p>');
+        else if (line.kind === 'paren') out.push('<p style="font-style:italic;margin:0;">' + t + '</p>');
+        else if (line.kind === 'dialogue') out.push('<p style="margin:0 0 6pt;">' + t + '</p>');
+        else if (line.kind === 'plaque') out.push('<p style="margin:0 0 6pt;background-color:#f4f1e8;border:1px solid #e6e0cf;padding:5pt 8pt;">' + t + '</p>');
         else if (line.kind === 'media') out.push('<p style="color:#888888;margin-bottom:6pt;">' + t + '</p>');
         else out.push('<p style="margin-bottom:6pt;">' + t + '</p>');
       });
@@ -1234,9 +1234,11 @@ function exportHtml_(epName, scenes, whole) {
     const conv = htmlToLines_(stripAuthorNotes_(String(scene.html || '')), true);
     conv.lines.forEach(function (line) {
       const t = esc_(line.text);
-      if (line.kind === 'name') out.push('<p style="' + P + 'margin:12pt 0 0 2.2in;font-weight:bold;">' + t + '</p>');
-      else if (line.kind === 'paren') out.push('<p style="' + P + 'margin:0 1.5in 0 1.6in;font-style:italic;">' + t + '</p>');
-      else if (line.kind === 'dialogue') out.push('<p style="' + P + 'margin:0 1.4in 0 1in;">' + t + '</p>');
+      // как на сайте: имя — слева, жирным, слова — сразу под ним; табличка — плашкой
+      if (line.kind === 'name') out.push('<p style="' + P + 'margin:12pt 0 0;font-weight:bold;">' + t + '</p>');
+      else if (line.kind === 'paren') out.push('<p style="' + P + 'margin:0;font-style:italic;">' + t + '</p>');
+      else if (line.kind === 'dialogue') out.push('<p style="' + P + 'margin:0;">' + t + '</p>');
+      else if (line.kind === 'plaque') out.push('<p style="' + P + 'margin:6pt 0 0;background-color:#f4f1e8;border:1px solid #e6e0cf;padding:5pt 8pt;">' + t + '</p>');
       else out.push('<p style="' + P + 'margin:12pt 0 0;">' + t + '</p>');
     });
   });
@@ -1658,10 +1660,10 @@ function richDocHtml_(meta, episodes, comments, _) {
       if (scene.title) out.push('<h2 style="' + P + 'font-size:13pt;font-weight:bold;margin:' + (conv.label ? '0' : '22pt') + ' 0 10pt;">' + esc_(scene.title) + '</h2>');
       conv.lines.forEach(function (line) {
         const t = richInline_(line.text);
-        if (line.kind === 'name') out.push('<p style="' + P + 'margin:12pt 0 0 2.2in;font-weight:bold;">' + t + '</p>');
-        else if (line.kind === 'paren') out.push('<p style="' + P + 'margin:0 1.5in 0 1.6in;font-style:italic;">' + t + '</p>');
-        else if (line.kind === 'dialogue') out.push('<p style="' + P + 'margin:0 1.4in 0 1in;">' + t + '</p>');
-        else if (line.kind === 'plaque') out.push('<p style="' + P + 'margin:12pt 0 0;font-style:italic;">' + t + '</p>');
+        if (line.kind === 'name') out.push('<p style="' + P + 'margin:12pt 0 0;font-weight:bold;">' + t + '</p>');
+        else if (line.kind === 'paren') out.push('<p style="' + P + 'margin:0;font-style:italic;">' + t + '</p>');
+        else if (line.kind === 'dialogue') out.push('<p style="' + P + 'margin:0;">' + t + '</p>');
+        else if (line.kind === 'plaque') out.push('<p style="' + P + 'margin:6pt 0 0;background-color:#f4f1e8;border:1px solid #e6e0cf;padding:5pt 8pt;">' + t + '</p>');
         else if (line.kind === 'anote') out.push('<p style="' + G + 'color:#9a5b12;margin:14pt 0 0;border-top:1px solid #e6c9a0;padding-top:3pt;">✎ ' + esc_(line.text) + '</p>');
         else if (line.kind === 'image') out.push('<p style="margin:10pt 0 0;">' + imgTag_(line.text, 360) + '</p>');
         else if (line.kind === 'media') {
