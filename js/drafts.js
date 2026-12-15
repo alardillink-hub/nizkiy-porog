@@ -14,9 +14,9 @@
   toastEl.hidden = true;
   document.body.appendChild(toastEl);
   let toastT = 0;
-  function toast(msg, undo) {
+  function toast(msg, undo, label) {
     clearTimeout(toastT);
-    toastEl.innerHTML = '<span class="dr-toast-t">' + esc(msg) + '</span>' + (undo ? '<button type="button" class="dr-undo">Отменить</button>' : '');
+    toastEl.innerHTML = '<span class="dr-toast-t">' + esc(msg) + '</span>' + (undo ? '<button type="button" class="dr-undo">' + esc(label || 'Отменить') + '</button>' : '');
     toastEl.hidden = false;
     requestAnimationFrame(() => toastEl.classList.add('is-on'));
     const b = toastEl.querySelector('.dr-undo');

@@ -97,6 +97,14 @@ function doGet(e) {
     if (!(prm.token && checkToken_(prm.token))) return json_({ ok: false, error: 'auth' });
     return json_(listRatings_(scopeOf_(prm.scope)));
   }
+  // доска сценария: редактору и нейросети с ключом
+  if (action === 'board') return boardGet_(prm);
+  if (action === 'board_versions') return json_(boardVersionList_(prm));
+  if (action === 'board_put') {
+    let els = [];
+    try { els = JSON.parse(prm.els || '[]'); } catch (err) { return json_({ ok: false, error: 'bad_json' }); }
+    return json_(boardSync_({ ai: prm.ai, token: prm.token, scope: prm.scope, els: els, since: -1 }));
+  }
   if (action === 'status') return json_({
     ok: true,
     docBuiltAt: Number(PROPS.getProperty('DOC_BUILT_AT') || 0),
@@ -126,6 +134,10 @@ function doPost(e) {
       case 'catalog':        return json_(authed_(b, catalogOp_));
       case 'music_save':     return json_(authed_(b, saveMusic_));
       case 'publish':        return json_(authed_(b, publish_));
+      case 'board_sync':     return json_(boardSync_(b));
+      case 'board_flush':    return json_(boardFlushNow_(b));
+      case 'board_restore':  return json_(boardRestore_(b));
+      case 'board_ai':       return json_(authed_(b, boardAiOp_));
       case 'comment':        return json_(addComment_(b));
       case 'rate':           return json_(addRating_(b));
       case 'here':           return json_(presenceBeat_(b));
@@ -1003,6 +1015,7 @@ function media_(id) {
 
 function обновитьДок() {
   try { flushHistory_(); } catch (e) { console.error(e); }
+  try { boardFlushAll_(); } catch (e) { console.error(e); }
   buildDocIfDirty_(false);
 }
 function собратьДокСейчас() { PROPS.setProperty('DOC_DIRTY', '1'); buildDocIfDirty_(false); }
@@ -1814,4 +1827,327 @@ function imagePut_(b) {
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   PROPS.setProperty('IMG_' + hash, file.getId());
   return { ok: true, id: file.getId(), url: imageUrl_(file.getId()) };
+}
+
+/* ───────────── Доска сценария ─────────────
+   Видна только редактору (вход по паролю редактора) и нейросети с отдельным ключом.
+   Доска одной редакции произведения — набор элементов { id, t, u, … }: рамки-эпизоды, карточки сцен,
+   плашки, ружья, связи. Правки сливаются поэлементно: побеждает более поздняя (u — время правки).
+   Рабочая копия — в кэше скрипта (быстро для «вживую»), на Диск пишется не чаще раза в 30 секунд
+   и по расписанию; раз в 15 минут — снимок в «версии доски». */
+const BOARD_CHUNK = 40000;
+const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1 };
+
+function boardKey_(scope) { return String(scope).replace(/[^A-Za-z0-9]/g, '_'); }
+function boardAuth_(b) {
+  if (b.token && checkToken_(b.token)) return { who: 'editor' };
+  if (b.ai && boardAiOk_(b.ai)) return { who: 'ai' };
+  return null;
+}
+function boardAiOk_(k) {
+  const h = PROPS.getProperty('BOARD_AI_HASH');
+  return !!h && String(k).length >= 20 && sha_('board-ai:' + k) === h;
+}
+function boardCacheGet_(scope) {
+  const c = CacheService.getScriptCache(), k = 'bd:' + boardKey_(scope);
+  const n = Number(c.get(k + ':n') || 0);
+  if (!n) return null;
+  const keys = [];
+  for (let i = 0; i < n; i++) keys.push(k + ':' + i);
+  const m = c.getAll(keys);
+  let s = '';
+  for (let i = 0; i < n; i++) { if (m[keys[i]] == null) return null; s += m[keys[i]]; }
+  try { return JSON.parse(s); } catch (e) { return null; }
+}
+function boardCachePut_(scope, d) {
+  const c = CacheService.getScriptCache(), k = 'bd:' + boardKey_(scope);
+  const s = JSON.stringify(d), n = Math.max(1, Math.ceil(s.length / BOARD_CHUNK));
+  const o = {};
+  for (let i = 0; i < n; i++) o[k + ':' + i] = s.slice(i * BOARD_CHUNK, (i + 1) * BOARD_CHUNK);
+  o[k + ':n'] = String(n);
+  c.putAll(o, 21600);
+}
+function boardName_(scope) {
+  const p = String(scope).split('/');
+  const w = findWork_(readCatalog_(), p[0]);
+  const r = w && p[1] ? findRed_(w, p[1]) : null;
+  return (w ? w.name : p[0]) + (r && (w.reds || []).length > 1 ? ' (' + r.name + ')' : '');
+}
+function boardFile_(scope, create) {
+  const id = PROPS.getProperty('BOARD_FILE_' + boardKey_(scope));
+  if (id) { try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  if (!create) return null;
+  const f = storeFolder_().createFile(boardName_(scope) + ' — доска.json', JSON.stringify({ rev: 0, els: {} }), 'application/json');
+  PROPS.setProperty('BOARD_FILE_' + boardKey_(scope), f.getId());
+  return f;
+}
+function boardLoad_(scope) {
+  let d = boardCacheGet_(scope);
+  if (d) return d;
+  const f = boardFile_(scope, false);
+  d = { rev: 0, els: {} };
+  if (f) { try { d = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) {} }
+  d.els = d.els || {};
+  d.rev = Number(d.rev) || 0;
+  d.flushedAt = Date.now();
+  boardCachePut_(scope, d);
+  return d;
+}
+function boardFlush_(scope, d) {
+  boardFile_(scope, true).setContent(JSON.stringify({ rev: d.rev, els: d.els, savedAt: Date.now() }));
+  d.flushedAt = Date.now();
+  d.dirty = false;
+}
+// что ещё не записано на Диск — дописывается по расписанию (обновитьДок)
+function boardFlushAll_() {
+  const list = JSON.parse(PROPS.getProperty('BOARD_DIRTY') || '[]');
+  if (!list.length) return;
+  list.forEach(function (scope) {
+    try { const d = boardCacheGet_(scope); if (d && d.dirty) { boardFlush_(scope, d); boardCachePut_(scope, d); } } catch (e) { console.error(e); }
+  });
+  PROPS.deleteProperty('BOARD_DIRTY');
+}
+function boardMarkDirty_(scope) {
+  const list = JSON.parse(PROPS.getProperty('BOARD_DIRTY') || '[]');
+  if (list.indexOf(scope) < 0) { list.push(scope); PROPS.setProperty('BOARD_DIRTY', JSON.stringify(list)); }
+}
+// элемент доски: только известные типы и простые значения, без разметки; размер ограничен
+function boardClean_(e) {
+  if (!e || typeof e !== 'object') return null;
+  const id = String(e.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+  if (!id) return null;
+  const u = Number(e.u) || Date.now();
+  if (e.del) return { id: id, del: 1, u: u };
+  if (!BOARD_TYPES[e.t]) return null;
+  const clean = function (v, depth) {
+    if (v == null) return v;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'string') return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, 8000);
+    if (depth > 3) return null;
+    if (Array.isArray(v)) return v.slice(0, 400).map(function (x) { return clean(x, depth + 1); });
+    const o = {};
+    Object.keys(v).slice(0, 40).forEach(function (k) { if (/^[A-Za-z0-9_]{1,24}$/.test(k)) o[k] = clean(v[k], depth + 1); });
+    return o;
+  };
+  const x = clean(e, 0);
+  x.id = id; x.u = u;
+  delete x.r;
+  if (JSON.stringify(x).length > 30000) return null;
+  return x;
+}
+
+function boardSync_(b) {
+  const auth = boardAuth_(b);
+  if (!auth) return { ok: false, error: 'auth' };
+  const scope = scopeOf_(b.scope);
+  if (!scopeExists_(scope)) return { ok: false, error: 'no_scope' };
+  const key = boardKey_(scope), c = CacheService.getScriptCache(), rk = 'bdrev:' + key;
+  // курсоры и выделение других — для работы вдвоём
+  const now = Date.now(), sid = plain_(b.sid, 40);
+  let cur = {};
+  try { cur = JSON.parse(c.get('bdcur:' + key) || '{}'); } catch (e) {}
+  if (sid) {
+    if (b.bye) delete cur[sid];
+    else {
+      const k = b.cursor || {};
+      cur[sid] = { x: Number(k.x) || 0, y: Number(k.y) || 0, on: !!k.on, sel: plain_(k.sel, 40), name: plain_(b.name, 40) || (auth.who === 'ai' ? 'нейросеть' : 'редактор'), ai: auth.who === 'ai', t: now };
+    }
+  }
+  Object.keys(cur).forEach(function (k) { if (now - cur[k].t > 20000) delete cur[k]; });
+  c.put('bdcur:' + key, JSON.stringify(cur), 600);
+  const people = Object.keys(cur).filter(function (k) { return k !== sid; }).map(function (k) { return Object.assign({ sid: k }, cur[k]); });
+
+  const incoming = Array.isArray(b.els) ? b.els : [];
+  const since = Number(b.since) || 0;
+  const known = c.get(rk);
+  // ничего не прислали и у нас та же версия — отвечаем сразу, не трогая доску
+  if (!incoming.length && known != null && since > 0 && since === Number(known)) return { ok: true, rev: since, els: [], people: people };
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const d = boardLoad_(scope);
+    if (incoming.length) {
+      d.rev++;
+      incoming.slice(0, 3000).forEach(function (e) {
+        const x = boardClean_(e);
+        if (!x) return;
+        const old = d.els[x.id];
+        if (old && (old.u || 0) > x.u) return; // на доске уже более поздняя правка
+        x.r = d.rev;
+        d.els[x.id] = x;
+      });
+      // следы удалённого храним месяц — чтобы удаление дошло до всех открытых досок
+      Object.keys(d.els).forEach(function (k) { const e = d.els[k]; if (e.del && now - e.u > 30 * 864e5) delete d.els[k]; });
+      d.dirty = true;
+      if (now - (d.flushedAt || 0) > 30000) boardFlush_(scope, d);
+      else boardMarkDirty_(scope);
+      boardCachePut_(scope, d);
+      boardSnapMaybe_(scope, d, false);
+    }
+    c.put(rk, String(d.rev), 21600);
+    const full = since <= 0 || since > d.rev;
+    const els = Object.keys(d.els).map(function (k) { return d.els[k]; }).filter(function (e) { return full || (e.r || 0) > since; });
+    return { ok: true, rev: d.rev, els: els, full: full, people: people, who: auth.who };
+  } finally { lock.releaseLock(); }
+}
+function boardFlushNow_(b) {
+  if (!boardAuth_(b)) return { ok: false, error: 'auth' };
+  const scope = scopeOf_(b.scope), d = boardCacheGet_(scope);
+  if (d && d.dirty) { boardFlush_(scope, d); boardCachePut_(scope, d); }
+  return { ok: true };
+}
+
+// ── Версии: сжатые снимки в отдельном файле, не больше 60 ──
+function boardVersionsFile_(scope, create) {
+  const id = PROPS.getProperty('BOARD_VER_' + boardKey_(scope));
+  if (id) { try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  if (!create) return null;
+  const f = storeFolder_().createFile(boardName_(scope) + ' — доска, версии.json', '[]', 'application/json');
+  PROPS.setProperty('BOARD_VER_' + boardKey_(scope), f.getId());
+  return f;
+}
+function boardVersions_(scope) {
+  const f = boardVersionsFile_(scope, false);
+  if (!f) return [];
+  try { return JSON.parse(f.getBlob().getDataAsString('UTF-8')) || []; } catch (e) { return []; }
+}
+function boardSnapMaybe_(scope, d, force) {
+  const pk = 'BOARD_SNAP_' + boardKey_(scope), last = Number(PROPS.getProperty(pk) || 0);
+  if (!force && Date.now() - last < 15 * 60000) return;
+  const live = {};
+  Object.keys(d.els).forEach(function (k) { if (!d.els[k].del) live[k] = d.els[k]; });
+  const z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(live), 'application/json')).getBytes());
+  const list = boardVersions_(scope);
+  const count = { cards: 0, plates: 0 };
+  Object.keys(live).forEach(function (k) { if (live[k].t === 'card') count.cards++; if (live[k].t === 'plate') count.plates++; });
+  list.push({ t: Date.now(), rev: d.rev, cards: count.cards, plates: count.plates, z: z });
+  while (list.length > 60) list.shift();
+  boardVersionsFile_(scope, true).setContent(JSON.stringify(list));
+  PROPS.setProperty(pk, String(Date.now()));
+}
+function boardVersionList_(b) {
+  if (!boardAuth_(b)) return { ok: false, error: 'auth' };
+  return { ok: true, items: boardVersions_(scopeOf_(b.scope)).map(function (v) { return { t: v.t, rev: v.rev, cards: v.cards, plates: v.plates }; }).reverse() };
+}
+function boardRestore_(b) {
+  if (!boardAuth_(b)) return { ok: false, error: 'auth' };
+  const scope = scopeOf_(b.scope);
+  const v = boardVersions_(scope).filter(function (x) { return x.t === Number(b.t); })[0];
+  if (!v) return { ok: false, error: 'no_version' };
+  const snap = JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(v.z), 'application/x-gzip')).getDataAsString('UTF-8'));
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const d = boardLoad_(scope);
+    boardSnapMaybe_(scope, d, true); // то, что было до отката, тоже остаётся в версиях
+    const now = Date.now();
+    d.rev++;
+    Object.keys(d.els).forEach(function (k) { if (!snap[k] && !d.els[k].del) d.els[k] = { id: k, del: 1, u: now, r: d.rev }; });
+    Object.keys(snap).forEach(function (k) { d.els[k] = Object.assign({}, snap[k], { u: now, r: d.rev }); });
+    d.dirty = true;
+    boardFlush_(scope, d);
+    boardCachePut_(scope, d);
+    CacheService.getScriptCache().put('bdrev:' + boardKey_(scope), String(d.rev), 21600);
+    return { ok: true, rev: d.rev };
+  } finally { lock.releaseLock(); }
+}
+
+// ── Ключ нейросети: читает и правит только доски ──
+function boardAiOp_(b) {
+  if (b.op === 'new') {
+    const k = 'np-ai-' + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 40);
+    PROPS.setProperty('BOARD_AI_HASH', sha_('board-ai:' + k));
+    PROPS.setProperty('BOARD_AI_AT', String(Date.now()));
+    return { ok: true, key: k, at: Date.now() };
+  }
+  if (b.op === 'revoke') { PROPS.deleteProperty('BOARD_AI_HASH'); PROPS.deleteProperty('BOARD_AI_AT'); return { ok: true }; }
+  return { ok: true, on: !!PROPS.getProperty('BOARD_AI_HASH'), at: Number(PROPS.getProperty('BOARD_AI_AT') || 0) };
+}
+
+// ── Доска текстом: для нейросети (и для человека) ──
+function boardText_(scope, d) {
+  const els = [];
+  Object.keys(d.els).forEach(function (k) { if (!d.els[k].del) els.push(d.els[k]); });
+  const by = {}; els.forEach(function (e) { by[e.id] = e; });
+  const of = function (t) { return els.filter(function (e) { return e.t === t; }); };
+  const STATUS = { idea: 'идея', writing: 'пишется', done: 'готово' };
+  const KIND = { desc: 'описание', line: 'реплика', beat: 'бит', gcd: 'цель — конфликт — исход', q: 'вопрос' };
+  const SENSE = { therefore: 'поэтому', but: 'но', meanwhile: 'тем временем', flashback: 'флешбэк' };
+  const TYPE = { rhyme: 'рифма', contrast: 'контраст', motif: 'повтор мотива', ref: 'отсылка', other: 'связь' };
+  const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел' };
+  const name = function (e) { if (!e) return '?'; if (e.t === 'card') return 'сцена «' + (e.title || 'без названия') + '»'; if (e.t === 'plate') return 'плашка ' + e.id; return e.t + ' ' + e.id; };
+  const out = [];
+  out.push('# Доска сценария: ' + boardName_(scope));
+  out.push('Версия ' + d.rev + '. Идентификаторы элементов — в квадратных скобках.');
+  const plateLine = function (p, pad) {
+    let s = pad + '- [' + p.id + '] ' + (KIND[p.k] || p.k || 'плашка');
+    if (p.label) s += ' «' + p.label + '»';
+    if (p.k === 'line' && p.who) s += ' ' + p.who;
+    if (p.k === 'gcd') s += ': цель — ' + (p.goal || '…') + '; конфликт — ' + (p.conflict || '…') + '; исход — ' + (p.outcome || '…');
+    else s += ': ' + String(p.text || '').replace(/\n/g, ' / ');
+    (p.marks || []).forEach(function (m) { const g = by[m.g]; s += '\n' + pad + '  ружьё «' + (g ? g.name : m.g) + '» [' + m.g + ']: ' + (STAGE[m.s] || m.s); });
+    return s;
+  };
+  const platesOf = function (card) {
+    const ps = els.filter(function (e) { return e.t === 'plate' && e.card === card.id; });
+    const order = card.order || [];
+    return ps.sort(function (a, b) { const i = order.indexOf(a.id), j = order.indexOf(b.id); return (i < 0 ? 1e6 : i) - (j < 0 ? 1e6 : j); });
+  };
+  const cardBlock = function (cd) {
+    const meta = [STATUS[cd.status] || 'идея'];
+    if (cd.place) meta.push(cd.place);
+    if (cd.who && cd.who.length) meta.push('кто: ' + cd.who.join(', '));
+    if (cd.from || cd.to || cd.sign) meta.push('сдвиг: ' + (cd.from || '…') + ' → ' + (cd.to || '…') + (cd.sign ? ' (' + cd.sign + ')' : ''));
+    if (cd.line) meta.push('линия ' + cd.line);
+    if (cd.act) meta.push('акт ' + cd.act);
+    out.push('### Сцена «' + (cd.title || 'без названия') + '» [' + cd.id + '] · ' + meta.join(' · '));
+    if (cd.scene && cd.scene.sid) out.push('Связана со сценой текста: эпизод ' + cd.scene.ep + ', sid ' + cd.scene.sid);
+    platesOf(cd).forEach(function (p) { out.push(plateLine(p, '')); });
+  };
+  const frames = of('frame').sort(function (a, b) { return (Number(a.ep) || 999) - (Number(b.ep) || 999) || (a.x || 0) - (b.x || 0); });
+  const cards = of('card');
+  frames.forEach(function (f) {
+    out.push('');
+    out.push('## Рамка «' + (f.title || 'без названия') + '» [' + f.id + ']' + (f.ep ? ' — эпизод ' + f.ep : ''));
+    cards.filter(function (c) { return c.frame === f.id; }).sort(function (a, b) { return (a.x || 0) - (b.x || 0); }).forEach(cardBlock);
+  });
+  const loose = cards.filter(function (c) { return !c.frame || !by[c.frame]; });
+  if (loose.length) { out.push(''); out.push('## Карточки вне рамок'); loose.forEach(cardBlock); }
+  const free = of('plate').filter(function (p) { return !p.card || !by[p.card]; });
+  if (free.length) { out.push(''); out.push('## Плашки на поле'); free.forEach(function (p) { out.push(plateLine(p, '')); }); }
+  const guns = of('gun');
+  if (guns.length) {
+    out.push(''); out.push('## Ружья');
+    guns.forEach(function (g) {
+      const st = [];
+      of('plate').forEach(function (p) { (p.marks || []).forEach(function (m) { if (m.g === g.id) { const cd = by[p.card]; st.push((STAGE[m.s] || m.s) + ' — ' + (cd ? name(cd) : 'плашка ' + p.id)); } }); });
+      out.push('- «' + (g.name || 'без названия') + '» [' + g.id + ']' + (g.note ? ' (' + g.note + ')' : '') + ': ' + (st.join('; ') || 'нигде не отмечено'));
+    });
+  }
+  const links = of('link');
+  if (links.length) {
+    out.push(''); out.push('## Связи');
+    links.forEach(function (l) {
+      const kind = l.k === 'scene' ? (SENSE[l.sense] || 'дальше') : (TYPE[l.type] || 'связь');
+      out.push('- [' + l.id + '] ' + name(by[l.a]) + (l.k === 'scene' ? ' → ' : ' ~ ') + name(by[l.b]) + ' (' + kind + ')' + (l.label ? ': ' + l.label : ''));
+    });
+  }
+  out.push('');
+  out.push('## Как править доску');
+  out.push('Прочитать в JSON: тот же адрес с format=json. Записать: POST на этот же адрес, тело {"action":"board_sync","ai":КЛЮЧ,"scope":"' + scope + '","els":[…]} или GET ?action=board_put&ai=КЛЮЧ&scope=' + scope + '&els=<JSON-массив, закодированный в URL>.');
+  out.push('Каждый элемент — объект с полями id (латиница, цифры, _ -), t (тип) и u (время правки в миллисекундах; более позднее побеждает). Удалить: {"id":…, "del":1, "u":…}. Изменить — прислать элемент целиком с новым u.');
+  out.push('Типы: frame {title, ep, x, y, w, h, view: free|acts|lines|chars}; card {title, frame, x, y, w, place, who:[…], from, to, sign: +|-, status: idea|writing|done, line: A|B|C, act: 1-4, order:[id плашек], scene:{ep, sid}}; plate {card, k: desc|line|beat|gcd|q, text, who, label, goal, conflict, outcome, marks:[{g: id ружья, s: load|remind|fire}], x, y — для плашки вне карточки}; gun {name, note}; link {a, b, k: scene|thread, sense: therefore|but|meanwhile|flashback, type: rhyme|contrast|motif|ref|other, label}.');
+  return out.join('\n');
+}
+function boardGet_(prm) {
+  if (!boardAuth_(prm)) return json_({ ok: false, error: 'auth' });
+  const scope = scopeOf_(prm.scope);
+  if (!scopeExists_(scope)) return json_({ ok: false, error: 'no_scope' });
+  const d = boardLoad_(scope);
+  if (prm.format === 'json') {
+    const els = []; Object.keys(d.els).forEach(function (k) { if (!d.els[k].del) els.push(d.els[k]); });
+    return json_({ ok: true, rev: d.rev, scope: scope, els: els });
+  }
+  return ContentService.createTextOutput(boardText_(scope, d)).setMimeType(ContentService.MimeType.TEXT);
 }
