@@ -3348,3 +3348,45 @@ html[data-theme="light"] .sync-btn { background: #f3f0e8; border-color: #d6d0c2;
 /* метки персонажей: кто ведёт сцену и куда встанет перетаскиваемая */
 .bd-tag.is-lead { font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--tc) 70%, transparent); }
 .bd-tag-ins { display: inline-block; flex: none; width: 2px; height: 20px; margin: 0 -3px; background: var(--bd-accent); border-radius: 1px; }
+
+/* ── Обложка альбома в объёме ───────────────────────────── */
+.mu-stage { perspective: 1050px; perspective-origin: 50% 42%; }
+.mu-sleeve--big.mu-3d {
+  isolation: auto; transform-style: preserve-3d; transform-origin: 50% 50%;
+  transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--s, 1));
+}
+.mu-stage.is-js .mu-3d { will-change: transform; }
+.mu-3d > .mu-cover {
+  transform: translateZ(36px);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset,
+    calc(var(--ryn, 0) * -1.6px) calc(24px + var(--rxn, 0) * 1.6px + var(--g, 0) * 14px) calc(46px + var(--g, 0) * 26px) -14px rgba(0, 0, 0, calc(0.78 + var(--g, 0) * 0.12)),
+    calc(var(--ryn, 0) * -0.5px) calc(7px + var(--rxn, 0) * 0.5px) 16px rgba(0, 0, 0, 0.35);
+}
+.mu-3d > .mu-disc { transform: translateZ(-14px); }
+/* блик идёт за курсором; на краю — тонкая кромка света */
+.mu-glare {
+  position: absolute; inset: 0; z-index: 3; border-radius: 3px; pointer-events: none;
+  transform: translateZ(37px);
+  background:
+    radial-gradient(circle at var(--gx, 50%) var(--gy, 30%), rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.08) 32%, transparent 62%),
+    linear-gradient(calc(110deg + var(--ryn, 0) * 3deg), rgba(255, 255, 255, 0.10), transparent 38%);
+  mix-blend-mode: soft-light;
+  opacity: calc(0.12 + var(--g, 0) * 0.75);
+}
+.mu-3d > .mu-nocover ~ .mu-glare { mix-blend-mode: screen; opacity: calc(0.04 + var(--g, 0) * 0.18); }
+/* над обложкой пластинка выезжает чуть дальше — видно, что внутри */
+.mu-stage.is-near .mu-sleeve--big .mu-disc { translate: 34% 0; }
+.mu-stage.is-near .mu-cover-busy { opacity: 0; }
+/* без наклона (касание, «уменьшить движение»): обложка просто приближается */
+.mu-stage:not(.is-js) .mu-3d { transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.mu-stage:not(.is-js):hover .mu-3d { --s: 1.1; }
+.mu-bg { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mu-stage:not(.is-js) .mu-3d { transition: none; }
+  .mu-stage:not(.is-js):hover .mu-3d { --s: 1; }
+}
+.mu-album-art { z-index: 2; }
+/* приближается в основном вверх — кнопки под обложкой не закрываются */
+.mu-sleeve--big.mu-3d { transform-origin: 50% 82%; }
+.mu-stage + .mu-cover-tools { margin-top: 1.4rem; }

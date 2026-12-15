@@ -344,6 +344,68 @@
     else if (albums.length === 1 && !isEd() && !albums[0].draft) { route.a = albums[0].id; renderAlbum(); }
     else renderHome();
     updateDock();
+    initTilt();
+  }
+
+  // ── Обложка в объёме ─────────────────────────────────────
+  // По навыку lightweight-3d-effects (freshtechbro/claudedesignskills, раздел Vanilla-Tilt): небольшой угол,
+  // перспектива ~1000px, слои на разной глубине (конверт ближе, пластинка дальше) дают параллакс, блик идёт
+  // за курсором, на касаниях и при «уменьшить движение» наклона нет. Без библиотеки: один цикл с мягким догоном.
+  // Курсор над обложкой — она приближается и наклоняется сильнее; в стороне — едва поворачивается к нему.
+  const tilt = { rx: 0, ry: 0, s: 1, gx: 50, gy: 30, g: 0, bx: 0, by: 0 };
+  const tiltTo = Object.assign({}, tilt);
+  let tiltRaf = 0, tiltEl = null, tiltStage = null, tiltNear = false;
+  const TILT_MAX = 11, TILT_AMB = 3.5, TILT_ZOOM = 1.16;
+  const clamp1 = v => Math.max(-1, Math.min(1, v));
+  function tiltPaint() {
+    if (!tiltEl) return;
+    const st = tiltEl.style;
+    st.setProperty('--rx', tilt.rx.toFixed(2) + 'deg'); st.setProperty('--ry', tilt.ry.toFixed(2) + 'deg');
+    st.setProperty('--rxn', tilt.rx.toFixed(2)); st.setProperty('--ryn', tilt.ry.toFixed(2));
+    st.setProperty('--s', tilt.s.toFixed(4)); st.setProperty('--gx', tilt.gx.toFixed(1) + '%'); st.setProperty('--gy', tilt.gy.toFixed(1) + '%'); st.setProperty('--g', tilt.g.toFixed(3));
+    bg.style.translate = tilt.bx.toFixed(1) + 'px ' + tilt.by.toFixed(1) + 'px';
+  }
+  function tiltStep() {
+    let moving = false;
+    for (const k in tilt) {
+      const d = tiltTo[k] - tilt[k];
+      if (Math.abs(d) < 0.002) tilt[k] = tiltTo[k]; else { tilt[k] += d * (k === 's' ? 0.11 : k === 'bx' || k === 'by' ? 0.05 : 0.09); moving = true; }
+    }
+    tiltPaint();
+    tiltRaf = moving ? requestAnimationFrame(tiltStep) : 0;
+  }
+  const tiltKick = () => { if (!tiltRaf) tiltRaf = requestAnimationFrame(tiltStep); };
+  function tiltMove(e) {
+    if (!tiltEl || !tiltEl.isConnected || e.pointerType === 'touch') return;
+    const r = tiltStage.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const near = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    if (near) {
+      const nx = clamp1((e.clientX - cx) / (r.width / 2)), ny = clamp1((e.clientY - cy) / (r.height / 2));
+      Object.assign(tiltTo, { ry: nx * TILT_MAX, rx: -ny * TILT_MAX, s: TILT_ZOOM, gx: 50 + nx * 45, gy: 50 + ny * 45, g: 1 });
+    } else {
+      const nx = clamp1((e.clientX - cx) / innerWidth * 2), ny = clamp1((e.clientY - cy) / innerHeight * 2);
+      Object.assign(tiltTo, { ry: nx * TILT_AMB, rx: -ny * TILT_AMB, s: 1, gx: 50 + nx * 30, gy: 30 + ny * 30, g: 0.25 });
+    }
+    // фон-обложка уходит чуть в противоположную сторону — глубина за конвертом
+    tiltTo.bx = -((e.clientX / innerWidth) - 0.5) * 24; tiltTo.by = -((e.clientY / innerHeight) - 0.5) * 18;
+    if (near !== tiltNear) { tiltNear = near; tiltStage.classList.toggle('is-near', near); }
+    tiltKick();
+  }
+  function tiltRest() { Object.assign(tiltTo, { rx: 0, ry: 0, s: 1, g: 0, gx: 50, gy: 30, bx: 0, by: 0 }); if (tiltStage) tiltStage.classList.remove('is-near'); tiltNear = false; tiltKick(); }
+  let tiltBound = false;
+  function initTilt() {
+    tiltStage = $('.mu-stage', view); tiltEl = tiltStage && $('.mu-3d', tiltStage);
+    const on = !!tiltEl && !reduce() && matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (!on) { tiltEl = null; if (bg) bg.style.translate = ''; return; }
+    tiltStage.classList.add('is-js');
+    if (tiltNear) tiltStage.classList.add('is-near');
+    tiltPaint(); // после перерисовки — с того же наклона, без рывка
+    if (!tiltBound) {
+      tiltBound = true;
+      document.addEventListener('pointermove', tiltMove, { passive: true });
+      document.documentElement.addEventListener('pointerleave', tiltRest);
+      window.addEventListener('blur', tiltRest);
+    }
   }
 
   const coverHtml = (a, cls) => typeof a.cover === 'string' && a.cover
@@ -401,7 +463,7 @@
       '<article class="mu-album' + (curA && !audio.paused ? ' is-spinning' : '') + '">' +
         '<div class="mu-album-nav">' + (albums.length > 1 || ed ? back('все альбомы', '#/') : back('все произведения', location.pathname)) + '</div>' +
         '<div class="mu-album-art">' +
-          '<div class="mu-sleeve mu-sleeve--big' + (coverBusy === a.id ? ' is-uploading' : '') + '">' + coverHtml(a, 'mu-cover') + '<span class="mu-disc" aria-hidden="true"></span>' + (coverBusy === a.id ? '<span class="mu-cover-busy" role="status">загружаю на Диск…</span>' : '') + '</div>' +
+          '<div class="mu-stage"><div class="mu-sleeve mu-sleeve--big mu-3d' + (coverBusy === a.id ? ' is-uploading' : '') + '">' + coverHtml(a, 'mu-cover') + '<span class="mu-glare" aria-hidden="true"></span><span class="mu-disc" aria-hidden="true"></span>' + (coverBusy === a.id ? '<span class="mu-cover-busy" role="status">загружаю на Диск…</span>' : '') + '</div></div>' +
           (ed ? '<div class="mu-cover-tools"><button type="button" class="mu-tool" data-do="cover"' + (coverBusy === a.id ? ' disabled' : '') + '>' + (a.cover ? 'сменить обложку' : 'добавить обложку') + '</button>' +
             (a.cover && coverBusy !== a.id ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
         '</div>' +
