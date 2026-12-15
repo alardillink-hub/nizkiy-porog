@@ -1719,13 +1719,13 @@ html[data-theme="light"] .scene-label { color: #77756e; }
 .scene-item.active .si-label + .si-name { color: rgba(212, 175, 55, 0.6); }
 html[data-theme="light"] .scene-item .si-label { color: #2a2925; }
 html[data-theme="light"] .scene-item .si-label + .si-name { color: #7a786f; }
-.scene-item .si-edit {
+.scene-item .si-edit, .scene-item .si-hide {
   display: inline-block; margin-top: 4px; padding: 2px 0; font: inherit; font-size: 0.75rem; color: var(--np-dim);
   background: none; border: 0; cursor: pointer; opacity: 0; transition: opacity 0.15s, color 0.15s;
 }
-.scene-item:hover .si-edit, .scene-item .si-edit:focus-visible { opacity: 1; }
-.scene-item .si-edit:hover { color: var(--accent); }
-@media (hover: none) { .scene-item .si-edit { opacity: 1; } }
+.scene-item:hover .si-edit, .scene-item .si-edit:focus-visible, .scene-item:hover .si-hide, .scene-item .si-hide:focus-visible { opacity: 1; }
+.scene-item .si-edit:hover, .scene-item .si-hide:hover { color: var(--accent); }
+@media (hover: none) { .scene-item .si-edit, .scene-item .si-hide { opacity: 1; } }
 .scene-label-input {
   display: block; width: 100%; margin-bottom: 4px; padding: 4px 6px; font: inherit; font-size: 0.8rem;
   color: var(--np-ink); background: var(--np-field); border: 1px solid var(--accent); border-radius: 4px; outline: none;
@@ -2583,3 +2583,83 @@ html.works-open #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-tog
 .pr-hide { display: flex; align-items: flex-start; gap: 0.6rem; margin: 6px 0 4px; padding-top: 12px; border-top: 1px solid var(--np-line); font-size: 0.8rem; color: var(--np-ink); cursor: pointer; }
 .pr-hide input { margin-top: 2px; accent-color: var(--accent); }
 .pr-hide small { display: block; margin-top: 2px; font-size: 0.72rem; color: var(--np-dim); }
+
+/* ── Черновики и публикация ─────────────────────────────── */
+/* цвет черновика — графитово-сиреневый карандаш: не золото опубликованного и не красный «опасно» */
+:root { --draft: #aea8d0; --draft-line: rgba(174, 168, 208, 0.5); --draft-bg: #15151b; }
+html[data-theme="light"] { --draft: #575184; --draft-line: rgba(87, 81, 132, 0.45); --draft-bg: #f1f0f7; }
+.draft-tag {
+  display: inline-block; margin-right: 0.55rem; padding: 0 0.4rem; vertical-align: 0.08em;
+  font-size: 0.68rem; font-style: normal; font-weight: 400; line-height: 1.5; letter-spacing: 0.02em;
+  color: var(--draft); border: 1px dashed var(--draft-line); border-radius: 3px; white-space: nowrap;
+}
+.soon-tag { margin-left: 0.6rem; font-size: 0.78em; font-style: italic; font-weight: 400; color: var(--text-dim); white-space: nowrap; }
+
+/* полоса над текстом у автора */
+#draft-bar {
+  /* над нижней строкой редактора («отменить · сохранено · выйти») — там же, где статус правок */
+  position: fixed; z-index: 108; bottom: calc(1.2rem + 48px); left: 50%; translate: -50% 0;
+  display: flex; align-items: center; gap: 0.75rem; width: max-content; max-width: calc(100vw - 1.5rem);
+  padding: 0.4rem 0.4rem 0.4rem 0.85rem; font-size: 0.8rem; line-height: 1.3; color: var(--draft);
+  background: var(--draft-bg); border: 1px dashed var(--draft-line); border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+#draft-bar[hidden], .dr-toast[hidden] { display: none; }
+.db-mark { flex: none; width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; }
+.db-t { min-width: 0; }
+.db-pub {
+  flex: none; padding: 0.35rem 0.75rem; font: inherit; font-size: 0.78rem; font-weight: 700;
+  color: var(--draft-bg); background: var(--draft); border: 0; border-radius: 4px; cursor: pointer;
+  transition: filter 0.15s;
+}
+.db-pub:hover { filter: brightness(1.12); }
+.db-pub:focus-visible { outline: 2px solid var(--draft); outline-offset: 2px; }
+.db-pub:disabled { opacity: 0.6; cursor: default; }
+
+/* подсказка с «Отменить» */
+.dr-toast {
+  position: fixed; z-index: 320; left: 50%; bottom: calc(1.2rem + 100px); translate: -50% 12px; max-width: calc(100vw - 2rem);
+  display: flex; align-items: baseline; gap: 1rem; padding: 0.6rem 0.9rem 0.6rem 1rem;
+  font-size: 0.84rem; color: #f0ebe0; background: #1e1e22; border: 1px solid #34343a; border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  opacity: 0; transition: opacity 0.25s ease, translate 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.dr-toast.is-on { opacity: 1; translate: -50% 0; }
+.dr-undo { flex: none; padding: 0; font: inherit; font-weight: 700; color: var(--accent); background: none; border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+.dr-undo:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .dr-toast { transition: opacity 0.2s; translate: -50% 0; } }
+
+/* эпизоды и сцены */
+.episode-item .ep-tag { margin: 0 0 0 0.5rem; }
+.episode-item[aria-disabled="true"] { cursor: default; }
+.episode-item[aria-disabled="true"] strong { color: var(--text-dim); }
+.episode-item[aria-disabled="true"]:hover { color: inherit; }
+.scene-item .si-tag { display: table; margin: 4px 0 2px; }
+.scene-item .soon-tag.si-tag { margin-left: 0; }
+.scene-item.is-draft .si-name, .scene-item.is-draft .si-label { opacity: 0.62; }
+.scene-item .si-hide { margin-left: 0.8rem; }
+.scene-item.is-draft .si-hide { color: var(--draft); opacity: 1; }
+.soon-page .soon-line { margin-top: 2.4rem; color: var(--text-dim); font-style: italic; }
+
+/* произведения и редакции */
+.ws-open[aria-disabled="true"] { cursor: default; color: var(--text-dim); }
+.ws-open[aria-disabled="true"]:hover, .ws-open[aria-disabled="true"]:focus-visible { color: var(--text-dim); }
+.ws-list:has(.ws-open[aria-disabled="true"]:hover) .ws-item { opacity: 1 !important; }
+.ws-open .soon-tag { font-size: 0.5em; vertical-align: 0.3em; }
+.ws-meta .draft-tag { margin-right: 0.7rem; }
+.ws-t.ws-pub { color: var(--draft); }
+.sb-go[aria-disabled="true"] { cursor: default; color: var(--text-dim); }
+.sb-go .draft-tag, .sb-go .soon-tag { margin-left: 0.5rem; margin-right: 0; }
+
+/* альбомы */
+.mu-tile.is-soon .mu-sleeve { opacity: 0.32; filter: grayscale(1); }
+.mu-tile.is-soon .mu-tile-link { cursor: default; }
+.mu-tile.is-soon .mu-tile-title { color: var(--text-dim); }
+.mu-tile.is-soon .soon-tag { margin-left: 0; }
+.mu-tile.is-draft .mu-sleeve { outline: 1px dashed var(--draft-line); outline-offset: 5px; }
+.mu-draft {
+  display: flex; align-items: center; gap: 0.75rem; margin: 0 0 1.4rem; padding: 0.4rem 0.4rem 0.4rem 0.85rem; width: max-content; max-width: 100%;
+  font-size: 0.8rem; color: var(--draft); background: var(--draft-bg); border: 1px dashed var(--draft-line); border-radius: 6px;
+}
+.mu-tile.is-soon .soon-tag { font-size: 0.85rem; }
+body.editor-mode .ws-item.is-draft .ws-name { opacity: 0.72; }

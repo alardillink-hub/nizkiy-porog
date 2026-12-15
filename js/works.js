@@ -36,6 +36,15 @@
     if (r && r.ok) setWorks(r.works);
     return r || { ok: false, error: 'Сервер не ответил — попробуйте ещё раз' };
   }
+  // Опубликовать / вернуть в черновики — с возможностью сразу отменить
+  async function publish(body, draft, name) {
+    const r = await apiPost(Object.assign({ action: 'publish', token: getToken(), draft }, body)).catch(() => null);
+    if (!r || !r.ok) { window.DraftUI && DraftUI.toast(errText(r), null); return false; }
+    await apiGet('catalog').then(x => { if (x && x.ok) setWorks(x.works); }).catch(() => {});
+    window.DraftUI && DraftUI.toast(draft ? '«' + name + '» снято с публикации — видно только вам' : '«' + name + '» опубликовано — его видят все',
+      () => publish(body, !draft, name));
+    return true;
+  }
   const errText = r => r && r.error === 'auth' ? 'Сессия редактора истекла — войдите снова' : (r && r.error) || 'Не получилось';
 
   // титул нового произведения, пока его не оформили: название и вид
@@ -81,10 +90,16 @@
       const n = (w.reds || []).length;
       const lock = w.access === 'password' ? 'по паролю' : '';
       const meta = [w.kind, w.type !== 'music' && n > 1 ? n + ' ' + plural(n, 'редакция', 'редакции', 'редакций') : '', lock].filter(Boolean).join(' · ');
-      return '<li class="ws-item" data-id="' + esc(w.id) + '">' +
-        '<button type="button" class="ws-open"><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span><span class="ws-caret" aria-hidden="true"></span></button>' +
-        '<div class="ws-meta">' + '<span class="ws-live" data-live-for="' + esc(w.id) + '"' + (live[w.id] ? '' : ' hidden') + '>' + liveText(live[w.id]) + '</span>' + esc(meta || ' ') + '</div>' +
-        (isEditor() ? '<div class="ws-tools"><button type="button" class="ws-t" data-do="edit">изменить</button>' +
+      // черновик: читателю — название и «скоро», открыть нельзя; автору — пометка и кнопка «опубликовать»
+      const soon = w.draft && !isEditor();
+      return '<li class="ws-item' + (w.draft ? ' is-draft' : '') + '" data-id="' + esc(w.id) + '">' +
+        '<button type="button" class="ws-open"' + (soon ? ' aria-disabled="true"' : '') + '><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span>' +
+          (soon ? '<span class="soon-tag">скоро</span>' : '<span class="ws-caret" aria-hidden="true"></span>') + '</button>' +
+        '<div class="ws-meta">' + (w.draft && isEditor() ? '<span class="draft-tag">черновик · видно только вам</span>' : '') +
+          '<span class="ws-live" data-live-for="' + esc(w.id) + '"' + (live[w.id] ? '' : ' hidden') + '>' + liveText(live[w.id]) + '</span>' + esc(meta || ' ') + '</div>' +
+        (isEditor() ? '<div class="ws-tools">' +
+          (w.id !== 'np' ? '<button type="button" class="ws-t' + (w.draft ? ' ws-pub' : '') + '" data-do="pub">' + (w.draft ? 'опубликовать' : 'снять с публикации') + '</button>' : '') +
+          '<button type="button" class="ws-t" data-do="edit">изменить</button>' +
           (i > 0 ? '<button type="button" class="ws-t" data-do="up" aria-label="выше">выше</button>' : '') +
           (w.id !== 'np' ? '<button type="button" class="ws-t ws-danger" data-do="del">удалить</button>' : '') + '</div>' : '') +
         '<div class="ws-form" hidden></div>' +
@@ -143,10 +158,12 @@
 
   scr.addEventListener('click', async (e) => {
     const li = e.target.closest('.ws-item');
-    if (e.target.closest('.ws-open')) { choose(li.dataset.id); return; }
+    const ob = e.target.closest('.ws-open');
+    if (ob) { if (ob.getAttribute('aria-disabled') !== 'true') choose(li.dataset.id); return; }
     const t = e.target.closest('[data-do]');
     if (t && li) {
       const w = (works || DEFAULT).find(x => x.id === li.dataset.id);
+      if (t.dataset.do === 'pub') { await publish({ target: 'work', work: w.id }, !w.draft, w.name); return; }
       if (t.dataset.do === 'up') { await op({ op: 'work_move', id: w.id, dir: -1 }); return; }
       if (t.dataset.do === 'edit') openForm($('.ws-form', li), workForm(w));
       if (t.dataset.do === 'del') openForm($('.ws-form', li), deleteForm('work', w));
@@ -303,14 +320,18 @@
       '<div class="sb-lab" id="sb-lab">Редакция</div>' +
       '<button type="button" class="sb-cur" aria-haspopup="true" aria-expanded="' + barOpen + '" aria-labelledby="sb-lab sb-cur-t"><span id="sb-cur-t">' + esc(r.name) + '</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       '<div class="sb-drop"' + (barOpen ? '' : ' hidden') + '>' +
-        '<ul class="sb-list">' + w.reds.map((x, i) =>
-          '<li class="sb-row' + (x.id === SCOPE_RED ? ' is-cur' : '') + '" data-id="' + esc(x.id) + '">' +
-            '<button type="button" class="sb-go"' + (x.id === SCOPE_RED ? ' aria-current="true"' : '') + '>' + esc(x.name) + '</button>' +
-            (isEditor() ? '<span class="sb-tools">' + (i > 0 ? '<button type="button" class="ws-t" data-do="up" aria-label="выше: ' + esc(x.name) + '">выше</button>' : '') +
+        '<ul class="sb-list">' + w.reds.map((x, i) => {
+          const soon = x.draft && !isEditor();
+          return '<li class="sb-row' + (x.id === SCOPE_RED ? ' is-cur' : '') + (x.draft ? ' is-draft' : '') + '" data-id="' + esc(x.id) + '">' +
+            '<button type="button" class="sb-go"' + (x.id === SCOPE_RED ? ' aria-current="true"' : '') + (soon ? ' aria-disabled="true"' : '') + '>' + esc(x.name) +
+              (soon ? '<span class="soon-tag">скоро</span>' : x.draft ? '<span class="draft-tag">черновик</span>' : '') + '</button>' +
+            (isEditor() ? '<span class="sb-tools">' +
+              (w.id + '/' + x.id !== 'np/main' ? '<button type="button" class="ws-t' + (x.draft ? ' ws-pub' : '') + '" data-do="pub">' + (x.draft ? 'опубликовать' : 'скрыть') + '</button>' : '') +
+              (i > 0 ? '<button type="button" class="ws-t" data-do="up" aria-label="выше: ' + esc(x.name) + '">выше</button>' : '') +
               '<button type="button" class="ws-t" data-do="edit" aria-label="переименовать: ' + esc(x.name) + '">имя</button>' +
               (w.id + '/' + x.id !== 'np/main' && w.reds.length > 1 ? '<button type="button" class="ws-t ws-danger" data-do="del" aria-label="удалить: ' + esc(x.name) + '">удалить</button>' : '') + '</span>' : '') +
             '<div class="ws-form" hidden></div>' +
-          '</li>').join('') + '</ul>' +
+          '</li>'; }).join('') + '</ul>' +
         (isEditor() ? '<button type="button" class="sb-add">+ новая редакция</button><div class="ws-form sb-newform" hidden></div>' : '') +
       '</div>';
   }
@@ -320,10 +341,11 @@
     if (e.target.closest('.sb-home')) { goHome(); return; }
     if (e.target.closest('.sb-cur')) { barOpen = !barOpen; renderBar(); return; }
     const row = e.target.closest('.sb-row');
-    if (e.target.closest('.sb-go') && row) { if (row.dataset.id !== SCOPE_RED) go(SCOPE_WORK, row.dataset.id); else { barOpen = false; renderBar(); } return; }
+    if (e.target.closest('.sb-go') && row) { if (e.target.closest('.sb-go').getAttribute('aria-disabled') === 'true') return; if (row.dataset.id !== SCOPE_RED) go(SCOPE_WORK, row.dataset.id); else { barOpen = false; renderBar(); } return; }
     const t = e.target.closest('[data-do]');
     if (t && row) {
       const r = (curWork() || { reds: [] }).reds.find(x => x.id === row.dataset.id);
+      if (t.dataset.do === 'pub') { await publish({ target: 'red', work: SCOPE_WORK, red: r.id }, !r.draft, r.name); return; }
       if (t.dataset.do === 'up') { await op({ op: 'red_move', work: SCOPE_WORK, id: r.id, dir: -1 }); return; }
       if (t.dataset.do === 'edit') openForm($('.ws-form', row), redEditForm(r));
       if (t.dataset.do === 'del') openForm($('.ws-form', row), deleteForm('red', r));
@@ -362,6 +384,7 @@
     const decide = () => {
       const w = findW(SCOPE_WORK);
       if (!w) return false;
+      if (w.draft && !hasToken()) { goHome(); return true; } // ещё не опубликовано
       if (needsPass(w)) {
         scr.hidden = false;
         document.documentElement.classList.add('works-open');
@@ -379,5 +402,5 @@
     live = c || {};
     scr.querySelectorAll('.ws-live').forEach(el => { const n = live[el.dataset.liveFor] || 0; el.hidden = !n; el.textContent = liveText(n); });
   }
-  window.Works = { setLive, list: () => works || DEFAULT, current: curWork, find: findW, ready: catalogReady };
+  window.Works = { setLive, list: () => works || DEFAULT, current: curWork, currentRed: curRed, find: findW, ready: catalogReady, publish };
 })();

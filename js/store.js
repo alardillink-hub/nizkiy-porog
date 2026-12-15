@@ -14,6 +14,8 @@ const store = {
     del(k) { try { localStorage.removeItem(k); } catch (e) {} }
   },
   remote: null,          // ответ ?action=content
+  // эпизоды-черновики (не опубликованы); новые, ещё не сохранённые, помним в браузере
+  epDraft: {},
   rev: {},               // номер версии каждого эпизода на сервере
   saving: false,
   again: false,
@@ -43,6 +45,7 @@ const SCOPE = (function () {
   return ok(saved) ? saved : SCOPE_DEFAULT;
 })();
 const SCOPE_WORK = SCOPE.split('/')[0], SCOPE_RED = SCOPE.split('/')[1];
+try { store.epDraft = JSON.parse(localStorage.getItem('np-epdraft@' + SCOPE) || '{}') || {}; } catch (e) {}
 // главная — экран произведений (адрес без ?w): ни заставки, ни текста, пока не выбрали произведение
 const IS_HOME = !new URLSearchParams(location.search).has('w') && !/^#bm=/.test(location.hash);
 const IS_MAIN_SCOPE = SCOPE === SCOPE_DEFAULT;
@@ -88,7 +91,8 @@ function apiGet(action) {
   if (/^(content|title|comments|scopedoc)\b/.test(action)) action += '&key=' + encodeURIComponent(accessKey());
   if (/^(content|title|comments|scopedoc|ratings)\b/.test(action) && !IS_MAIN_SCOPE) action += '&scope=' + encodeURIComponent(SCOPE);
   // редактору текст приходит с пометками на полях; читателю сервер их вырезает
-  if (/^content\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
+  // и черновики (неопубликованное) — тоже только ему
+  if (/^(content|catalog|title|comments|scopedoc)\b/.test(action) && hasToken()) action += '&token=' + encodeURIComponent(getToken());
   return fetch(API_URL + '?action=' + action + '&t=' + Date.now()).then(r => r.json());
 }
 const SCOPED_ACTIONS = ['save', 'delete_episode', 'comment', 'export', 'rate'];
@@ -138,6 +142,7 @@ const remoteReady = cachedReady
   })
   .then(data => {
     if (data && data.error === 'key') { onKeyRejected(); return null; }
+    if (data && data.error === 'draft') { location.replace(location.pathname); return null; } // ещё не опубликовано
     if (data && data.error === 'no_scope') { // редакцию удалили — к списку произведений
       try { localStorage.setItem('np-scope', SCOPE_DEFAULT); localStorage.removeItem('np-red@' + SCOPE_WORK); } catch (e) {}
       location.replace(location.pathname);
@@ -202,6 +207,8 @@ async function refetchRemote(timeout) {
 async function pickEpisodeData(ep) {
   // свежий ответ сервера ждём полсекунды; не успел — показываем текст из кэша браузера
   let remote = await waitRemote(500);
+  // ответ мог обновиться после первой загрузки (повторный запрос, сохранения) — берём самый свежий
+  if (store.remote && remote) remote = store.remote;
   store.fromCache = false;
   if (!remote) {
     const c = await cachedReady;
@@ -316,7 +323,7 @@ async function flushSave() {
         Object.assign(body, {
           episode: ep, scenes: draft.scenes,
           baseRev: draft.legacy ? (store.rev[ep] || 0) : draft.baseRev,
-          name: episodeName(ep), force: !!store.forceNext
+          name: episodeName(ep), force: !!store.forceNext, draft: !!store.epDraft[ep]
         });
       }
       const res = await apiPost(body);

@@ -57,7 +57,8 @@
         if (!dirty) { albums = r.albums || []; rev = r.rev || 0; }
         try { localStorage.setItem(cacheKey, JSON.stringify({ albums: r.albums, rev: r.rev })); } catch (e) {}
         render();
-      } else if (r && r.error === 'key') { setReaderKey('', W.id); location.href = location.pathname; }
+      } else if (r && r.error === 'draft') { location.href = location.pathname; }
+      else if (r && r.error === 'key') { setReaderKey('', W.id); location.href = location.pathname; }
     } catch (e) { if (!albums.length) { view.innerHTML = '<p class="mu-empty">Не получилось загрузить альбомы. Проверьте связь и обновите страницу.</p>'; } }
   }
 
@@ -329,8 +330,8 @@
     if (!root) return;
     status(statusEl.textContent || 'сохранено', statusEl.dataset.kind);
     if (route.t) renderSong();
-    else if (route.a && findAlbum(route.a)) renderAlbum();
-    else if (albums.length === 1 && !isEd()) { route.a = albums[0].id; renderAlbum(); }
+    else if (route.a && findAlbum(route.a) && (isEd() || !findAlbum(route.a).draft)) renderAlbum();
+    else if (albums.length === 1 && !isEd() && !albums[0].draft) { route.a = albums[0].id; renderAlbum(); }
     else renderHome();
     updateDock();
   }
@@ -353,11 +354,17 @@
         '<h1 class="mu-work">' + esc(W.name) + '</h1>' +
         (W.kind ? '<p class="mu-kind">' + esc(W.kind) + '</p>' : '') +
       '</header>' +
-      '<ul class="mu-grid">' + albums.map(a =>
-        '<li class="mu-tile"' + (a.accent ? ' style="--mu-acc:' + esc(a.accent) + '"' : '') + '><a href="#/a/' + esc(a.id) + '" class="mu-tile-link">' +
+      '<ul class="mu-grid">' + albums.map(a => (a.draft && !isEd())
+        // черновик альбома: читателю — конверт без обложки, название и «скоро»
+        ? '<li class="mu-tile is-soon"><div class="mu-tile-link" aria-disabled="true">' +
+            '<span class="mu-sleeve">' + coverHtml(a, 'mu-tile-cover') + '</span>' +
+            '<span class="mu-tile-title">' + esc(a.title) + '</span>' +
+            '<span class="mu-tile-meta"><span class="soon-tag">скоро</span></span>' +
+          '</div></li>'
+        : '<li class="mu-tile' + (a.draft ? ' is-draft' : '') + '"' + (a.accent ? ' style="--mu-acc:' + esc(a.accent) + '"' : '') + '><a href="#/a/' + esc(a.id) + '" class="mu-tile-link">' +
           '<span class="mu-sleeve">' + coverHtml(a, 'mu-tile-cover') + '<span class="mu-disc" aria-hidden="true"></span></span>' +
           '<span class="mu-tile-title">' + esc(a.title) + '</span>' +
-          '<span class="mu-tile-meta">' + esc(albumMeta(a)) + '</span>' +
+          '<span class="mu-tile-meta">' + (a.draft ? '<span class="draft-tag">черновик</span>' : '') + esc(albumMeta(a)) + '</span>' +
         '</a></li>').join('') +
         (isEd() ? '<li class="mu-tile mu-tile-add"><button type="button" class="mu-add-album" data-do="album-add"><span class="mu-plus" aria-hidden="true">+</span>новый альбом</button></li>' : '') +
       '</ul>' +
@@ -389,12 +396,14 @@
             (a.cover ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
         '</div>' +
         '<div class="mu-album-body">' +
+          (ed && a.draft ? '<div class="mu-draft"><span class="db-mark" aria-hidden="true"></span><span class="db-t">Альбом — черновик. Видно только вам.</span><button type="button" class="db-pub" data-do="album-pub">Опубликовать альбом</button></div>' : '') +
           '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="title" aria-label="название альбома"' : '') + '>' + esc(a.title) + '</h1>' +
           '<p class="mu-meta">' + (ed ? '<input class="mu-year" data-field="year" value="' + esc(a.year) + '" placeholder="год" maxlength="12" aria-label="год"> · ' + esc(albumMeta(a).replace(/^\d{3,4} · /, '')) : esc(albumMeta(a))) + '</p>' +
           (a.desc || ed ? '<div class="mu-desc"' + (ed ? ' contenteditable="true" data-field="desc" data-ph="Пара слов об альбоме — о чём он, как писался" aria-label="описание альбома"' : '') + '>' + cleanRich(a.desc) + '</div>' : '') +
           '<ol class="mu-tracks">' + a.tracks.map((t, i) => trackRow(a, t, i, ed)).join('') + '</ol>' +
           (ed ? '<div class="mu-album-tools"><button type="button" class="mu-tool mu-tool--strong" data-do="track-add">+ песня</button>' +
             (albums.length > 1 ? '<button type="button" class="mu-tool" data-do="album-left">раньше в дискографии</button>' : '') +
+            (a.draft ? '' : '<button type="button" class="mu-tool" data-do="album-hide">снять с публикации</button>') +
             '<button type="button" class="mu-tool mu-danger" data-do="album-del">удалить альбом</button></div><div class="mu-confirm" hidden></div>' : '') +
         '</div>' +
       '</article>';
@@ -600,9 +609,11 @@
     if (d === 'rec-stop') { finishRecord(false); return; }
     if (!isEd()) return;
     if (d === 'album-add') {
-      const al = { id: uid('a'), title: 'Новый альбом', year: String(new Date().getFullYear()), cover: '', accent: '', desc: '', tracks: [] };
+      // новый альбом — черновик, пока не опубликован
+      const al = { id: uid('a'), title: 'Новый альбом', year: String(new Date().getFullYear()), cover: '', accent: '', desc: '', tracks: [], draft: true };
       albums.push(al); changed(false); go('a', al.id); return;
     }
+    if ((d === 'album-pub' || d === 'album-hide') && a) { setAlbumDraft(a, d === 'album-hide'); return; }
     if (d === 'cover' && a) { setCover(a); return; }
     if (d === 'cover-del' && a) { a.cover = ''; a.accent = ''; changed(true); return; }
     if (d === 'track-add' && a) { const t = { id: uid('t'), title: 'Новая песня', dur: 0, audio: null, desc: '', lyrics: '', sync: null }; a.tracks.push(t); changed(false); go('t', t.id); return; }
@@ -623,6 +634,12 @@
     if (d === 'ly-edit' && tr) { lyricsEditor(tr); return; }
     if (d === 'rec' && tr) { startRecord(a, tr); return; }
     if (d === 'sync-del' && tr) { tr.sync = null; changed(true); return; }
+  }
+  function setAlbumDraft(a, draft) {
+    a.draft = draft;
+    changed(true);
+    const msg = draft ? 'Альбом «' + a.title + '» снят с публикации — видно только вам' : 'Альбом «' + a.title + '» опубликован — его слышат все';
+    if (window.DraftUI) DraftUI.toast(msg, () => { a.draft = !draft; changed(true); }); else toast(msg);
   }
   function lyricsEditor(t) {
     const host = $('.mu-ly-text', view);

@@ -59,22 +59,26 @@ function doGet(e) {
   const action = prm.action || 'content';
   // открыто всем: заставка, список произведений, состояние сборки документа
   if (action === 'gate') return json_({ ok: true, gate: readStore_().gate || null });
-  if (action === 'catalog') return json_({ ok: true, works: publicCatalog_() });
+  const isEditor = !!(prm.token && checkToken_(prm.token));
+  if (action === 'catalog') return json_({ ok: true, works: publicCatalog_(isEditor) });
   // текст, титул, обсуждения, альбомы — только с ключом этого произведения (или входом редактора);
-  // открытые всем произведения пускают без ключа
+  // открытые всем произведения пускают без ключа; черновики (не опубликованные) — только редактору
   if (action === 'content' || action === 'title' || action === 'comments' || action === 'scopedoc') {
+    if (!isEditor && draftScope_(scopeOf_(prm.scope))) return json_({ ok: false, error: 'draft' });
     if (!accessOk_(workOf_(scopeOf_(prm.scope)), prm.key, prm.token)) return json_({ ok: false, error: 'key' });
   }
   if (action === 'music') {
     const w = cleanId_(prm.w);
+    if (!isEditor && draftScope_(w + '/x')) return json_({ ok: false, error: 'draft' });
     if (!accessOk_(w, prm.key, prm.token)) return json_({ ok: false, error: 'key' });
-    return json_(readMusic_(w));
+    return json_(readMusic_(w, isEditor));
   }
   if (action === 'history') {
     if (!(prm.token && checkToken_(prm.token))) return json_({ ok: false, error: 'auth' });
     return json_(readHistory_(Number(prm.days) || 30));
   }
-  if (action === 'scopedoc') return json_({ ok: true, url: scopeDocUrl_(scopeOf_(prm.scope)) });
+  // документ «в работе» собирается вместе с черновиками — ссылка только редактору
+  if (action === 'scopedoc') return json_(isEditor ? { ok: true, url: scopeDocUrl_(scopeOf_(prm.scope)) } : { ok: false, error: 'auth' });
   if (action === 'content') {
     const scope = scopeOf_(prm.scope);
     if (!scopeExists_(scope)) return json_({ ok: false, error: 'no_scope' });
@@ -121,6 +125,7 @@ function doPost(e) {
       case 'export':         return json_(authed_(b, export_));
       case 'catalog':        return json_(authed_(b, catalogOp_));
       case 'music_save':     return json_(authed_(b, saveMusic_));
+      case 'publish':        return json_(authed_(b, publish_));
       case 'comment':        return json_(addComment_(b));
       case 'rate':           return json_(addRating_(b));
       case 'here':           return json_(presenceBeat_(b));
@@ -388,15 +393,63 @@ function publicContent_(full, scope) {
   const s = readScope_(scope);
   let episodes = s.episodes;
   if (!full) {
+    // читатель: без пометок автора; от черновиков — только название с пометкой «скоро»
     episodes = {};
     Object.keys(s.episodes).forEach(function (k) {
       const e = s.episodes[k];
+      if (e.draft) { episodes[k] = { rev: e.rev, updatedAt: e.updatedAt, name: e.name, draft: true, scenes: [] }; return; }
       episodes[k] = Object.assign({}, e, {
-        scenes: (e.scenes || []).map(function (sc) { return Object.assign({}, sc, { html: stripAuthorNotes_(sc.html) }); })
+        scenes: (e.scenes || []).map(function (sc) {
+          if (sceneDraft_(sc.html)) return { title: sc.title, html: '', draft: true };
+          return Object.assign({}, sc, { html: stripAuthorNotes_(sc.html) });
+        })
       });
     });
   }
   return { ok: true, scope: scope, episodes: episodes, title: (isMain_(scope) ? s.title : workTitle_(workOf_(scope))) || null, updatedAt: s.updatedAt || 0, ver: ver, full: !!full };
+}
+
+// Скрытая сцена: на её первом элементе пометка data-draft="1" (ставит редактор на сайте)
+function sceneDraft_(html) { return /^\s*<div class="scene-inner"[^>]*\bdata-draft="1"/.test(String(html || '')); }
+// Черновик — произведение или редакция, ещё не опубликованные
+function draftScope_(scope) {
+  const parts = String(scope).split('/');
+  if (parts[0] === MAIN_WORK && (parts[1] === 'main' || !parts[1])) return false;
+  const w = findWork_(readCatalog_(), parts[0]);
+  if (!w) return false;
+  if (w.draft) return true;
+  const r = parts[1] ? findRed_(w, parts[1]) : null;
+  return !!(r && r.draft);
+}
+// Опубликовать или вернуть в черновики: эпизод, редакцию, произведение
+function publish_(b) {
+  const draft = !!b.draft;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (b.target === 'episode') {
+      const scope = scopeOf_(b.scope);
+      const st = readScope_(scope), ep = String(b.episode);
+      if (!st.episodes[ep]) return { ok: false, error: 'no_episode' };
+      st.episodes[ep].draft = draft;
+      writeScope_(scope, st);
+      return { ok: true, draft: draft };
+    }
+    const c = readCatalog_();
+    const w = findWork_(c, b.work);
+    if (!w) return { ok: false, error: 'no_work' };
+    if (b.target === 'work') {
+      if (w.id === MAIN_WORK) return { ok: false, error: 'main' };
+      w.draft = draft;
+    } else if (b.target === 'red') {
+      const r = findRed_(w, b.red);
+      if (!r) return { ok: false, error: 'no_red' };
+      if (w.id === MAIN_WORK && r.id === 'main') return { ok: false, error: 'main' };
+      r.draft = draft;
+    } else return { ok: false, error: 'bad_target' };
+    writeCatalog_(c);
+    return { ok: true, draft: draft };
+  } finally { lock.releaseLock(); }
 }
 
 // Пометка автора: <div class="a-note" …><span class="a-note-t">…</span></div> — без вложенных div.
@@ -427,7 +480,8 @@ function save_(b) {
         return { ok: false, conflict: true, rev: cur.rev, updatedAt: cur.updatedAt };
       }
       const rev = (cur ? cur.rev : 0) + 1;
-      store.episodes[ep] = { rev: rev, updatedAt: Date.now(), name: plain_(b.name || (cur && cur.name) || '', 120), scenes: scenes };
+      // черновик ли эпизод — меняется только кнопкой «опубликовать»; новый, созданный на сайте, — черновик
+      store.episodes[ep] = { rev: rev, updatedAt: Date.now(), name: plain_(b.name || (cur && cur.name) || '', 120), scenes: scenes, draft: cur ? !!cur.draft : !!b.draft };
       out.rev = rev;
       out.updatedAt = store.episodes[ep].updatedAt;
     }
@@ -758,12 +812,15 @@ function musicFileOf_(work) {
   const w = findWork_(readCatalog_(), work);
   return w && w.type === 'music' && w.file ? DriveApp.getFileById(w.file) : null;
 }
-function readMusic_(work) {
+function readMusic_(work, editor) {
   const f = musicFileOf_(work);
   if (!f) return { ok: false, error: 'no_work' };
   try {
     const d = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
-    return { ok: true, albums: d.albums || [], rev: d.rev || 0, updatedAt: d.updatedAt || 0 };
+    let albums = d.albums || [];
+    // черновик альбома читателю — только название и «скоро», без обложки и песен
+    if (!editor) albums = albums.map(function (a) { return a.draft ? { id: a.id, title: a.title, year: a.year, draft: true, cover: '', accent: '', desc: '', tracks: [] } : a; });
+    return { ok: true, albums: albums, rev: d.rev || 0, updatedAt: d.updatedAt || 0 };
   } catch (e) { return { ok: true, albums: [], rev: 0 }; }
 }
 function httpsUrl_(u, max) { u = String(u || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u.slice(0, max || 2000) : ''; }
@@ -781,7 +838,7 @@ function cleanAlbum_(a) {
   a = a || {};
   return { id: cleanId_(a.id) || ('a' + Math.random().toString(36).slice(2, 8)), title: plain_(a.title, 160) || 'Без названия',
     year: plain_(a.year, 12), cover: httpsUrl_(a.cover), accent: /^#[0-9a-f]{6}$/i.test(String(a.accent || '')) ? String(a.accent) : '',
-    desc: cleanHtml_(String(a.desc || '').slice(0, 60000)), tracks: (Array.isArray(a.tracks) ? a.tracks : []).slice(0, 100).map(cleanTrack_) };
+    draft: !!a.draft, desc: cleanHtml_(String(a.desc || '').slice(0, 60000)), tracks: (Array.isArray(a.tracks) ? a.tracks : []).slice(0, 100).map(cleanTrack_) };
 }
 function saveMusic_(b) {
   const work = cleanId_(b.work);
@@ -790,7 +847,7 @@ function saveMusic_(b) {
   try {
     const f = musicFileOf_(work);
     if (!f) return { ok: false, error: 'no_work' };
-    const cur = readMusic_(work);
+    const cur = readMusic_(work, true);
     if (b.baseRev != null && Number(b.baseRev) !== Number(cur.rev || 0) && !b.force) return { ok: false, conflict: true, rev: cur.rev };
     const albums = (Array.isArray(b.albums) ? b.albums : []).slice(0, 60).map(cleanAlbum_);
     const data = { albums: albums, rev: (cur.rev || 0) + 1, updatedAt: Date.now() };
@@ -799,7 +856,7 @@ function saveMusic_(b) {
     f.setContent(txt);
     // обложка для экрана произведений — первая из альбомов
     const c = readCatalog_(), w = findWork_(c, work);
-    const cover = (albums.filter(function (a) { return a.cover; })[0] || {}).cover || '';
+    const cover = (albums.filter(function (a) { return a.cover && !a.draft; })[0] || {}).cover || '';
     if (w && w.cover !== cover) { w.cover = cover; writeCatalog_(c); }
     return { ok: true, rev: data.rev, updatedAt: data.updatedAt, albums: albums };
   } finally { lock.releaseLock(); }
@@ -1377,11 +1434,14 @@ function setWorkTitle_(work, title) {
   writeCatalog_(c);
 }
 // читателям — без служебного: id файлов и титулы им не нужны
-function publicCatalog_() {
+function publicCatalog_(editor) {
   return readCatalog_().works.map(function (w) {
     const access = w.id === MAIN_WORK ? 'password' : (w.access === 'password' ? 'password' : 'open');
-    return { id: w.id, name: w.name, kind: w.kind || '', note: w.note || '', type: w.type === 'music' ? 'music' : 'text', access: access,
-      cover: access === 'open' ? (w.cover || '') : '', reds: (w.reds || []).map(function (r) { return { id: r.id, name: r.name }; }) };
+    const type = w.type === 'music' ? 'music' : 'text';
+    // черновик читателю — только название и пометка «скоро»
+    if (w.draft && !editor) return { id: w.id, name: w.name, kind: w.kind || '', type: type, access: access, draft: true, cover: '', reds: [] };
+    return { id: w.id, name: w.name, kind: w.kind || '', note: w.note || '', type: type, access: access, draft: !!w.draft,
+      cover: access === 'open' ? (w.cover || '') : '', reds: (w.reds || []).map(function (r) { return { id: r.id, name: r.name, draft: !!r.draft }; }) };
   });
 }
 function cleanName_(s, max) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 80); }
@@ -1415,10 +1475,10 @@ function catalogOp_(b) {
       if (access === 'password') { const er = setWorkPassword_(id, b.password); if (er) return { ok: false, error: er }; }
       if (b.type === 'music') {
         const file = redsFolder_().createFile(name + ' — альбомы.json', JSON.stringify({ albums: [], rev: 0 }), 'application/json').getId();
-        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40) || 'музыка', note: cleanName_(b.note, 160), type: 'music', access: access, file: file, reds: [], createdAt: Date.now() });
+        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40) || 'музыка', note: cleanName_(b.note, 160), type: 'music', access: access, file: file, reds: [], draft: b.draft !== false, createdAt: Date.now() });
         out.work = id;
       } else {
-        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), type: 'text', access: access, reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
+        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), type: 'text', access: access, draft: b.draft !== false, reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
         markDocDirty_(id + '/r1');
         out.work = id; out.red = 'r1';
       }
@@ -1462,7 +1522,7 @@ function catalogOp_(b) {
         episodes = JSON.parse(JSON.stringify(src));
         Object.keys(episodes).forEach(function (k) { episodes[k].rev = 1; episodes[k].updatedAt = Date.now(); });
       }
-      w.reds.push({ id: id, name: name, file: newRedFile_(w.id, name, episodes), from: from ? from.id : '', createdAt: Date.now() });
+      w.reds.push({ id: id, name: name, file: newRedFile_(w.id, name, episodes), from: from ? from.id : '', draft: b.draft !== false, createdAt: Date.now() });
       if (from) copyComments_(w.id + '/' + from.id, w.id + '/' + id);
       markDocDirty_(w.id + '/' + id);
       out.work = w.id; out.red = id;

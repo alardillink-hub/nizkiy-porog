@@ -1133,6 +1133,10 @@ document.getElementById('add-episode')?.addEventListener('click', () => {
   item.className = 'episode-item';
   item.dataset.ep = num;
   item.innerHTML = '<strong>Эпизод ' + num + '</strong><small>Новый</small>';
+  // новый эпизод — черновик: читатели не видят его, пока не нажата «Опубликовать»
+  store.epDraft[num] = true;
+  store.ls.set('np-epdraft@' + SCOPE, JSON.stringify(store.epDraft));
+  markEpisodeItem(item);
   // встаёт сразу после открытого эпизода; дальше его можно перетащить куда угодно
   const cur = list.querySelector('.episode-item[data-ep="' + currentEpisode + '"]') || list.querySelector('.episode-item.active');
   if (cur) cur.after(item); else list.appendChild(item);
@@ -1265,11 +1269,16 @@ function editSceneLabel(item, idx) {
   inp.addEventListener('blur', () => finish(true));
   ['click', 'mousedown', 'pointerdown'].forEach(ev => inp.addEventListener(ev, e => e.stopPropagation()));
 }
+// сцена скрыта от читателей: у автора — пометка в тексте, у читателя — флаг от сервера
+function sceneIsDraft(scene) {
+  return !!(scene && (scene.draft || /^\s*<div class="scene-inner"[^>]*\bdata-draft="1"/.test(scene.html || '')));
+}
 function populateScenesList() {
   scenesList.innerHTML = '';
   scenes.forEach((scene, idx) => {
     const item = document.createElement('div');
-    item.className = 'scene-item' + (idx === currentScene ? ' active' : '');
+    const hid = sceneIsDraft(scene);
+    item.className = 'scene-item' + (idx === currentScene ? ' active' : '') + (hid ? ' is-draft' : '');
     item.dataset.idx = idx;
     const name = sceneName(idx, scene);
     const label = sceneLabel(idx);
@@ -1293,6 +1302,19 @@ function populateScenesList() {
       b.addEventListener('click', e => { e.stopPropagation(); editSceneLabel(item, idx); });
       b.addEventListener('mousedown', e => e.stopPropagation());
       item.appendChild(b);
+      const h = document.createElement('button');
+      h.type = 'button';
+      h.className = 'si-hide';
+      h.textContent = hid ? 'показать читателям' : 'скрыть от читателей';
+      h.addEventListener('click', e => { e.stopPropagation(); window.DraftUI && DraftUI.setSceneDraft(idx, !hid); });
+      h.addEventListener('mousedown', e => e.stopPropagation());
+      item.appendChild(h);
+    }
+    if (hid) {
+      const t = document.createElement('span');
+      t.className = 'si-tag ' + (editorMode ? 'draft-tag' : 'soon-tag');
+      t.textContent = editorMode ? 'скрыта' : 'скоро';
+      item.insertBefore(t, item.querySelector('.si-name').nextSibling);
     }
     item.addEventListener('click', () => {
       showScene(idx, idx > currentScene ? 'next' : 'prev');
@@ -1310,6 +1332,7 @@ document.getElementById('episodes-list')?.addEventListener('click', e => {
   e.stopPropagation();
   const ep = parseInt(el.dataset.ep);
   if (!ep) return;
+  if (el.getAttribute('aria-disabled') === 'true') return; // «скоро»: ещё не опубликован
   document.querySelectorAll('.episode-item').forEach(i => i.classList.remove('active'));
   el.classList.add('active');
   menu.classList.remove('open'); layoutSidePanels();
@@ -1374,7 +1397,7 @@ async function loadEpisode(ep) {
   if (ep !== currentEpisode) return; // пока ждали сервер, переключили эпизод
   renderedFromCache = store.fromCache ? { ep, rev: store.cacheRev } : null;
   if (picked) {
-    episodes[ep] = picked.map(s => ({ title: s.title, html: s.html }));
+    episodes[ep] = picked.map(s => (s.draft ? { title: s.title, html: s.html, draft: true } : { title: s.title, html: s.html }));
   } else if (ep === 2 && !episodes[2]) {
     episodes[2] = [];
   }
@@ -1422,9 +1445,30 @@ remoteEpisodeList().then(list => {
       box.appendChild(item);
     }
     if (r && r.name) item.querySelector('strong').textContent = r.name;
+    if (r) store.epDraft[n] = !!r.draft; // на сервере — его слово решает
+    markEpisodeItem(item);
   });
   applyEpisodeOrder();
 });
+
+// Черновик эпизода: читателю — «скоро», открыть нельзя; автору — пометка «черновик»
+function markEpisodeItem(item) {
+  const n = +item.dataset.ep, draft = !!store.epDraft[n], ed = hasToken();
+  item.classList.toggle('is-draft', draft);
+  if (draft && !ed) item.setAttribute('aria-disabled', 'true'); else item.removeAttribute('aria-disabled');
+  // читателю — как у ещё не вышедших эпизодов в меню: «Скоро» в подписи; автору — пометка «черновик»
+  const small = item.querySelector('small');
+  if (small) {
+    if (small.dataset.text == null) small.dataset.text = small.textContent;
+    small.textContent = draft && !ed ? 'Скоро' : small.dataset.text;
+  }
+  let tag = item.querySelector('.ep-tag');
+  if (!draft || !ed) { if (tag) tag.remove(); return; }
+  if (!tag) { tag = document.createElement('span'); item.querySelector('strong').after(tag); }
+  tag.className = 'ep-tag draft-tag';
+  tag.textContent = 'черновик';
+}
+window.markEpisodeItems = () => document.querySelectorAll('#episodes-list .episode-item').forEach(markEpisodeItem);
 
 function renderScenes() {
   sceneContainer.innerHTML = '';
@@ -1435,7 +1479,12 @@ function renderScenes() {
     const rate = `<div class="rate-wrap" contenteditable="false">
         <button type="button" class="rate-btn" data-scene="${idx}">оценить сцену</button>
       </div>`;
-    if (scene.html != null) {
+    if (scene.draft && !scene.html) {
+      // сцена-черновик: читатель видит только её заголовок и «скоро»
+      page.classList.add('is-soon');
+      page.innerHTML = '<div class="scene-inner soon-page"><h2 class="scene-title">' + escapeHtml(scene.title || '') + '</h2>' +
+        '<p class="soon-line">Сцена ещё пишется. Скоро здесь будет текст.</p></div>';
+    } else if (scene.html != null) {
       page.innerHTML = scene.html;
       page.querySelectorAll('.rate-wrap, .bookmark-ribbon, .local-glitch, canvas').forEach(el => el.remove());
       // проигрыватель без трека (заглушка «демо» из первой версии) — убрать вместе с пустой рамкой
