@@ -48,7 +48,17 @@
   }
   // обложка — всегда строка-адрес (раньше в альбом мог попасть объект)
   function fixAlbums(list) {
-    (list || []).forEach(a => { if (typeof a.cover !== 'string') a.cover = a.cover && typeof a.cover.url === 'string' ? a.cover.url : ''; if (!Array.isArray(a.tracks)) a.tracks = []; });
+    (list || []).forEach(a => {
+      if (typeof a.cover !== 'string') a.cover = a.cover && typeof a.cover.url === 'string' ? a.cover.url : '';
+      if (!Array.isArray(a.tracks)) a.tracks = [];
+      // тайминги, сохранённые старым сервером: у пустых строк вместо «нет отметки» стоял 0 — возвращаем «нет»
+      a.tracks.forEach(t => {
+        if (!Array.isArray(t.sync)) return;
+        const ly = (t.lyrics || '').split('\n');
+        let first = true;
+        t.sync = t.sync.map((v, i) => { if (v == null || !(ly[i] || '').trim()) return null; if (v === 0 && !first) return null; first = false; return v; });
+      });
+    });
     return list || [];
   }
   let musicLoaded = false;
@@ -260,17 +270,39 @@
   function syncLyrics() {
     const t = findTrack(route.t);
     if (!t || !t.t.sync || recording) return;
-    const now = audio.currentTime;
+    const now = audio.currentTime, ly = (t.t.lyrics || '').split('\n');
     let k = -1;
-    t.t.sync.forEach((v, i) => { if (v != null && v <= now + 0.15) k = i; });
-    if (k === litLine) return;
+    // строка без текста не загорается; ноль у строки после первой — это не отметка (так сохранялись пустые)
+    t.t.sync.forEach((v, i) => { if (v != null && (ly[i] || '').trim() && (v > 0 || k < 0) && v <= now + 0.15) k = i; });
+    // строка та же и уже подсвечена — ничего не делаем; страницу перерисовали — подсветим снова
+    if (k === litLine && (k < 0 || (lineEl(k) && lineEl(k).classList.contains('is-lit')))) return;
     litLine = k;
     const lines = [...view.querySelectorAll('.mu-ly-line')];
     lines.forEach(el => { const i = +el.dataset.i; el.classList.toggle('is-lit', i === k); el.classList.toggle('is-past', i < k); });
     const on = lineEl(k);
-    if (on && Date.now() - userScrolled > 4000) on.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' });
+    if (on && Date.now() - userScrolled > 4000) glideTo(on);
   }
-  ['wheel', 'touchmove'].forEach(ev => window.addEventListener(ev, () => { userScrolled = Date.now(); }, { passive: true }));
+  // плавная докрутка к строке: своя анимация с мягким началом и концом, а не рывок браузера;
+  // новая строка во время движения просто сдвигает цель
+  let glide = null;
+  function glideTo(el) {
+    const box = document.getElementById('music') || document.scrollingElement;
+    const r = el.getBoundingClientRect(), br = box === document.scrollingElement ? { top: 0, height: innerHeight } : box.getBoundingClientRect();
+    const target = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, box.scrollTop + (r.top - br.top) - (br.height - r.height) / 2 + br.height * 0.08));
+    if (reduce()) { box.scrollTop = target; return; }
+    const from = box.scrollTop;
+    if (Math.abs(target - from) < 2) return;
+    if (glide) { glide.to = target; return; }
+    glide = { from, to: target, t0: performance.now(), box };
+    const D = 900, ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+    (function step(now) {
+      if (!glide) return;
+      const g = glide, k = Math.min(1, (now - g.t0) / D);
+      g.box.scrollTop = g.from + (g.to - g.from) * ease(k);
+      if (k < 1) requestAnimationFrame(step); else glide = null;
+    })(glide.t0);
+  }
+  ['wheel', 'touchmove'].forEach(ev => window.addEventListener(ev, () => { userScrolled = Date.now(); glide = null; }, { passive: true }));
 
   const lineEl = i => view.querySelector('.mu-ly-line[data-i="' + i + '"]');
   // запись таймингов: песня с начала, пробел (или кнопка) отмечает начало следующей строки
@@ -289,7 +321,7 @@
     while (recording.i < recording.lines.length && !recording.lines[recording.i].trim()) recording.i++;
     view.querySelectorAll('.mu-ly-line').forEach(el => { el.classList.toggle('is-next', +el.dataset.i === recording.i); });
     const nx = lineEl(recording.i);
-    if (nx) nx.scrollIntoView({ block: 'center', behavior: reduce() ? 'auto' : 'smooth' });
+    if (nx) glideTo(nx);
     const hint = $('.mu-rec-hint', view);
     if (hint) hint.textContent = recording.i < recording.lines.length ? 'Строка ' + (recording.lines.slice(0, recording.i + 1).filter(s => s.trim()).length) + ' из ' + recording.lines.filter(s => s.trim()).length + ': нажмите пробел, когда её начнут петь' : 'Все строки отмечены';
   }

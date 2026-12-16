@@ -843,7 +843,8 @@ function cleanTrack_(t) {
   const audio = a.type === 'file' && /^[\w-]{10,80}$/.test(String(a.id || '')) ? { type: 'file', id: String(a.id), name: plain_(a.name, 120) }
     : a.type === 'link' && httpsUrl_(a.url) ? { type: 'link', url: httpsUrl_(a.url) } : null;
   const lyrics = String(t.lyrics || '').replace(/\r/g, '').slice(0, 30000);
-  const sync = Array.isArray(t.sync) ? t.sync.slice(0, 2000).map(function (x) { const n = Number(x); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; }) : null;
+  // пустые строки и неотмеченные — null (Number(null) дал бы 0, и такие строки «загорались» бы с первой секунды)
+  const sync = Array.isArray(t.sync) ? t.sync.slice(0, 2000).map(function (x) { if (x == null || x === '') return null; const n = Number(x); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; }) : null;
   return { id: cleanId_(t.id) || ('t' + Math.random().toString(36).slice(2, 8)), title: plain_(t.title, 160) || 'Без названия', dur: Number(t.dur) > 0 ? Math.round(Number(t.dur)) : 0,
     audio: audio, desc: cleanHtml_(String(t.desc || '').slice(0, 60000)), lyrics: lyrics, sync: sync && sync.some(function (x) { return x != null; }) ? sync : null };
 }
