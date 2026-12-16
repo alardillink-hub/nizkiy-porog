@@ -3870,3 +3870,13 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 .np-black { position: fixed; inset: 0; z-index: 1000; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.42s cubic-bezier(0.4, 0, 0.2, 1); }
 .np-black.is-on { opacity: 1; pointer-events: auto; }
 #works-screen.ws-leaving .ws-caret { animation: none !important; visibility: hidden; }
+
+/* ── Обложка крупно ─────────────────────────────────────────── */
+.mu-stage .mu-3d:has(img.mu-cover) { cursor: zoom-in; }
+.mu-lb { position: fixed; inset: 0; z-index: 150; background: rgba(6, 6, 8, 0); transition: background-color 0.36s cubic-bezier(0.16, 1, 0.3, 1); cursor: zoom-out; }
+.mu-lb.is-on { background: rgba(6, 6, 8, 0.82); }
+.mu-lb img { position: fixed; transform-origin: 0 0; object-fit: contain; border-radius: 4px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.4); will-change: transform; }
+.mu-lb-x { position: fixed; top: 1.1rem; right: 1.2rem; width: 40px; height: 40px; font: inherit; font-size: 1.4rem; color: #d8d3c8; background: rgba(20, 20, 22, 0.6); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 50%; cursor: pointer; opacity: 0; transition: opacity 0.3s ease 0.15s; }
+.mu-lb.is-on .mu-lb-x { opacity: 1; }
+.mu-lb-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-theme="light"] .mu-lb.is-on { background: rgba(240, 236, 228, 0.86); }

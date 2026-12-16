@@ -322,6 +322,36 @@
     if (location.hash !== h) location.hash = h; else readRoute();
   }
   let lastRouteKey = null;
+  let lb = null;
+  function openCover(img) {
+    if (lb) return;
+    const r0 = img.getBoundingClientRect(), ar = img.naturalWidth / img.naturalHeight;
+    let w = Math.min(innerWidth * 0.88, innerHeight * 0.86 * ar, Math.max(img.naturalWidth, r0.width * 1.5));
+    const h = w / ar, x = (innerWidth - w) / 2, y = (innerHeight - h) / 2;
+    const ov = document.createElement('div');
+    ov.className = 'mu-lb'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', img.alt || 'обложка');
+    ov.innerHTML = '<img alt="' + esc(img.alt || '') + '" src="' + esc(img.currentSrc || img.src) + '"><button type="button" class="mu-lb-x" aria-label="закрыть обложку">×</button>';
+    const big = ov.querySelector('img');
+    big.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px';
+    document.body.appendChild(ov);
+    const back = document.activeElement, from = () => { const r = img.getBoundingClientRect(); return 'translate(' + (r.left - x) + 'px,' + (r.top - y) + 'px) scale(' + (r.width / w) + ',' + (r.height / h) + ')'; };
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    img.style.visibility = 'hidden';
+    big.animate([{ transform: from() }, { transform: 'none' }], { duration: reduce ? 1 : 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    requestAnimationFrame(() => ov.classList.add('is-on'));
+    if (window.NPFx) window.NPFx.ripple(r0, root);
+    lb = { ov, close() {
+      if (!lb) return; lb = null;
+      ov.classList.remove('is-on');
+      const an = big.animate([{ transform: 'none' }, { transform: from() }], { duration: reduce ? 1 : 340, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
+      an.finished.then(() => { img.style.visibility = ''; ov.remove(); if (back && back.focus) back.focus({ preventScroll: true }); });
+      document.removeEventListener('keydown', key, true);
+    } };
+    const key = e => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); lb && lb.close(); } };
+    document.addEventListener('keydown', key, true);
+    ov.addEventListener('click', () => lb && lb.close());
+    ov.querySelector('.mu-lb-x').focus({ preventScroll: true });
+  }
   function readRoute() {
     const m = location.hash.match(/^#\/(a|t)\/([\w-]+)/);
     route = { a: m && m[1] === 'a' ? m[2] : null, t: m && m[1] === 't' ? m[2] : null };
@@ -815,6 +845,15 @@
       '<p class="mu-status" role="status" hidden></p><div class="mu-dock" hidden></div>';
     document.body.appendChild(root);
     bg = $('.mu-bg', root); view = $('.mu-view', root); dock = $('.mu-dock', root); statusEl = $('.mu-status', root);
+    // обложка крупно: плавно и быстро вырастает из своего места, вокруг — волна, как на главной
+    root.addEventListener('click', e => {
+      const sl = e.target.closest('.mu-stage .mu-3d');
+      if (!sl || e.target.closest('button, a, input')) return;
+      const img = sl.querySelector('img.mu-cover');
+      if (!img || !img.complete || !img.naturalWidth) return;
+      e.preventDefault(); e.stopPropagation();
+      openCover(img);
+    }, true);
     root.addEventListener('click', onClick);
     root.addEventListener('input', onInput);
     root.addEventListener('change', e => {

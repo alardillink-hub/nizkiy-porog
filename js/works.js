@@ -333,12 +333,16 @@
   }
   // волна рождается вокруг самой надписи: сначала овал по её ширине и высоте (гребень — по контуру
   // слов), дальше расходится кругом на весь экран
-  function ripple(rc) {
-    const cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
+  let ripN = 0;
+  function ripple(rc, target) {
+    target = target || scr;
+    const tb = target.getBoundingClientRect();
+    const cx = rc.left + rc.width / 2 - tb.left, cy = rc.top + rc.height / 2 - tb.top;
     const W = innerWidth, H = innerHeight, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) * 1.7;
     const rx0 = (rc.width / 2 + 24) / 0.62, ry0 = (rc.height / 2 + 28) / 0.62;
     const f = document.createElementNS(SVGNS, 'filter');
-    f.id = 'np-ripple';
+    const fid = 'np-ripple-' + (++ripN);
+    f.id = fid;
     ['x', 'y'].forEach(a => f.setAttribute(a, '0'));
     f.setAttribute('width', W); f.setAttribute('height', H);
     f.setAttribute('filterUnits', 'userSpaceOnUse'); f.setAttribute('primitiveUnits', 'userSpaceOnUse'); f.setAttribute('color-interpolation-filters', 'sRGB');
@@ -346,14 +350,15 @@
     defs().appendChild(f);
     const img = f.querySelector('feImage'), dm = f.querySelector('feDisplacementMap');
     img.setAttribute('href', fieldURL('ring'));
-    scr.style.filter = 'url(#np-ripple)';
+    target.style.filter = 'url(#' + fid + ')';
     // своего цвета у волны нет — только преломление того, что под ней
     return tween(1150, t => {
       const e = 1 - Math.pow(1 - t, 2.2), rx = rx0 + (R - rx0) * e, ry = ry0 + (R - ry0) * e;
       img.setAttribute('x', cx - rx); img.setAttribute('y', cy - ry); img.setAttribute('width', 2 * rx); img.setAttribute('height', 2 * ry);
       dm.setAttribute('scale', (95 * Math.pow(1 - t, 1.4) * Math.min(1, t * 7)).toFixed(1));
-    }).then(() => { scr.style.filter = ''; f.remove(); });
+    }).then(() => { if (target.style.filter === 'url("#' + fid + '")' || target.style.filter === 'url(#' + fid + ')') target.style.filter = ''; f.remove(); });
   }
+  window.NPFx = { ripple: (rc, target) => reduceM() ? Promise.resolve() : ripple(rc, target) };
   // буквы гаснут вразнобой и с разной скоростью
   function dissolve(li) {
     const nm = li && li.querySelector('.ws-name');
