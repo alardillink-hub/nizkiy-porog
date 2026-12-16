@@ -280,7 +280,7 @@
     const groups = [...new Set(RULES.map(r => r.g))];
     const R = RULE[rule];
     let html = '<header class="lint-h"><h3>Проходы по тексту</h3><button type="button" class="lint-x" data-l="close" aria-label="закрыть проходы">×</button></header>' +
-      '<div class="lint-scope" role="radiogroup" aria-label="где искать"><button type="button" role="radio" data-l="scope" data-v="scene" aria-checked="' + (scope === 'scene') + '">эта сцена</button><button type="button" role="radio" data-l="scope" data-v="all" aria-checked="' + (scope === 'all') + '">вся серия</button></div>';
+      '<div class="lint-scope" role="radiogroup" aria-label="где искать"><button type="button" role="radio" data-l="scope" data-v="scene" aria-checked="' + (scope === 'scene') + '">эта сцена</button><button type="button" role="radio" data-l="scope" data-v="all" aria-checked="' + (scope === 'all') + '">весь эпизод</button></div>';
     if (!rule) html += '<p class="lint-note">Проход — один вид проблем за раз: так правка идёт быстрее и ничего не теряется. Удобный порядок — сверху вниз, от крупного к мелкому.</p>';
     html += groups.map(g => '<div class="lint-g"><p class="lint-gh">' + esc(g) + '</p><div class="lint-rules" role="radiogroup" aria-label="' + esc(g) + '">' +
       RULES.filter(r => r.g === g).map(r => {
