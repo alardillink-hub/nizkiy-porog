@@ -638,15 +638,15 @@
           '<button type="button" class="bd-ico bd-menu" data-a="cmenu" aria-label="меню карточки">' + I.more + '</button></header>' +
         '<p class="bd-chelp" hidden></p><p class="bd-cex" hidden></p>' +
         '<dl class="bd-meta">' +
-          '<dt class="bd-k">где</dt><dd>' + field('place', 'ИНТ. МЕСТО — ВРЕМЯ', 'bd-place') + '</dd>' +
-          '<dt class="bd-k">кто</dt><dd class="bd-whos"><span class="bd-tags"></span>' + field('whoadd', '+ имя', 'bd-who-add') + '</dd>' +
-          '<dt class="bd-k" title="Что меняется для героя к концу сцены: было → стало">сдвиг</dt>' +
-          '<dd class="bd-shift"><button type="button" class="bd-sign" data-a="sign" aria-label="знак сдвига: плюс — герою лучше, минус — хуже" title="плюс — к концу сцены герою лучше, минус — хуже"></button>' + field('from', 'было', 'bd-from') + '<span class="bd-arr" aria-hidden="true">→</span>' + field('to', 'стало', 'bd-to') + '</dd>' +
-          '<dt class="bd-k bd-stt-k" title="Статус: кто в сцене сверху — главнее, сильнее, ведёт — в начале и в конце. Смена верха делает сцену живой">верх</dt>' +
-          '<dd class="bd-stt"><button type="button" class="bd-sttb" data-a="top" data-i="0" aria-label="кто сверху в начале сцены"></button><span class="bd-arr" aria-hidden="true">→</span><button type="button" class="bd-sttb" data-a="top" data-i="1" aria-label="кто сверху в конце сцены"></button></dd>' +
+          '<dt class="bd-k m-place">где</dt><dd class="m-place">' + field('place', 'ИНТ. МЕСТО — ВРЕМЯ', 'bd-place') + '</dd>' +
+          '<dt class="bd-k m-who">кто</dt><dd class="bd-whos m-who"><span class="bd-tags"></span>' + field('whoadd', '+ имя', 'bd-who-add') + '</dd>' +
+          '<dt class="bd-k m-shift" title="Что меняется для героя к концу сцены: было → стало">сдвиг</dt>' +
+          '<dd class="bd-shift m-shift"><button type="button" class="bd-sign" data-a="sign" aria-label="знак сдвига: плюс — герою лучше, минус — хуже" title="плюс — к концу сцены герою лучше, минус — хуже"></button>' + field('from', 'было', 'bd-from') + '<span class="bd-arr" aria-hidden="true">→</span>' + field('to', 'стало', 'bd-to') + '</dd>' +
+          '<dt class="bd-k bd-stt-k m-top" title="Статус: кто в сцене сверху — главнее, сильнее, ведёт — в начале и в конце. Смена верха делает сцену живой">верх</dt>' +
+          '<dd class="bd-stt m-top"><button type="button" class="bd-sttb" data-a="top" data-i="0" aria-label="кто сверху в начале сцены"></button><span class="bd-arr" aria-hidden="true">→</span><button type="button" class="bd-sttb" data-a="top" data-i="1" aria-label="кто сверху в конце сцены"></button></dd>' +
         '</dl>' +
         '<ol class="bd-plates"></ol>' +
-        '<footer class="bd-card-f"><button type="button" class="bd-add" data-a="addplate">+ плашка</button><span class="bd-hints"></span><span class="bd-line-tag" hidden></span><button type="button" class="bd-chip bd-status" data-a="status" title="статус: щёлкните, чтобы сменить"></button></footer>' +
+        '<footer class="bd-card-f"><button type="button" class="bd-add" data-a="addplate">+ плашка</button><button type="button" class="bd-add bd-meta-t" data-a="metashow" aria-expanded="false" title="показать пустые сведения: где, кто, сдвиг, верх">+ сведения</button><span class="bd-hints"></span><span class="bd-line-tag" hidden></span><button type="button" class="bd-chip bd-status" data-a="status" title="статус: щёлкните, чтобы сменить"></button></footer>' +
         '<button type="button" class="bd-scene" data-a="scene"></button>' +
         '<span class="bd-dot" data-dot title="потяните, чтобы связать" aria-hidden="true"></span>';
       layer.appendChild(n);
@@ -674,6 +674,9 @@
     // у карточки каркаса пустые сведения о сцене не показываем — только название и что это за точка
     $('.bd-meta', n).hidden = tpl && !c.place && !(c.who && c.who.length) && !c.from && !c.to && !c.sign && !n.contains(document.activeElement);
     $('.bd-shift', n).classList.toggle('is-empty', !c.from && !c.to);
+    // пустые сведения в покое не показываем: карточке хватает идеи или пары плашек
+    n.classList.toggle('e-place', !c.place); n.classList.toggle('e-who', !(c.who && c.who.length));
+    n.classList.toggle('e-shift', !c.from && !c.to && !c.sign); n.classList.toggle('e-top', !c.top0 && !c.top1);
     // статус: кто сверху в начале и в конце
     const tops = $$('.bd-sttb', n), tv = [c.top0 || '', c.top1 || ''];
     tops.forEach((b, i) => { const t = tv[i] || 'кто?'; if (b.textContent !== t) b.textContent = t; b.classList.toggle('is-set', !!tv[i]); b.style.setProperty('--tc', tv[i] ? colorOf('who:' + tv[i]) : ''); });
@@ -2412,9 +2415,12 @@
     if (r.bottom < vr.top || r.top > vr.bottom) { tipEl.style.visibility = 'hidden'; return; }
     tipEl.style.visibility = '';
     const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
-    const x = Math.min(pr.width - w - 10, Math.max(10, r.left - pr.left));
-    let y = r.bottom - pr.top + 8;
-    if (y + h > pr.height - 10) y = Math.max(vr.top - pr.top + 6, r.top - pr.top - h - 8);
+    // сбоку от карточки, чтобы не закрывать её кнопки; нет места справа — слева, нет и там — под полем
+    const card = tipF.closest('.bd-card, .bd-plate') || tipF, cr = card.getBoundingClientRect();
+    let x = cr.right - pr.left + 10, y = r.top - pr.top - 4;
+    if (x + w > pr.width - 10) x = cr.left - pr.left - w - 10;
+    if (x < 10) { x = Math.min(pr.width - w - 10, Math.max(10, r.left - pr.left)); y = r.bottom - pr.top + 8; if (y + h > pr.height - 10) y = Math.max(vr.top - pr.top + 6, r.top - pr.top - h - 8); }
+    y = Math.min(y, pr.height - h - 10);
     tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
   }
   function tipHide(keep) { tipEl.hidden = true; if (!keep) tipF = null; }
@@ -2937,6 +2943,7 @@
     if (a === 'pmenu') plateMenu(el, b);
     if (a === 'fmenu') frameMenu(el, b);
     if (a === 'addplate') addPlateMenu(el, b);
+    if (a === 'metashow') { const on = b.closest('.bd-card').classList.toggle('show-meta'); b.setAttribute('aria-expanded', on); b.textContent = on ? 'скрыть пустое' : '+ сведения'; }
     if (a === 'status') { const ks = Object.keys(STATUS); act(() => patch(el.id, { status: ks[(ks.indexOf(el.status || 'idea') + 1) % ks.length] })); }
     if (a === 'top') {
       const i = +b.dataset.i, key = 'top' + i, names = (el.who || []).slice();

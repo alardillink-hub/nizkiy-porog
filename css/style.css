@@ -3967,3 +3967,11 @@ html.om-binding #scene-container .scene-inner { cursor: crosshair; }
 @media (max-width: 1100px) { .bd-on-head, .bd-on { position: static; translate: none; } .bd-on-pin { display: none; } .bd-on.is-floating { box-shadow: none; background: none; } }
 .bd-on-grip { grid-row: 1; } 
 .bd-om { z-index: 40; } /* выше невидимого поля закладки — пункты наброска нажимаются */
+
+/* карточка в покое: пустые сведения не видны; по кнопке «+ сведения» — все поля (не по наведению и выделению: карточка не меняет высоту под щелчком) */
+.bd-card:not(.show-meta):not(:has(.bd-meta :focus)).e-place .m-place,
+.bd-card:not(.show-meta):not(:has(.bd-meta :focus)).e-who .m-who,
+.bd-card:not(.show-meta):not(:has(.bd-meta :focus)).e-shift .m-shift,
+.bd-card:not(.show-meta):not(:has(.bd-meta :focus)).e-top .m-top { display: none; }
+.bd-card:not(.e-place):not(.e-who):not(.e-shift):not(.e-top) .bd-meta-t { display: none; }
+.bd-card-f { flex-wrap: wrap; row-gap: 4px; }
