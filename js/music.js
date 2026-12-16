@@ -497,7 +497,9 @@
   function trackRow(a, t, i, ed) {
     const cur = playing && playing.t.id === t.id;
     const state = cur ? (loadingId === t.id ? 'is-loading' : audio.paused ? 'is-paused' : 'is-playing') : '';
-    return '<li class="mu-row ' + state + '" data-id="' + esc(t.id) + '">' +
+    return '<li class="mu-row ' + state + (ed ? ' is-ed' : '') + '" data-id="' + esc(t.id) + '">' +
+      (ed ? '<button type="button" class="mu-grip" data-do="grip" aria-label="переставить: ' + esc(t.title) + '. Тяните мышью или жмите ↑ ↓" title="тяните, чтобы переставить песню">' +
+        '<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><g fill="currentColor"><circle cx="2" cy="3" r="1"/><circle cx="6" cy="3" r="1"/><circle cx="2" cy="7" r="1"/><circle cx="6" cy="7" r="1"/><circle cx="2" cy="11" r="1"/><circle cx="6" cy="11" r="1"/></g></svg></button>' : '') +
       '<button type="button" class="mu-row-play" data-do="play" aria-label="' + (cur && !audio.paused ? 'пауза: ' : 'играть: ') + esc(t.title) + '"' + (t.audio ? '' : ' disabled') + '>' +
         '<span class="mu-num">' + (i + 1) + '</span>' +
         '<svg class="mu-i-play" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>' +
@@ -839,6 +841,58 @@
       if (v == null) return;
       const go2 = () => { audio.currentTime = v; audio.play().catch(() => {}); };
       if (playing && playing.t.id === f.t.id) go2(); else play(f.a, f.t).then(go2);
+    });
+    // порядок песен перетаскиванием: строка едет за курсором, соседние расступаются
+    let sort = null;
+    root.addEventListener('pointerdown', e => {
+      const g = e.target.closest && e.target.closest('.mu-grip');
+      if (!g || !isEd() || e.button > 0) return;
+      e.preventDefault();
+      const li = g.closest('.mu-row'), ol = li.parentElement, rows = [...ol.children];
+      sort = { li, ol, rows, y0: e.clientY, from: rows.indexOf(li), to: rows.indexOf(li), h: li.offsetHeight, mids: rows.map(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; }) };
+      g.setPointerCapture(e.pointerId);
+      li.classList.add('is-drag'); ol.classList.add('is-sorting');
+    });
+    root.addEventListener('pointermove', e => {
+      if (!sort) return;
+      const dy = e.clientY - sort.y0, S = sort;
+      S.li.style.transform = 'translateY(' + dy + 'px)';
+      const y = S.mids[S.from] + dy;
+      let to = S.from;
+      while (to < S.rows.length - 1 && y > S.mids[to + 1]) to++;
+      while (to > 0 && y < S.mids[to - 1]) to--;
+      S.to = to;
+      S.rows.forEach((r, i) => {
+        if (r === S.li) return;
+        const sh = S.from < to && i > S.from && i <= to ? -S.h : S.from > to && i >= to && i < S.from ? S.h : 0;
+        r.style.transform = sh ? 'translateY(' + sh + 'px)' : '';
+      });
+    });
+    const endSort = () => {
+      if (!sort) return;
+      const S = sort; sort = null;
+      S.rows.forEach(r => { r.style.transform = ''; });
+      S.li.classList.remove('is-drag'); S.ol.classList.remove('is-sorting');
+      const a = findAlbum(route.a);
+      if (!a || S.to === S.from) return;
+      const t = a.tracks.splice(S.from, 1)[0];
+      a.tracks.splice(S.to, 0, t);
+      changed(true);
+      const g = view.querySelector('.mu-row[data-id="' + t.id + '"] .mu-grip'); if (g) g.focus({ preventScroll: true });
+    };
+    root.addEventListener('pointerup', endSort);
+    root.addEventListener('pointercancel', endSort);
+    // с клавиатуры: на ручке ↑ ↓
+    root.addEventListener('keydown', e => {
+      const g = e.target.closest && e.target.closest('.mu-grip');
+      if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+      e.preventDefault();
+      const a = findAlbum(route.a), id = g.closest('.mu-row').dataset.id;
+      const i = a ? a.tracks.findIndex(x => x.id === id) : -1, j = i + (e.key === 'ArrowUp' ? -1 : 1);
+      if (i < 0 || j < 0 || j >= a.tracks.length) return;
+      a.tracks.splice(j, 0, a.tracks.splice(i, 1)[0]);
+      changed(true);
+      const ng = view.querySelector('.mu-row[data-id="' + id + '"] .mu-grip'); if (ng) ng.focus({ preventScroll: true });
     });
     let drag = false;
     root.addEventListener('pointerdown', e => { if (e.target.matches('.mu-wave')) { drag = true; seekFrom(e, e.target); } });

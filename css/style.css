@@ -2481,8 +2481,8 @@ html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-tog
 /* текст песни */
 .mu-lyrics { margin: 3.2rem 0 0; }
 .mu-ly-tools { display: flex; flex-wrap: wrap; gap: 1.3rem; margin-bottom: 1.4rem; }
-.mu-ly-text { max-width: 42ch; }
-.mu-ly-line { margin: 0; padding: 0.12em 0; font-size: clamp(1.12rem, 2.1vw, 1.42rem); line-height: 1.6; color: #e9e3d7; overflow-wrap: anywhere; transition: color 0.35s ease, opacity 0.35s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1); transform-origin: left center; }
+.mu-ly-text { max-width: 58ch; }
+.mu-ly-line { margin: 0; padding: 0.1em 0; font-size: clamp(1rem, 1.15vw, 1.1rem); line-height: 1.7; color: #e9e3d7; overflow-wrap: anywhere; transition: color 0.35s ease, opacity 0.35s ease, transform 0.35s cubic-bezier(0.16, 1, 0.3, 1); transform-origin: left center; }
 .mu-ly-gap { height: 1.1em; margin: 0; }
 .mu-lyrics.is-synced .mu-ly-line { opacity: 0.34; cursor: pointer; }
 .mu-lyrics.is-synced .mu-ly-line.is-past { opacity: 0.55; }
@@ -3762,3 +3762,14 @@ html.booted body > :not(#film-grain) { animation: boot-in 0.45s cubic-bezier(0.1
 html.vt-quick::view-transition-old(root) { animation: vt-out 0.2s ease both; }
 html.vt-quick::view-transition-new(root) { animation: vt-in 0.34s cubic-bezier(0.16, 1, 0.3, 1) both; }
 html:has(#works-screen.ws-leaving) #editor-group, html:has(#works-screen.ws-leaving) #site-trail { opacity: 0; transition: opacity 0.3s ease 0.12s; }
+
+/* порядок песен: ручка слева — тянуть строку вверх или вниз */
+.mu-row.is-ed { grid-template-columns: 1.3rem 2.6rem minmax(0, 1fr) auto auto; }
+.mu-grip { display: grid; place-items: center; width: 1.3rem; height: 2.2rem; padding: 0; background: none; border: 0; color: #6f6b63; cursor: grab; touch-action: none; border-radius: 4px; opacity: 0.55; transition: opacity 0.15s, color 0.15s; }
+.mu-row:hover .mu-grip, .mu-grip:focus-visible { opacity: 1; color: #d8d3c8; }
+.mu-grip:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 1px; }
+.mu-row.is-drag { position: relative; z-index: 3; background: color-mix(in srgb, var(--bg) 85%, #fff 6%); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); border-radius: 6px; transition: none; }
+.mu-row.is-drag .mu-grip { cursor: grabbing; opacity: 1; }
+.mu-tracks.is-sorting .mu-row:not(.is-drag) { transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+html[data-theme="light"] .mu-grip { color: #8b867b; }
+html[data-theme="light"] .mu-row.is-drag { background: #fff; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16); }
