@@ -3545,3 +3545,66 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 .bd-qconv { justify-self: start; margin-top: 2px; padding: 0; font: inherit; font-size: 0.72rem; color: var(--bd-a); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .bd-qconv[hidden] { display: none; }
 .bd-qconv:hover { text-decoration-thickness: 2px; }
+
+/* ── Помощник: вёрстка v2 ────────────────────────────────────
+   Шире панель, крупнее текст, ясная лестница заголовков: панель (1.05) → проблема (0.98) →
+   способ (0.92) → текст (0.88) → источник (0.76). Шапка с вкладками закреплена. */
+.bd-side[data-panel="coach"] { width: min(31rem, 94vw); padding: 0 1.4rem 2rem; font-size: 0.88rem; }
+.bd-side[data-panel="coach"] .bd-co-head { position: sticky; top: 0; z-index: 3; margin: 0 -1.4rem; padding: 0 1.4rem 12px; background: var(--bd-chrome); border-bottom: 1px solid var(--bd-chrome-line); }
+.bd-side[data-panel="coach"] .bd-co-head .bd-side-h { position: static; padding: 1.1rem 0 0.8rem; }
+.bd-side[data-panel="coach"] .bd-side-h h3 { font-size: 1.05rem; }
+#board .bd-side[data-panel="coach"] .bd-co-tabs { margin: 0; }
+#board .bd-side[data-panel="coach"] .bd-co-tabs button { height: 36px; font-size: 0.86rem; }
+.bd-side[data-panel="coach"] .bd-co-body { padding-top: 16px; }
+.bd-side[data-panel="coach"] .bd-co-scope { margin: 16px 0 0; padding: 10px 12px; font-size: 0.84rem; background: var(--bd-paper); border-radius: 8px; }
+.bd-side[data-panel="coach"] .bd-co-scope + .bd-co-body { padding-top: 12px; }
+.bd-side[data-panel="coach"] .bd-co-scope span { font-size: 0.78rem; }
+.bd-side[data-panel="coach"] .bd-side-note { font-size: 0.86rem; line-height: 1.6; margin-bottom: 1.1rem; }
+/* разделы: «что видно на доске», «вопросы к себе», группы проблем */
+.bd-side[data-panel="coach"] .bd-pop-h, .bd-side[data-panel="coach"] .bd-co-g {
+  display: flex; align-items: baseline; gap: 8px; margin: 28px 0 10px; font-size: 0.84rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--bd-ink);
+}
+.bd-side[data-panel="coach"] .bd-pop-h small { font-weight: 400; font-size: 0.78rem; }
+.bd-side[data-panel="coach"] .bd-co-body > .bd-pop-h:first-child { margin-top: 4px; }
+.bd-side[data-panel="coach"] .bd-co-g { color: var(--bd-accent); margin-bottom: 4px; }
+.bd-side[data-panel="coach"] .bd-co-more { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--bd-chrome-line); color: var(--bd-dim); font-weight: 400; font-size: 0.8rem; }
+/* проблема */
+.bd-side[data-panel="coach"] .bd-co-pt { min-height: 46px; font-size: 0.98rem; }
+.bd-side[data-panel="coach"] .bd-co-p.is-open { scroll-margin-top: calc(var(--co-head, 120px) + 4px); }
+.bd-side[data-panel="coach"] .bd-co-p.is-open > .bd-co-pt { position: sticky; top: var(--co-head, 120px); z-index: 2; background: var(--bd-chrome); color: var(--bd-accent); }
+.bd-side[data-panel="coach"] .bd-co-pb { padding: 2px 0 20px; }
+.bd-side[data-panel="coach"] .bd-co-why { margin: 0 0 14px; font-size: 0.88rem; line-height: 1.6; color: var(--bd-dim); }
+/* способ */
+.bd-side[data-panel="coach"] .bd-co-sols { gap: 10px; }
+.bd-side[data-panel="coach"] .bd-co-sol { padding: 14px 16px; border-radius: 10px; }
+.bd-side[data-panel="coach"] .bd-co-st { font-size: 0.94rem; line-height: 1.35; }
+.bd-side[data-panel="coach"] .bd-co-who { margin-top: 3px; font-size: 0.76rem; }
+.bd-side[data-panel="coach"] .bd-co-sd { margin: 10px 0 14px; font-size: 0.88rem; line-height: 1.6; }
+#board .bd-side[data-panel="coach"] .bd-co-sa .bd-btn { height: auto; min-height: 34px; padding: 6px 14px; font-size: 0.84rem; color: var(--bd-accent); border: 1px solid color-mix(in srgb, var(--bd-accent) 55%, transparent); border-radius: 8px; }
+#board .bd-side[data-panel="coach"] .bd-co-sa .bd-btn:hover { background: color-mix(in srgb, var(--bd-accent) 14%, transparent); }
+.bd-side[data-panel="coach"] .bd-co-fb { font-size: 0.8rem; }
+/* проверка */
+.bd-side[data-panel="coach"] .bd-co-sig li { padding: 12px 14px; font-size: 0.88rem; line-height: 1.55; gap: 6px; }
+.bd-side[data-panel="coach"] .bd-co-ok { font-size: 0.88rem; }
+.bd-side[data-panel="coach"] .bd-co-q { padding: 14px 0 16px; }
+.bd-side[data-panel="coach"] .bd-co-q > p { margin-bottom: 10px; font-size: 0.92rem; line-height: 1.5; }
+#board .bd-side[data-panel="coach"] .bd-co-q .bd-seg button { height: 32px; padding: 0 14px; font-size: 0.84rem; }
+.bd-side[data-panel="coach"] .bd-co-qfix { margin-top: 14px; padding-left: 14px; border-left: 2px solid color-mix(in srgb, var(--bd-accent) 40%, transparent); }
+.bd-side[data-panel="coach"] .bd-link { font-size: 0.84rem; }
+/* путь */
+.bd-side[data-panel="coach"] .bd-co-fw { padding: 14px 16px; gap: 6px; border-radius: 10px; }
+.bd-side[data-panel="coach"] .bd-co-fw b { font-size: 0.96rem; }
+.bd-side[data-panel="coach"] .bd-co-fw b small { font-size: 0.78rem; }
+.bd-side[data-panel="coach"] .bd-co-fw span { font-size: 0.86rem; line-height: 1.55; }
+.bd-side[data-panel="coach"] .bd-co-fwname { font-size: 0.9rem; }
+.bd-side[data-panel="coach"] .bd-co-steps > li { padding: 10px 0 10px 36px; }
+.bd-side[data-panel="coach"] .bd-co-steps > li::before { top: 9px; width: 22px; height: 22px; font-size: 0.74rem; }
+.bd-side[data-panel="coach"] .bd-co-stt { font-size: 0.94rem; }
+.bd-side[data-panel="coach"] .bd-co-stt small { font-size: 0.78rem; }
+.bd-side[data-panel="coach"] .bd-co-std { font-size: 0.88rem; line-height: 1.6; }
+/* уровень подсказок внизу */
+.bd-side[data-panel="coach"] .bd-co-level { font-size: 0.84rem; margin-top: 36px; }
+.bd-side[data-panel="coach"] .bd-co-level small { font-size: 0.78rem; }
+/* выбранная вкладка — явно */
+#board .bd-side[data-panel="coach"] .bd-co-tabs button[aria-selected="true"] { color: var(--bd-ink); font-weight: 700; background: var(--bd-paper); box-shadow: inset 0 -2px 0 var(--bd-accent); }
+#board .bd-side[data-panel="coach"] .bd-co-tabs button[aria-selected="false"]:hover { color: var(--bd-ink); }

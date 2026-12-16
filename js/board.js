@@ -1877,14 +1877,16 @@
     coach.scope = s;
     const top = side.scrollTop;
     const body = coach.tab === 'path' ? coPath() : coach.tab === 'stuck' ? coStuck(s) : coCheck(s);
-    side.innerHTML = sideHead('Помощник автора') +
-      '<div class="bd-seg bd-co-tabs" role="tablist" aria-label="разделы помощника">' + CO_TABS.map(([k, t]) => '<button type="button" role="tab" data-a="cotab" data-v="' + k + '" aria-selected="' + (coach.tab === k) + '" aria-checked="' + (coach.tab === k) + '">' + t + '</button>').join('') + '</div>' +
+    // шапка с вкладками закреплена: при прокрутке длинного списка видно, где вы
+    side.innerHTML = '<div class="bd-co-head">' + sideHead('Помощник автора') +
+      '<div class="bd-seg bd-co-tabs" role="tablist" aria-label="разделы помощника">' + CO_TABS.map(([k, t]) => '<button type="button" role="tab" data-a="cotab" data-v="' + k + '" aria-selected="' + (coach.tab === k) + '" aria-checked="' + (coach.tab === k) + '">' + t + '</button>').join('') + '</div></div>' +
       (coach.tab !== 'path' ? '<p class="bd-co-scope">Для чего: <b>' + scopeName(s) + '</b>' + (s.k === 'board' ? '<span>Выберите карточку или рамку — советы подстроятся под неё.</span>' : '') + '</p>' : '') +
       '<div class="bd-co-body">' + body + '</div>' +
       '<div class="bd-co-level"><span>Подсказки в полях</span><div class="bd-seg" role="radiogroup" aria-label="подсказки в полях">' +
         [['new', 'я новичок'], ['pro', 'пишу давно']].map(([k, t]) => '<button type="button" role="radio" data-a="colevel" data-v="' + k + '" aria-checked="' + (prefs.level === k) + '">' + t + '</button>').join('') + '</div>' +
         '<small>' + (prefs.level === 'pro' ? 'Вопросы и примеры скрыты, остаются только замечания.' : 'Вопрос и примеры появляются в поле, которое вы заполняете. Освоенные сворачиваются в «?».') + '</small></div>';
     side.scrollTop = top;
+    const hd = $('.bd-co-head', side); if (hd) side.style.setProperty('--co-head', hd.offsetHeight + 'px');
   }
   function coPath() {
     const sc = scaffolds()[0];
@@ -1952,7 +1954,7 @@
       return '<section class="bd-co-p' + (on ? ' is-open' : '') + '"><button type="button" class="bd-co-pt" data-a="coprob" data-p="' + p.id + '" aria-expanded="' + on + '">' + esc(p.t) + '</button>' +
         (on ? '<div class="bd-co-pb"><p class="bd-co-why">' + esc(p.why) + '</p><ul class="bd-co-sols">' + solsOf(p).map(([x, i]) => solHtml(p, x, i)).join('') + '</ul></div>' : '') + '</section>';
     };
-    return '<p class="bd-side-note">Что мешает? Выберите — появятся способы, которыми с этим справляются мастера. Кнопка у способа делает первый шаг: «ответить» кладёт ' + (scopeIsCard() ? 'в карточку' : 'на доску') + ' вопрос с полем для ответа — ответ потом одним щелчком становится описанием сцены.</p>' +
+    return '<p class="bd-side-note">Выберите, что мешает, — появятся способы мастеров. Кнопка у способа делает первый шаг: «ответить» кладёт ' + (scopeIsCard() ? 'в карточку' : 'на доску') + ' вопрос с полем для ответа.</p>' +
       grouped(rel) + (rest.length ? '<p class="bd-pop-h bd-co-more">в другом месте доски: выберите сцену, эпизод или пустое место</p>' + grouped(rest) : '');
   }
   const BOARD_CHK = 'np-board-chk@' + SCOPE;
@@ -1965,10 +1967,10 @@
     const qs = s.k === 'scene' && isTplCard(s.e) ? [] : CO.checks[s.k] || [];
     const ans = chkOf(s), yes = qs.filter(q => ans[q.id] === 'y').length, done = qs.filter(q => ans[q.id]).length;
     const ANS = [['y', 'да'], ['u', 'не уверен'], ['n', 'нет']];
-    return '<p class="bd-pop-h">что видно на доске</p>' +
+    return '<p class="bd-pop-h">Что видно на доске</p>' +
       (sig.length ? '<ul class="bd-co-sig">' + sig.map((x, i) => '<li><span>' + esc(x.t) + '</span>' + (x.ids.length || x.a ? '<button type="button" class="bd-link" data-a="cosig" data-i="' + i + '">' + (x.a && x.a.a === 'gcd' ? 'добавить' : x.a && x.a.a === 'field' ? 'заполнить' : x.a && x.a.a === 'guns' ? 'открыть ружья' : 'показать') + '</button>' : '') + '</li>').join('') + '</ul>'
         : '<p class="bd-co-ok">Явных недочётов не видно. Остальное проверьте вопросами.</p>') +
-      (qs.length ? '<p class="bd-pop-h">вопросы к себе <small>' + done + ' из ' + qs.length + (done ? ', «да» — ' + yes : '') + '</small></p><ol class="bd-co-qs">' + qs.map(q => {
+      (qs.length ? '<p class="bd-pop-h">Вопросы к себе <small>' + done + ' из ' + qs.length + (done ? ', «да» — ' + yes : '') + '</small></p><ol class="bd-co-qs">' + qs.map(q => {
         const a = ans[q.id], p = probById(q.no);
         return '<li class="bd-co-q" data-v="' + (a || '') + '"><p>' + esc(q.q) + '</p><div class="bd-seg" role="radiogroup" aria-label="ответ">' +
           ANS.map(([k, t]) => '<button type="button" role="radio" data-a="coans" data-q="' + q.id + '" data-v="' + k + '" aria-checked="' + (a === k) + '">' + t + '</button>').join('') + '</div>' +
@@ -2018,7 +2020,7 @@
     const a = b.dataset.a, s = coach.scope || { k: 'board' };
     if (a === 'cotab') { coach.tab = b.dataset.v; coach.applied = null; renderCoach(); side.scrollTop = 0; }
     if (a === 'colevel') { prefs.level = b.dataset.v; savePrefs(); changed(true); renderCoach(); }
-    if (a === 'coprob') { const id = b.dataset.p; if (b.dataset.tab) { coach.tab = 'stuck'; coach.open = id; } else coach.open = coach.open === id ? '' : id; coach.applied = null; renderCoach(); const sec = $('.bd-co-p.is-open', side); if (sec) sec.scrollIntoView({ block: 'nearest' }); }
+    if (a === 'coprob') { const id = b.dataset.p; if (b.dataset.tab) { coach.tab = 'stuck'; coach.open = id; } else coach.open = coach.open === id ? '' : id; coach.applied = null; renderCoach(); const sec = $('.bd-co-p.is-open', side); if (sec) sec.scrollIntoView({ block: 'start', behavior: reduce() ? 'auto' : 'smooth' }); }
     if (a === 'coact') { const p = probById(b.dataset.p), i = +b.dataset.i; if (p && coAct(p.sol[i].a, s)) { if (!['path', 'guns', 'check'].includes(p.sol[i].a.a)) { coach.applied = { p: p.id, i }; renderCoach(); } } }
     if (a === 'cohelp' && coach.applied) { const k = coach.applied.p + ':' + coach.applied.i, h = prefs.helped[k] = prefs.helped[k] || {}; h[b.dataset.v] = (h[b.dataset.v] || 0) + 1; savePrefs(); coach.applied = null; renderCoach(); toast(b.dataset.v === 'y' ? 'Этот способ будет выше в списке.' : 'Попробуйте следующий способ — они разные.'); }
     if (a === 'copick') { coach.pick = true; renderCoach(); }
