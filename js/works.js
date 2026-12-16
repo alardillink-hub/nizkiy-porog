@@ -440,9 +440,27 @@
       if (tr.innerHTML !== html) tr.innerHTML = html;
       tr.classList.toggle('is-reading', reading);
     };
-    upd();
-    listeners.push(upd);
-    new MutationObserver(upd).observe(title, { attributes: true, attributeFilter: ['class'] });
+    // при чтении путь стоит в одной строке с «эпизоды / сцены»: сразу за ними и до панели справа —
+    // в обоих режимах на одном месте; не помещается — длинные звенья сокращаются многоточием
+    const place = () => {
+      if (!tr.classList.contains('is-reading')) return;
+      const sc = document.getElementById('scenes-toggle'), eg = document.getElementById('editor-group');
+      const sr = sc && sc.getBoundingClientRect();
+      if (!sr || !sr.width) return;
+      const left = Math.round(sr.right + 12);
+      tr.style.setProperty('--tl', left + 'px');
+      const er = eg && eg.getBoundingClientRect();
+      const right = er && er.width && getComputedStyle(eg).display !== 'none' ? er.left - 16 : innerWidth - 16;
+      tr.style.setProperty('--tw', Math.max(120, Math.round(right - left)) + 'px');
+    };
+    const upd2 = () => { upd(); place(); };
+    upd2();
+    listeners.push(upd2);
+    new MutationObserver(upd2).observe(title, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(place).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    addEventListener('resize', place);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(place); ['editor-group', 'scenes-toggle'].forEach(id => { const n = document.getElementById(id); if (n) ro.observe(n); }); }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
     tr.addEventListener('click', e => {
       const a = e.target.closest('[data-trail=title]');
       if (!a) return;

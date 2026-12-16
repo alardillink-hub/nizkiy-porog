@@ -3404,9 +3404,18 @@ html[data-theme="light"] .trail a, html[data-theme="light"] .trail svg { color: 
 html[data-theme="light"] .trail a:hover { color: #26241f; }
 html[data-theme="light"] .trail-sep { color: #b9b3a6; }
 /* всегда в левом верхнем углу; на фоне — подложка, чтобы читалось поверх прокрученного */
-#site-trail .trail, .trail--music { position: fixed; top: 1.15rem; left: 1.6rem; z-index: 58; padding: 0.35rem 0.6rem 0.35rem 0.45rem; margin-left: -0.45rem; background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: 6px; }
-#site-trail.is-reading .trail { left: 15.2rem; top: 1.35rem; }
-body.editor-mode #site-trail.is-reading .trail { top: 4.05rem; }
+#site-trail .trail, .trail--music { position: fixed; top: 1.2rem; left: 1.6rem; z-index: 58; padding: 0.35rem 0.6rem 0.35rem 0.45rem; margin-left: -0.45rem; background: color-mix(in srgb, var(--bg) 82%, transparent); border-radius: 6px; }
+/* при чтении — в строке меню: та же высота и середина, что у «эпизоды» и «сцены»; от меню отделён чертой,
+   потому что это не ещё одно меню, а адрес. Место одно в режиме читателя и редактора */
+#site-trail.is-reading .trail {
+  top: 1.2rem; left: var(--tl, 15.2rem); max-width: var(--tw, 40vw); height: 2.2rem; box-sizing: border-box;
+  display: flex; align-items: center; margin-left: 0; padding: 0 0.6rem 0 0.95rem; border-radius: 0 6px 6px 0;
+}
+#site-trail.is-reading .trail::before { content: ''; position: absolute; left: 0; top: 50%; height: 0.95rem; translate: 0 -50%; width: 1px; background: currentColor; color: #4c4943; }
+html[data-theme="light"] #site-trail.is-reading .trail::before { color: #b9b3a6; }
+#site-trail.is-reading .trail ol { flex-wrap: nowrap; min-width: 0; }
+#site-trail.is-reading .trail li { min-width: 0; }
+#site-trail.is-reading .trail li:first-child { flex: none; }
 html.works-open #site-trail, html.music-mode #site-trail { display: none; }
 .title-home { display: none; }
 @media (max-width: 760px) {
