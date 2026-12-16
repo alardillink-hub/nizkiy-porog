@@ -181,8 +181,10 @@
     if (gutter) {
       gutter.style.display = blocked ? 'none' : '';
       gutter.style.top = minTop + 'px';
-      gutter.style.left = Math.max(0, left - 120) + 'px';
-      gutter.style.width = Math.min(112, left) + 'px';
+      // у сцены с наброском с доски поле закладки — только узкая полоса у ленты, левее — пункты наброска
+      const om = !!document.querySelector('.scene-page.current.has-om'), gw = om ? 62 : 112;
+      gutter.style.left = Math.max(0, left - gw - 8) + 'px';
+      gutter.style.width = Math.min(gw, left) + 'px';
     }
   }
   placeIdle();

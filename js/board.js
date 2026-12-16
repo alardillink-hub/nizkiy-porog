@@ -43,7 +43,7 @@
     lines: 'Ряды по линиям A, B, C. Перенос в другой ряд меняет линию; порядок внутри ряда — свой у этого вида.',
     chars: 'Ряд — у того, кто первым в строке «кто». Перенос в другой ряд ставит этого персонажа первым.'
   };
-  const ACTS = ['Акт I', 'Акт II · до середины', 'Акт II · после середины', 'Акт III'];
+  const ACTS = ['Акт 1', 'Акт 2а', 'Акт 2б', 'Акт 3'];
   const LINES = ['A', 'B', 'C', ''];
   // по какому признаку карточка попадает в ряд — серым под названием ряда
   const ACT_HINT = [
@@ -60,7 +60,14 @@
   };
   // коротко — для меню карточки (полный текст — во всплывающей подписи и в шапке ряда)
   const LINE_SHORT = { A: 'главная история эпизода', B: 'вторая: отношения, тема', C: 'короткая: шутка, фон, задел', '': 'связки, перебивки, титры' };
-  const ACT_SHORT = ['мир героя и толчок', 'новые правила, до середины', 'всё рушится, до дна', 'решение и развязка'];
+  const ACT_SHORT = ['мир героя и толчок', 'новые правила, до середины', 'после середины: всё рушится, до дна', 'решение и развязка'];
+  // ряды актов — свои у каждого эпизода (главы, паузы, части); по умолчанию — четыре четверти с серединой
+  const actsOf = f => {
+    const own = f && Array.isArray(f.acts) && f.acts.filter(a => a && String(a.t || '').trim()).length ? f.acts.filter(a => a && String(a.t || '').trim()) : null;
+    return own ? own.map(a => ({ t: String(a.t).trim(), h: String(a.h || '').trim(), s: String(a.h || '').trim() })) : ACTS.map((t, i) => ({ t, h: ACT_HINT[i], s: ACT_SHORT[i] }));
+  };
+  const actNo = (c, n) => Math.min(n, Math.max(1, Number(c.act) || 1));
+  const actMark = (list, i) => list === null ? String(i + 1) : (/^акт\s+/i.test(list[i].t) ? list[i].t.replace(/^акт\s+/i, '') : String(i + 1));
   const HINT_TEXT = {
     shift: ['Нет сдвига ценности', 'В каждой сцене что-то меняется для героя: доверие → подозрение, надежда → отчаяние. Если к концу сцены ничего не изменилось, её можно вырезать или объединить с соседней. Заполните строку «сдвиг».'],
     chain: ['Цепь причин рвётся', 'Перед этой сценой есть другая, но стрелки от неё нет. Потяните за точку на правом краю предыдущей карточки к этой: «поэтому» — следствие, «но» — поворот. Если между сценами только «и потом», история проседает.']
@@ -879,7 +886,7 @@
   }
   function lanesOf(f) {
     const cs = cardsIn(f.id);
-    if (f.view === 'acts') return { list: ACTS.map((t, i) => ({ key: i + 1, title: t, hint: ACT_HINT[i] })), keyOf: c => Math.min(4, Math.max(1, Number(c.act) || 1)) };
+    if (f.view === 'acts') { const A = actsOf(f); return { list: A.map((a, i) => ({ key: i + 1, title: a.t, hint: a.h })), keyOf: c => actNo(c, A.length) }; }
     if (f.view === 'lines') return { list: LINES.map(k => ({ key: k, title: k ? 'Линия ' + k : 'Вне линий', hint: LINE_HINT[k] })), keyOf: c => (c.line || '') };
     // дорожка — у каждого, кто первым стоит хотя бы в одной сцене рамки (порядок — по первому появлению)
     const names = [];
@@ -1482,7 +1489,7 @@
   function cardMenu(c, el) {
     const items = [{ h: 'статус' }, ...Object.keys(STATUS).map(k => ({ m: 'st:' + k, t: STATUS[k], on: (c.status || 'idea') === k })), '-',
       { h: 'линия' }, ...LINES.map(k => ({ m: 'ln:' + k, t: k ? 'линия ' + k : 'вне линий', d: LINE_SHORT[k], tip: LINE_HINT[k], on: (c.line || '') === k })), '-',
-      { h: 'акт' }, ...ACTS.map((t, i) => ({ m: 'act:' + (i + 1), t, d: ACT_SHORT[i], tip: ACT_HINT[i], on: (Number(c.act) || 1) === i + 1 })), '-',
+      { h: 'акт' }, ...actsOf(get(c.frame)).map((a, i, A) => ({ m: 'act:' + (i + 1), t: a.t, d: a.s, tip: a.h, on: actNo(c, A.length) === i + 1 })), '-',
       { h: 'добавить шаги с подсказками' },
       { m: 'tpl:grid', t: TPL.grid.name, d: 'Пять плашек-вопросов: что запускает сцену, что её усложняет, какой выбор, какое решение, что изменилось.' },
       { m: 'tpl:swain', t: TPL.swain.name, d: 'Цель, конфликт, исход — и как герой переживает неудачу и что решает дальше.' }, '-',
@@ -1564,6 +1571,33 @@
         if (k === 'panel') openSide('guns', g.id);
       });
   }
+  // редактор рядов «акты»: название и пояснение каждого, добавить, убрать, переставить
+  function actsEditor(f, el) {
+    let list = actsOf(f).map(a => ({ t: a.t, h: a.h }));
+    const draw = () => pop(el, '<p class="bd-pop-h">Ряды актов — «' + esc(f.title || 'эпизод') + '»</p>' +
+      '<p class="bd-pop-d">Сцена попадает в ряд по номеру. Убрали ряд — его сцены перейдут в последний.</p>' +
+      '<ol class="bd-acts-ed">' + list.map((a, i) => '<li data-i="' + i + '"><span class="bd-acts-n">' + (i + 1) + '</span><span class="bd-acts-f"><input type="text" data-k="t" value="' + esc(a.t) + '" maxlength="60" aria-label="название ряда ' + (i + 1) + '"><input type="text" data-k="h" value="' + esc(a.h) + '" maxlength="200" placeholder="что в нём происходит" aria-label="пояснение ряда ' + (i + 1) + '"></span>' +
+        '<span class="bd-acts-b"><button type="button" class="bd-ico" data-x="up" aria-label="выше"' + (i ? '' : ' disabled') + '>↑</button><button type="button" class="bd-ico" data-x="rm" aria-label="убрать ряд"' + (list.length > 1 ? '' : ' disabled') + '>×</button></span></li>').join('') + '</ol>' +
+      '<div class="bd-acts-a"><button type="button" class="bd-btn" data-x="add">+ ряд</button><button type="button" class="bd-btn" data-x="reset">как было</button><button type="button" class="bd-pri" data-x="ok" data-enter>готово</button></div>', handle, { noFocus: true });
+    const read = () => { $$('.bd-acts-ed li', popEl).forEach(li => { const i = +li.dataset.i; list[i] = { t: $('[data-k=t]', li).value, h: $('[data-k=h]', li).value }; }); };
+    function handle(b) {
+      if (!b.dataset.x) return;
+      read();
+      const li = b.closest('li'), x = b.dataset.x, i = li ? +li.dataset.i : -1;
+      if (x === 'add') list.push({ t: 'Часть ' + (list.length + 1), h: '' });
+      if (x === 'up' && i > 0) list.splice(i - 1, 0, list.splice(i, 1)[0]);
+      if (x === 'rm') list.splice(i, 1);
+      if (x === 'reset') list = ACTS.map((t, j) => ({ t, h: ACT_HINT[j] }));
+      if (x === 'ok') {
+        const clean = list.filter(a => a.t.trim()).map(a => ({ t: a.t.trim().slice(0, 60), h: a.h.trim().slice(0, 200) }));
+        const isDef = clean.length === ACTS.length && clean.every((a, j) => a.t === ACTS[j] && a.h === ACT_HINT[j]);
+        act(() => patch(f.id, { acts: isDef || !clean.length ? null : clean }));
+        hidePop(); return;
+      }
+      draw();
+    }
+    draw();
+  }
   function frameMenu(f, el) {
     const eps = epList();
     const items = [{ h: 'к какому эпизоду текста относится рамка' }, ...eps.map(e => ({ m: 'ep:' + e.ep, t: e.name, on: +f.ep === e.ep })), { m: 'newep', t: '+ новый эпизод', d: 'Появится в тексте пустым и скрытым от читателей' }, '-',
@@ -1572,10 +1606,12 @@
       { m: 'cocheck', t: 'проверить эпизод' }, { m: 'costuck', t: 'застрял с эпизодом…' }, '-'];
     if (f.ep) items.push({ m: 'go', t: 'открыть эпизод в тексте' });
     if ((f.view || 'free') === 'free') items.push({ m: 'align', t: 'выровнять отступы между карточками', d: 'В каждом ряду — одинаковое расстояние, чтобы были видны подписи связей.' });
+    items.push({ m: 'acts', t: 'ряды актов…', d: 'Свои части эпизода для вида «акты»: главы, рекламные паузы, акты — сколько нужно.' });
     items.push({ m: 'fit', t: 'показать рамку целиком' }, { m: 'del', t: 'удалить рамку (карточки останутся)', danger: true });
     pop(el, menu(items), b => {
       const m = b.dataset.m, [k, v] = m.split(':');
       hidePop();
+      if (m === 'acts') { actsEditor(f, el); return; }
       if (k === 'ep') act(() => patch(f.id, { ep: +v, title: f.title && !/^Новый эпизод$/.test(f.title) ? f.title : epName(v) }));
       if (m === 'newep') {
         const btn = document.getElementById('add-episode');
@@ -1844,7 +1880,7 @@
   // список. Порядок — по частоте: плашка, место в истории, статус, шаги, текст, связь, помощник;
   // удаление отдельно в конце. Кнопки показывают текущее значение (акт · линия, цвет статуса).
   // Панель — в масштабе экрана, поэтому одинакова при любом отдалении доски.
-  const ROMAN = ['I', 'II¹', 'II²', 'III'];
+
   const MAKE_D = 'Добавит в эпизод новую пустую сцену, скрытую от читателей; плашки карточки встанут рядом на полях как набросок. Написанные сцены не меняются.';
   const CI = {
     plate: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M8 5.8v4.4M5.8 8h4.4"/></svg>',
@@ -1867,7 +1903,7 @@
     const a = Number(c.act) || 1, ln = c.line || '';
     const h =
       '<button type="button" data-cta="plate" data-tip="добавить плашку">' + CI.plate + '</button>' +
-      (tpl ? '' : '<button type="button" class="bd-ctb-place" data-cta="place" data-tip="место в истории: акт и линия"><span>' + ROMAN[a - 1] + '</span><span class="bd-ctb-sep">·</span><span>' + (ln || '—') + '</span></button>') +
+      (tpl ? '' : '<button type="button" class="bd-ctb-place" data-cta="place" data-tip="место в истории: акт и линия"><span>' + esc(actMark(actsOf(get(c.frame)), actNo(c, actsOf(get(c.frame)).length) - 1)) + '</span><span class="bd-ctb-sep">·</span><span>' + (ln || '—') + '</span></button>') +
       '<button type="button" class="bd-ctb-st" data-cta="status" data-v="' + (c.status || 'idea') + '" data-tip="статус: ' + STATUS[c.status || 'idea'] + '"><i></i></button>' +
       '<span class="bd-ctb-gap" aria-hidden="true"></span>' +
       (tpl ? '' : '<button type="button" data-cta="steps" data-tip="шаги сцены с подсказками">' + CI.steps + '</button>') +
@@ -1897,10 +1933,10 @@
     ctb.classList.toggle('is-below', below);
   }
   function placePop(c, b) {
-    const a = Number(c.act) || 1, ln = c.line || '';
+    const A = actsOf(get(c.frame)), a = actNo(c, A.length), ln = c.line || '';
     pop(b, '<p class="bd-pop-h">акт</p><div class="bd-seg bd-seg-wide" role="radiogroup" aria-label="акт">' +
-        ACTS.map((t, i) => '<button type="button" role="radio" data-m="act:' + (i + 1) + '" aria-checked="' + (a === i + 1) + '" title="' + esc(t + ': ' + ACT_HINT[i]) + '">' + ROMAN[i] + '</button>').join('') + '</div>' +
-        '<p class="bd-pop-d">' + esc(ACTS[a - 1] + ' — ' + ACT_SHORT[a - 1]) + '</p>' +
+        A.map((x, i) => '<button type="button" role="radio" data-m="act:' + (i + 1) + '" aria-checked="' + (a === i + 1) + '" title="' + esc(x.t + (x.h ? ': ' + x.h : '')) + '">' + esc(actMark(A, i)) + '</button>').join('') + '</div>' +
+        '<p class="bd-pop-d">' + esc(A[a - 1].t + (A[a - 1].s ? ' — ' + A[a - 1].s : '')) + '</p>' +
         '<p class="bd-pop-h">линия</p><div class="bd-seg bd-seg-wide" role="radiogroup" aria-label="линия">' +
         LINES.map(k => '<button type="button" role="radio" data-m="ln:' + k + '" aria-checked="' + (ln === k) + '" title="' + esc(LINE_HINT[k]) + '">' + (k || '—') + '</button>').join('') + '</div>' +
         '<p class="bd-pop-d">' + esc((ln ? 'линия ' + ln : 'вне линий') + ' — ' + LINE_SHORT[ln]) + '</p>',
@@ -3070,6 +3106,7 @@
       om.dataset.sig = sig;
       om.innerHTML = head + ps.map((p, i) => '<div class="bd-on k-' + (p.k || 'desc') + '" data-pid="' + p.id + '">' +
         '<span class="bd-on-grip" data-om="grip" title="тяните к абзацу, которому соответствует пункт" aria-hidden="true">' + I.grip + '</span>' +
+        '<button type="button" class="bd-on-pin" data-om="pin" title="привязать к абзацу: щёлкните значок, потом абзац" aria-label="привязать пункт к абзацу"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3.6"/><circle cx="6" cy="6" r="0.9" fill="currentColor"/><path d="M6 .6v1.6M6 9.8v1.6M.6 6h1.6M9.8 6h1.6"/></svg></button>' +
         '<span class="bd-on-k">' + (i + 1) + ' · ' + esc(OM_KIND[p.k || 'desc']) + '</span>' +
         '<span class="bd-on-body">' + omFields(p) + '</span>' +
         '<button type="button" class="bd-on-ck" data-om="done" aria-label="написано" title="отметить: этот пункт уже написан текстом"></button></div>').join('');
@@ -3088,29 +3125,78 @@
     page.classList.add('has-om');
     omLayout(inner);
   }
+  // Набросок едет вместе с экраном: вверху сцены — списком; при прокрутке вниз пункт, дошедший до
+  // своего абзаца, «высаживается» и встаёт напротив него, остальные едут дальше; при прокрутке вверх
+  // пункты снова подхватываются в список. Положение — непрерывная функция прокрутки, без скачков.
   function omLayout(inner) {
     const om = inner.querySelector(':scope > .bd-om'), card = om && get(om.dataset.card);
     if (!om || !card || !inner.offsetParent) return;
+    if (getComputedStyle(om).position === 'static') return; // узкий экран — список над текстом
     const blocks = omBlocks(inner), ir = inner.getBoundingClientRect();
     const notes = [...inner.querySelectorAll('.a-note .a-note-t')].map(t => { const r = t.getBoundingClientRect(); return [r.top - ir.top, r.bottom - ir.top]; });
     const head = om.querySelector('.bd-on-head');
     // набросок начинается под заголовком сцены — выше поля заняты строкой навигации
     const t0 = blocks.length ? Math.max(0, blocks[0].getBoundingClientRect().top - ir.top) : 0;
     om.style.top = t0 + 'px';
-    let cur = t0 + (head ? head.offsetHeight + 10 : 0);
-    platesOf(card).forEach(p => {
-      const n = om.querySelector('[data-pid="' + p.id + '"]');
-      if (!n) return;
-      const b = omResolve(blocks, p.at), h = n.offsetHeight;
-      let y = b ? Math.max(b.getBoundingClientRect().top - ir.top, cur) : cur;
-      for (let k = 0; k < 6; k++) { const hit = notes.find(([t, bt]) => y < bt + 6 && y + h > t - 6); if (!hit) break; y = hit[1] + 8; }
-      n.style.top = Math.round(y - t0) + 'px';
-      n.classList.toggle('is-anchored', !!b);
-      cur = y + h + 10;
-    });
-    // наброску нужно место по высоте: запас снизу сцены — псевдоэлементом, в текст не попадает
-    inner.parentElement.style.setProperty('--om-pad', Math.max(0, Math.round(cur - inner.offsetHeight + 24)) + 'px');
+    const GAPV = 10, vt = Math.max(t0, -ir.top + 96); // верх видимой части сцены (под панелью)
+    const items = platesOf(card).map(p => {
+      const n = om.querySelector('[data-pid="' + p.id + '"]'), b = n && omResolve(blocks, p.at);
+      if (n) n.classList.toggle('is-anchored', !!b);
+      return n ? { n, a: b ? b.getBoundingClientRect().top - ir.top : Infinity } : null;
+    }).filter(Boolean);
+    // непривязанный пункт между привязанными — его место сразу после предыдущего (в начале — у начала
+    // сцены); непривязанные в хвосте едут со списком до конца сцены: это то, что ещё предстоит написать
+    let lastA = -1; items.forEach((it, i) => { if (isFinite(it.a)) lastA = i; });
+    let prevA = t0;
+    items.forEach((it, i) => { if (isFinite(it.a)) prevA = it.a; else if (i < lastA) it.a = prevA; });
+    const hh = head ? head.offsetHeight + GAPV : 0;
+    items.forEach(it => { it.h = it.n.offsetHeight; });
+    const stack = items.reduce((s, it) => s + it.h + GAPV, t0 + hh);
+    const pad = Math.max(0, Math.round(stack - inner.offsetHeight + 24));
+    inner.parentElement.style.setProperty('--om-pad', pad + 'px');
+    const bottom = inner.offsetHeight + pad;
+    // раскладка при данных препятствиях (пометки автора на полях и, если надо, шапка наброска)
+    function place(obst) {
+      let cur = vt + hh, prev = t0 + hh - GAPV;
+      items.forEach(it => {
+        it.list = !(it.a <= cur);
+        let y = Math.max(it.list ? cur : it.a, prev + GAPV);
+        for (let k = 0; k < 8; k++) { const hit = obst.find(([t, bt]) => y < bt + 6 && y + it.h > t - 6); if (!hit) break; y = hit[1] + 8; }
+        it.y = y; prev = y + it.h;
+        if (it.list) cur = prev + GAPV;
+      });
+      // внизу сцены список упирается в её конец и не уезжает дальше
+      let limit = bottom;
+      for (let k = items.length - 1; k >= 0; k--) {
+        const it = items[k];
+        if (it.list && it.y + it.h > limit) it.y = Math.max(t0, limit - it.h);
+        limit = Math.min(limit, it.y - GAPV);
+      }
+    }
+    place(notes);
+    // шапка с «на доску» всегда под рукой: над первым пунктом списка, а если все на местах — у верха
+    // экрана, и тогда высаженные пункты её обходят
+    let hy = t0;
+    if (head) {
+      const f = items.find(it => it.list);
+      if (f) hy = Math.max(t0, f.y - hh);
+      else { hy = Math.max(t0, Math.min(vt, bottom - hh)); place(notes.concat([[hy, hy + hh - GAPV]])); }
+      head.style.top = Math.round(hy - t0) + 'px';
+    }
+    items.forEach(it => { it.n.style.top = Math.round(it.y - t0) + 'px'; it.n.classList.toggle('is-floating', it.list); });
   }
+  let omScrollQ = 0, omLiveT = 0;
+  window.addEventListener('scroll', () => {
+    if (omScrollQ) return;
+    omScrollQ = requestAnimationFrame(() => {
+      omScrollQ = 0;
+      $$('#scene-container .scene-page.has-om > .scene-inner').forEach(inner => {
+        const om = inner.querySelector(':scope > .bd-om'); if (!om) return;
+        om.classList.add('is-live'); clearTimeout(omLiveT); omLiveT = setTimeout(() => $$('.bd-om.is-live').forEach(x => x.classList.remove('is-live')), 160);
+        omLayout(inner);
+      });
+    });
+  }, { capture: true, passive: true });
   // поля пункта → плашка на доске
   document.addEventListener('input', e => {
     const f = e.target.closest && e.target.closest('.bd-om [data-of]');
@@ -3166,10 +3252,13 @@
     const p = get(d.n.dataset.pid), card = p && get(p.card);
     if (!p || !card) return;
     if (Math.abs(e.clientY - d.y0) < 4) { omLayout(d.inner); return; }
-    const i = d.target ? blocks.indexOf(d.target) : -1;
-    // плашки на доске встают в том же порядке, что и в тексте
+    omAnchor(p, card, blocks, d.target);
+  }, true);
+  // привязать пункт к абзацу (или открепить, если абзаца нет); плашки на доске встают в порядке текста
+  function omAnchor(p, card, blocks, target) {
+    const i = target ? blocks.indexOf(target) : -1;
     act(() => {
-      patch(p.id, { at: i >= 0 ? { t: omFp(d.target), i } : null });
+      patch(p.id, { at: i >= 0 ? { t: omFp(target), i } : null });
       const pos = q => { const b = omResolve(blocks, (q.id === p.id ? get(p.id) : q).at); return b ? blocks.indexOf(b) : null; };
       let last = -1;
       const keyed = platesOf(get(card.id)).map((q, k) => { const v = pos(q); if (v != null) last = v; return { id: q.id, key: v != null ? v : last + 0.5, k }; });
@@ -3177,8 +3266,35 @@
       patch(card.id, { order: keyed.map(x => x.id) });
     });
     omSave();
-    toast(i >= 0 ? 'Пункт встал напротив абзаца' : 'Пункт откреплён и идёт по порядку');
+    toast(i >= 0 ? 'Пункт встал напротив абзаца' : 'Пункт откреплён и идёт со списком');
+  }
+  // щелчок по значку пункта, потом по абзацу — привязать; ещё раз по значку — открепить; Esc — отмена
+  let omBind = null;
+  function omBindStop() { if (!omBind) return; omBind.n.classList.remove('is-binding'); document.documentElement.classList.remove('om-binding'); omBind = null; }
+  document.addEventListener('click', e => {
+    const pin = e.target.closest && e.target.closest('.bd-om [data-om=pin]');
+    if (pin) {
+      e.preventDefault(); e.stopPropagation();
+      const n = pin.closest('[data-pid]'), inner = n.closest('.scene-inner'), p = get(n.dataset.pid), card = p && get(p.card);
+      if (!p || !card) return;
+      if (omBind && omBind.n === n) { omBindStop(); if (p.at) omAnchor(p, card, omBlocks(inner), null); return; }
+      omBindStop();
+      omBind = { n, inner, p, card };
+      n.classList.add('is-binding'); document.documentElement.classList.add('om-binding');
+      toast(p.at ? 'Щёлкните абзац, напротив которого встанет пункт. Ещё раз по значку — открепить, Esc — отмена' : 'Щёлкните абзац, напротив которого встанет пункт. Esc — отмена');
+      return;
+    }
+    if (!omBind) return;
+    const blocks = omBlocks(omBind.inner), b = blocks.find(x => x.contains(e.target));
+    if (b) { e.preventDefault(); e.stopPropagation(); const B = omBind; omBindStop(); omAnchor(get(B.p.id), get(B.card.id), blocks, b); }
+    else if (!(e.target.closest && e.target.closest('.bd-om'))) omBindStop();
   }, true);
+  document.addEventListener('keydown', e => { if (omBind && e.key === 'Escape') { e.preventDefault(); omBindStop(); } }, true);
+  document.addEventListener('mouseover', e => {
+    if (!omBind) return;
+    $$('.bd-om-target', omBind.inner).forEach(x => x.classList.remove('bd-om-target'));
+    const b = omBlocks(omBind.inner).find(x => x.contains(e.target)); if (b) b.classList.add('bd-om-target');
+  });
   // «к тексту»: первый ненаписанный пункт — курсор в конец его абзаца
   function omFocusNext(cardId) {
     const om = document.querySelector('.scene-page:not([hidden]) .bd-om[data-card="' + cardId + '"]') || document.querySelector('.bd-om[data-card="' + cardId + '"]');
