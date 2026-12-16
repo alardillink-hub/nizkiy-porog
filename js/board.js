@@ -235,7 +235,7 @@
         '<button type="button" class="bd-btn" data-a="note" title="заметка на поле (T)"><span class="bd-t">+ заметка</span></button>' +
         '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
-        '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="сквозные нити: ружья, повторы и коллбэки, что знает зритель (G)">' + I.gun + '<span class="bd-t">нити</span><span class="bd-warn-n" hidden></span></button>' +
+        '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="ружья Чехова, а ещё повторы и коллбэки, что знает зритель (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
         '<button type="button" class="bd-btn" data-a="chars" aria-pressed="false" title="персонажи: чего хотят, во что верят, как говорят"><span class="bd-t">персонажи</span></button>' +
         '<button type="button" class="bd-btn" data-a="coach" aria-pressed="false" title="помощник автора: путь с нуля, «застрял», самопроверка (H)"><span class="bd-t">помощник</span></button>' +
         '<label class="bd-search"><span class="sr">поиск по доске</span><input type="search" placeholder="поиск  /" data-a="search"></label>' +
@@ -243,7 +243,7 @@
       '<div class="bd-right">' +
         '<div class="bd-people" aria-label="кто ещё на доске"></div>' +
         '<span class="bd-status" aria-live="polite"></span>' +
-        '<button type="button" class="bd-btn bd-ico" data-a="more" aria-haspopup="menu" aria-label="ещё: версии, экспорт, нейросеть, подсказки">' + I.more + '</button>' +
+        '<button type="button" class="bd-btn bd-more" data-a="more" aria-haspopup="menu" title="экспорт, версии доски, ключ для нейросети, справка"><span class="bd-t">ещё</span>' + I.more + '</button>' +
       '</div>' +
     '</header>' +
     '<div class="bd-vp" tabindex="-1">' +
@@ -1585,7 +1585,7 @@
     const n = all('gun').filter(g => gunInfo(g).warn.length).length;
     const b = $('.bd-warn-n', root);
     b.hidden = !n; b.textContent = n;
-    b.title = n ? 'нитей с замечаниями: ' + n : '';
+    b.title = n ? 'с замечаниями: ' + n : '';
   }
   const TR_EMPTY = {
     gun: 'Ружей пока нет. Деталь, показанная в начале, должна сработать потом. Отметьте её в плашке: меню плашки → «ружьё…».',
@@ -1596,12 +1596,12 @@
     if (focusId && get(focusId)) trKind = kindOf(get(focusId));
     const T = TR[trKind];
     const guns = all('gun').filter(g => kindOf(g) === trKind).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
-    const tabs = '<div class="bd-seg bd-trtabs" role="tablist" aria-label="какие нити">' + Object.keys(TR).map(k => {
+    const tabs = '<div class="bd-seg bd-trtabs" role="tablist" aria-label="что отслеживаем">' + Object.keys(TR).map(k => {
       const list = all('gun').filter(g => kindOf(g) === k), w = list.filter(g => gunInfo(g).warn.length).length;
       return '<button type="button" role="tab" data-a="trtab" data-k="' + k + '" aria-selected="' + (k === trKind) + '">' + esc(TR[k].many) + (list.length ? ' <span class="bd-trn">' + list.length + '</span>' : '') + (w ? '<span class="bd-trw" title="с замечаниями: ' + w + '">' + w + '</span>' : '') + '</button>';
     }).join('') + '</div>';
-    side.innerHTML = sideHead('Сквозные нити') + tabs +
-      '<label class="bd-check"><input type="checkbox" data-a="gunthreads"' + (prefs.gunThreads ? ' checked' : '') + '> нити между местами на доске</label>' +
+    side.innerHTML = sideHead('Ружья, повторы, факты') + tabs +
+      '<label class="bd-check"><input type="checkbox" data-a="gunthreads"' + (prefs.gunThreads ? ' checked' : '') + '> линии между отметками на доске</label>' +
       '<div class="bd-guns">' + (guns.map(g => {
         const info = gunInfo(g);
         return '<section class="bd-gun' + (g.id === focusId ? ' is-focus' : '') + '" data-id="' + g.id + '" style="--gc:' + colorOf(g.id) + '">' +
@@ -1704,7 +1704,7 @@
     const box = $('.bd-ai', side);
     if (!box) return;
     const url = API_URL + '?action=board&scope=' + encodeURIComponent(SCOPE) + '&ai=';
-    box.innerHTML = '<p class="bd-side-note">Отдельный ключ даёт нейросети читать и править только доски — не текст сценария, не настройки и не пароли. Нейросеть видит доску текстом (сцены, плашки, нити, персонажей, связи) и пишет правки по инструкции в конце этого текста.</p>' +
+    box.innerHTML = '<p class="bd-side-note">Отдельный ключ даёт нейросети читать и править только доски — не текст сценария, не настройки и не пароли. Нейросеть видит доску текстом (сцены, плашки, ружья и повторы, персонажей, связи) и пишет правки по инструкции в конце этого текста.</p>' +
       (newKey ? '<p class="bd-side-note"><b>Ключ показывается один раз.</b> Скопируйте подсказку и отдайте нейросети.</p><textarea class="bd-ai-txt" readonly rows="6">' + esc('Доска моего сценария «' + (document.title || '') + '». Прочитай её по адресу:\n' + url + newKey + '\nВ конце текста — как вносить правки.') + '</textarea><button type="button" class="bd-pri" data-a="aicopy">скопировать подсказку</button>' :
         r && r.ok && r.on ? '<p class="bd-side-note">Ключ выдан ' + esc(new Date(r.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })) + '. Новый ключ заменит старый.</p>' : '<p class="bd-side-note">Ключа сейчас нет.</p>') +
       '<div class="bd-ai-a"><button type="button" class="bd-btn" data-a="ainew">' + (r && r.on ? 'выдать новый ключ' : 'выдать ключ') + '</button>' + (r && r.on ? '<button type="button" class="bd-btn bd-danger" data-a="airevoke">отозвать ключ</button>' : '') + '</div>';
@@ -1722,9 +1722,9 @@
       '<dt>Персонажи</dt><dd>метки в строке «кто»: перетащите на другую карточку — скопируется, на пустое место — уберётся, внутри карточки — первым станет тот, чья сцена</dd>' +
       '<dt>Точка на краю карточки или плашки</dt><dd>потяните к другой: между сценами — стрелка со смыслом, между плашками — нить</dd>' +
       '<dt>Шесть точек у плашки</dt><dd>перетащить: внутри карточки, в другую карточку или на поле</dd>' +
-      '<dt>Нити</dt><dd>меню плашки → «ружьё…», «повтор, коллбэк…» или «что узнаёт зритель…». Все нити и замечания — кнопка «нити»</dd>' +
+      '<dt>Ружья, повторы, факты</dt><dd>меню плашки → «ружьё…», «повтор, коллбэк…» или «что узнаёт зритель…». Все отметки и замечания — кнопка «ружья»</dd>' +
       '<dt>Сделать сценой</dt><dd>в тексте эпизода рамки появляется пустая скрытая сцена, а плашки карточки встают рядом на полях как набросок</dd>' +
-      '<dt><kbd>N</kbd> <kbd>T</kbd> <kbd>F</kbd> <kbd>L</kbd> <kbd>G</kbd> <kbd>H</kbd></dt><dd>сцена, заметка, рамка, связь, нити (ружья, повторы, факты), помощник</dd>' +
+      '<dt><kbd>N</kbd> <kbd>T</kbd> <kbd>F</kbd> <kbd>L</kbd> <kbd>G</kbd> <kbd>H</kbd></dt><dd>сцена, заметка, рамка, связь, ружья (и повторы, факты), помощник</dd>' +
       '<dt>Помощник</dt><dd>путь с нуля по каркасу, «застрял» — способы решить типичные проблемы, вопросы для самопроверки. Подсказки в полях появляются, когда вы их заполняете</dd>' +
       '<dt><kbd>/</kbd> <kbd>0</kbd> <kbd>+</kbd> <kbd>−</kbd></dt><dd>поиск, вся доска, масштаб</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Delete</kbd>, <kbd>Esc</kbd></dt><dd>отменить, удалить выделенное, снять выделение</dd>' +
@@ -2064,7 +2064,7 @@
       const nb = findCards('nobut', s); if (nb.length) add('Четыре сцены подряд и больше без «но»: история катится по прямой.', nb);
       const uf = findCards('unfilmable', s); if (uf.length) add('Описаний, которые не снять: ' + uf.length + '.', uf);
       const gw = all('gun').filter(g => gunInfo(g).warn.length && (s.k === 'board' || gunInfo(g).st.some(x => x.card && x.card.frame === s.e.id)));
-      if (gw.length) add('Нитей с замечаниями: ' + gw.length + ' (' + gw.map(g => TR[kindOf(g)].one + ' «' + (g.name || '…') + '»').join(', ') + ').', [], { a: 'guns', k: kindOf(gw[0]) });
+      if (gw.length) add('Ружей, повторов и фактов с замечаниями: ' + gw.length + ' (' + gw.map(g => TR[kindOf(g)].one + ' «' + (g.name || '…') + '»').join(', ') + ').', [], { a: 'guns', k: kindOf(gw[0]) });
       if (s.k === 'board') { const loose = sceneCards().filter(c => !c.frame); if (loose.length) add('Сцен вне рамок эпизодов: ' + loose.length + '.', loose.map(c => c.id)); }
     }
     return out;
@@ -2170,7 +2170,7 @@
     const ans = chkOf(s), yes = qs.filter(q => ans[q.id] === 'y').length, done = qs.filter(q => ans[q.id]).length;
     const ANS = [['y', 'да'], ['u', 'не уверен'], ['n', 'нет']];
     return '<p class="bd-pop-h">Что видно на доске</p>' +
-      (sig.length ? '<ul class="bd-co-sig">' + sig.map((x, i) => '<li><span>' + esc(x.t) + '</span>' + (x.ids.length || x.a ? '<button type="button" class="bd-link" data-a="cosig" data-i="' + i + '">' + (x.a && x.a.a === 'gcd' ? 'добавить' : x.a && x.a.a === 'field' ? 'заполнить' : x.a && x.a.a === 'guns' ? 'открыть нити' : 'показать') + '</button>' : '') + '</li>').join('') + '</ul>'
+      (sig.length ? '<ul class="bd-co-sig">' + sig.map((x, i) => '<li><span>' + esc(x.t) + '</span>' + (x.ids.length || x.a ? '<button type="button" class="bd-link" data-a="cosig" data-i="' + i + '">' + (x.a && x.a.a === 'gcd' ? 'добавить' : x.a && x.a.a === 'field' ? 'заполнить' : x.a && x.a.a === 'guns' ? 'открыть ружья' : 'показать') + '</button>' : '') + '</li>').join('') + '</ul>'
         : '<p class="bd-co-ok">Явных недочётов не видно. Остальное проверьте вопросами.</p>') +
       (qs.length ? '<p class="bd-pop-h">Вопросы к себе <small>' + done + ' из ' + qs.length + (done ? ', «да» — ' + yes : '') + '</small></p><ol class="bd-co-qs">' + qs.map(q => {
         const a = ans[q.id], p = probById(q.no);
@@ -2355,7 +2355,7 @@
   function moreMenu(el) {
     const fsel = [...sel].map(get).some(e => e && e.t === 'frame');
     pop(el, menu([{ h: 'экспорт' }, { m: 'png:all', t: 'вся доска — картинка' }, { m: 'png:view', t: 'что на экране — картинка' }, fsel ? { m: 'png:frame', t: 'выбранная рамка — картинка' } : null, { m: 'pdf:all', t: 'вся доска — PDF' }, '-',
-      { m: 'versions', t: 'версии доски' }, { m: 'ai', t: 'нейросеть на доске' }, { m: 'help', t: 'как устроена доска' }].filter(Boolean)), b => {
+      { m: 'versions', t: 'версии доски', d: 'вернуть доску, какой она была раньше' }, { m: 'ai', t: 'нейросеть на доске', d: 'выдать ключ, чтобы нейросеть читала и правила доску' }, { m: 'help', t: 'как устроена доска' }].filter(Boolean)), b => {
       hidePop();
       const [k, v] = b.dataset.m.split(':');
       if (k === 'png') exportImage(v, false);
@@ -3109,7 +3109,7 @@
       if (card) platesOf(card).forEach(p => (p.marks || []).forEach(m => { const g = get(m.g); if (g) marks.push({ g, s: m.s }); }));
       let gm = inner.querySelector(':scope > .bd-gm');
       if (!marks.length) { if (gm) gm.remove(); return; }
-      const html = '<button type="button" class="dc-ico" aria-label="сквозные нити в этой сцене: ' + marks.length + '">' + I.gun + '</button><span class="dc-pop"><span class="bd-gm-list">' +
+      const html = '<button type="button" class="dc-ico" aria-label="ружья, повторы и факты в этой сцене: ' + marks.length + '">' + I.gun + '</button><span class="dc-pop"><span class="bd-gm-list">' +
         marks.map(m => '<span class="bd-gm-i s-' + m.s + '" style="--gc:' + colorOf(m.g.id) + '">' + SI(m.s) + esc(TR[kindOf(m.g)].one + ' · ' + STAGE[m.s] + ': ' + (m.g.name || '…')) + '</span>').join('') + '</span></span>';
       if (!gm) { inner.insertAdjacentHTML('afterbegin', '<span class="dchip bd-gm" contenteditable="false"></span>'); gm = inner.querySelector(':scope > .bd-gm'); }
       if (gm.innerHTML !== html) gm.innerHTML = html;
