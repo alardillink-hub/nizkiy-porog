@@ -138,6 +138,7 @@ function doPost(e) {
       case 'board_flush':    return json_(boardFlushNow_(b));
       case 'board_restore':  return json_(boardRestore_(b));
       case 'board_ai':       return json_(authed_(b, boardAiOp_));
+      case 'lint_doc':       return json_(authed_(b, lintDoc_));
       case 'comment':        return json_(addComment_(b));
       case 'rate':           return json_(addRating_(b));
       case 'here':           return json_(presenceBeat_(b));
@@ -1836,7 +1837,7 @@ function imagePut_(b) {
    Рабочая копия — в кэше скрипта (быстро для «вживую»), на Диск пишется не чаще раза в 30 секунд
    и по расписанию; раз в 15 минут — снимок в «версии доски». */
 const BOARD_CHUNK = 40000;
-const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1, char: 1 };
+const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1, char: 1, cfg: 1 };
 
 function boardKey_(scope) { return String(scope).replace(/[^A-Za-z0-9]/g, '_'); }
 function boardAuth_(b) {
@@ -2166,4 +2167,19 @@ function boardGet_(prm) {
     return json_({ ok: true, rev: d.rev, scope: scope, els: els });
   }
   return ContentService.createTextOutput(boardText_(scope, d)).setMimeType(ContentService.MimeType.TEXT);
+}
+
+
+/* ───────────── Шпаргалка для проходов по тексту ─────────────
+   Текст Google Документа по ссылке — чтобы проход «Нейрошлак» искал слова из шпаргалки автора.
+   Только для редактора; документ должен быть доступен владельцу скрипта. */
+function lintDoc_(b) {
+  const m = String(b.url || '').match(/\/document\/d\/([A-Za-z0-9_-]{20,})/);
+  if (!m) return { ok: false, error: 'нужна ссылка на Google Документ' };
+  try {
+    const d = DocumentApp.openById(m[1]);
+    return { ok: true, title: d.getName(), text: d.getBody().getText().slice(0, 60000) };
+  } catch (e) {
+    return { ok: false, error: 'нет доступа к документу' };
+  }
 }

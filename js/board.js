@@ -104,6 +104,8 @@
   let rev = 0, loaded = false, people = [];
   const get = id => (id ? els.get(id) : null);
   const all = t => [...els.values()].filter(e => e.t === t);
+  // на доске что-то нарисовано (персонажи и настройки проходов не в счёт)
+  const drawn = () => [...els.values()].some(e => e.t === 'card' || e.t === 'frame' || e.t === 'plate');
   const undoStack = [], redoStack = [];
   let tx = null, txTimer = 0;
   function record(id) {
@@ -538,7 +540,11 @@
       if (p && prefs.lint) $$('[data-f]', n).forEach(f => {
         if (!f.firstChild) return;
         const map = L.textMap(f);
-        L.scan(map.t, ['paren', 'slag', 'long'], { desc: (p.k || 'desc') === 'desc' && f.dataset.f === 'text' }).forEach(h => { const r = L.rangeOf(map, h.start, h.end); if (r) ranges.push(r); if (!notes.includes(h.hint)) notes.push(h.hint); });
+        const kind = (p.k || 'desc') === 'desc' && f.dataset.f === 'text' ? 'desc' : p.k === 'line' ? 'dlg' : 'other';
+        L.scan(map.t, ['paren', 'slag', 'long', 'epith', 'nounlist', 'expo', 'amp', 'lazy', 'kanc'], { kind }).forEach(h => {
+          if (L.ignored(Object.assign({}, h, { who: p.k === 'line' ? L.norm(p.who) : '', sid: '', fp: '' }))) return;
+          const r = L.rangeOf(map, h.start, h.end); if (r) ranges.push(r); if (!notes.includes(h.hint)) notes.push(h.hint);
+        });
       });
       let b = $(':scope > .bd-lint', n);
       if (notes.length && !b) { n.insertAdjacentHTML('beforeend', '<span class="bd-lint" role="img"></span>'); b = $(':scope > .bd-lint', n); }
@@ -824,7 +830,7 @@
     if (before) play(before);
     enterFresh();
     renderCursors();
-    $('.bd-empty', root).hidden = !(loaded && !els.size);
+    $('.bd-empty', root).hidden = !(loaded && !drawn());
     updateWarnCount();
     if (side.dataset.panel === 'guns' && !side.hidden && !side.contains(document.activeElement)) renderGuns();
     if (side.dataset.panel === 'chars' && !side.hidden && !side.contains(document.activeElement)) renderChars();
@@ -1694,7 +1700,7 @@
       '<dt><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Delete</kbd>, <kbd>Esc</kbd></dt><dd>отменить, удалить выделенное, снять выделение</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></dt><dd>текст ↔ доска (откроется карточка текущей сцены)</dd>' +
       '</dl><label class="bd-check"><input type="checkbox" data-a="hints"' + (prefs.hints ? ' checked' : '') + '> подсказки на карточках: нет сдвига ценности, рвётся цепь причин</label>' +
-      '<label class="bd-check"><input type="checkbox" data-a="lintpref"' + (prefs.lint ? ' checked' : '') + '> проверка текста в плашках: ремарки в скобках, нейрошлак, длинные описания</label>';
+      '<label class="bd-check"><input type="checkbox" data-a="lintpref"' + (prefs.lint ? ' checked' : '') + '> проверка текста в плашках: ремарки, нейрошлак, длинные описания, эпитеты, канцелярит, усилители</label>';
   }
   side.addEventListener('input', e => {
     const f = e.target.closest('[data-f]'), g = e.target.closest('.bd-gun');
@@ -2816,7 +2822,7 @@
     sync().then(() => {
       render();
       if (focus) { const e = get(focus); if (e) { centerOn(e, Math.max(view.z, 0.9)); select(e.id); } }
-      else if (els.size && !localStorage.getItem(VKEY)) startView();
+      else if (drawn() && !localStorage.getItem(VKEY)) startView();
       loop();
     });
     setTimeout(() => vp.focus({ preventScroll: true }), 0);
@@ -2835,7 +2841,7 @@
   async function openFromScene() {
     if (!loaded) await sync();
     const page = document.querySelector('.scene-page.current');
-    if (!els.size) { open(); return; } // пустая доска: сначала предложим разложить весь текст
+    if (!drawn()) { open(); return; } // пустая доска: сначала предложим разложить весь текст
     if (!page || document.getElementById('title-screen') && !document.getElementById('title-screen').classList.contains('hidden')) { open(); return; }
     const c = cardForScene(currentEpisode, currentScene);
     open(c && c.id);
@@ -3120,5 +3126,17 @@
     });
   }
 
-  window.Board = { open, close, isOpen, sync, els: () => els, toWorld };
+  // настройки проходов по тексту живут в доске: общие для всех устройств редактора
+  let cfgT = 0;
+  window.Board = {
+    open, close, isOpen, sync, els: () => els, toWorld,
+    cfg: () => get('cfg-lint') || null,
+    setCfg(o) {
+      if (get('cfg-lint')) patch('cfg-lint', o); else create(Object.assign({ id: 'cfg-lint', t: 'cfg' }, o));
+      clearTimeout(cfgT); cfgT = setTimeout(() => sync(), 600);
+      clearTimeout(lintT); lintT = setTimeout(lintBoard, 200);
+    },
+    ensure: () => loaded ? Promise.resolve() : sync(),
+    lintDoc: url => apiPost({ action: 'lint_doc', token: getToken(), url })
+  };
 })();
