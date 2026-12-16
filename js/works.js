@@ -313,8 +313,10 @@
       const u = (i + 0.5) / N * 2 - 1, v = (j + 0.5) / N * 2 - 1, r = Math.hypot(u, v), k = (j * N + i) * 4;
       let dx = 0, dy = 0;
       if (kind === 'ring') {
-        // гребень волны у края круга: вперёд по ходу и назад за ним — как линза
-        const w = (r - 0.8) / 0.12, f = r < 1 ? -w * Math.exp(-w * w) * 1.6 : 0;
+        // толстый гребень-линза без краёв (производная гауссианы) и слабый второй за ним — как
+        // волна по стеклу; к центру и к краю круга смещение сходит на нет, поэтому линий не видно
+        const g = (c, sg) => { const w = (r - c) / sg; return -w * Math.exp(-w * w); };
+        const f = r < 1 ? (g(0.62, 0.15) - 0.4 * g(0.3, 0.1)) * 1.7 : 0;
         if (r > 0.001) { dx = u / r * f; dy = v / r * f; }
       } else { const p = Math.pow(Math.min(1, r / 1.2), 1.6); if (r > 0.001) { dx = u / r * p; dy = v / r * p; } }
       d[k] = 128 + Math.max(-127, Math.min(127, dx * 127)); d[k + 1] = 128 + Math.max(-127, Math.min(127, dy * 127)); d[k + 2] = 128; d[k + 3] = 255;
@@ -340,17 +342,13 @@
     defs().appendChild(f);
     const img = f.querySelector('feImage'), dm = f.querySelector('feDisplacementMap');
     img.setAttribute('href', fieldURL('ring'));
-    const wave = document.createElement('div');
-    wave.className = 'ws-wave';
-    wave.style.cssText = 'left:' + (cx - R) + 'px;top:' + (cy - R) + 'px;width:' + 2 * R + 'px;height:' + 2 * R + 'px';
-    document.body.appendChild(wave);
     scr.style.filter = 'url(#np-ripple)';
-    return tween(900, t => {
-      const e = easeOut(t), r = Math.max(2, R * e);
+    // своего цвета у волны нет — только преломление того, что под ней
+    return tween(1150, t => {
+      const e = 1 - Math.pow(1 - t, 2.2), r = Math.max(2, R * (0.08 + 0.92 * e));
       img.setAttribute('x', cx - r); img.setAttribute('y', cy - r); img.setAttribute('width', 2 * r); img.setAttribute('height', 2 * r);
-      dm.setAttribute('scale', (70 * (1 - t) * Math.min(1, t * 6)).toFixed(1));
-      wave.style.transform = 'scale(' + e.toFixed(4) + ')'; wave.style.opacity = String((1 - t) * Math.min(1, t * 5));
-    }).then(() => { scr.style.filter = ''; f.remove(); wave.remove(); });
+      dm.setAttribute('scale', (95 * Math.pow(1 - t, 1.4) * Math.min(1, t * 5)).toFixed(1));
+    }).then(() => { scr.style.filter = ''; f.remove(); });
   }
   // буквы гаснут вразнобой и с разной скоростью
   function dissolve(li) {
