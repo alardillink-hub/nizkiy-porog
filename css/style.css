@@ -2927,12 +2927,6 @@ html.board-open, html.board-open body { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .bd-cur { transition: none; } }
 
 /* издалека — только названия */
-.z-far .bd-plates, .z-far .bd-meta, .z-far .bd-shift, .z-far .bd-card-f, .z-far .bd-dot, .z-far .bd-hints, .z-far .bd-card .bd-menu { display: none; }
-.z-far .bd-title { font-size: calc(0.95rem * min(var(--iz), 2.2)); }
-.z-far .bd-l-label { display: none; }
-.z-veryfar .bd-card { min-height: 0; }
-.z-veryfar .bd-ftitle { font-size: calc(1.15rem * min(var(--iz), 3.4)); }
-.z-veryfar .bd-seg, .z-veryfar .bd-ep { display: none; }
 
 /* пустая доска */
 .bd-empty { position: absolute; left: 50%; top: 42%; translate: -50% -50%; width: min(30rem, 90vw); text-align: center; }
@@ -3055,7 +3049,6 @@ html[data-theme="light"] .bd-gm-i { color: #26241f; }
 .bd-card:hover .bd-hint-chain { color: var(--bd-rule); }
 .bd-seg { margin-left: 0.3rem; }
 .bd-frame-h .bd-menu { margin-left: 0.1rem; }
-.z-far .bd-title { font-size: calc(0.95rem * min(var(--iz), 3.2)); line-height: 1.15; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .bd-lane-t { font-size: 0.74rem; color: var(--bd-dim); }
 
 /* ── Доска: движение ──
@@ -3483,40 +3476,12 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 .ws-slug { left: calc(max(0px, (100vw - 72rem) / 2) + max(1.5rem, 9vw)); }
 #site-trail:not(.is-reading) .trail { z-index: 101; }
 
-/* ── Доска издалека: ступени крупности ───────────────────────
-   Размер на доске постоянен внутри ступени (на экране — 11–15 px), поэтому ряды можно разложить
-   заранее, а не на каждый шаг колеса. Видно главное: названия сцен, рядов и эпизодов. */
-.bd-vp[data-lod="1"] { --lod-t: 30px; --lod-lane: 34px; --lod-hint: 24px; --lod-f: 56px; }
-.bd-vp[data-lod="2"] { --lod-t: 42px; --lod-lane: 46px; --lod-hint: 32px; --lod-f: 76px; }
-.bd-vp[data-lod="3"] { --lod-t: 56px; --lod-lane: 64px; --lod-hint: 44px; --lod-f: 104px; }
-.bd-vp.z-far .bd-card .bd-title {
-  font-size: var(--lod-t); line-height: 1.1; letter-spacing: -0.01em;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-  overflow-wrap: normal; word-break: normal; hyphens: auto;
-}
-.bd-vp.z-far .bd-card-h { grid-template-columns: 1fr; padding: 20px 18px; }
-.bd-vp.z-far .bd-card { min-height: 0; border-radius: 10px; }
-.bd-vp.z-far .bd-scene, .bd-vp.z-far .bd-chelp, .bd-vp.z-far .bd-cex, .bd-vp.z-far .bd-whos,
-.bd-vp.z-far .bd-line-tag, .bd-vp.z-far .bd-fnote, .bd-vp.z-far .bd-card-h .bd-menu { display: none; }
-/* сцена, которая уже в тексте, — тонкая черта снизу вместо кнопки */
-.bd-vp.z-far .bd-card.has-scene { box-shadow: inset 0 -6px 0 color-mix(in oklab, var(--bd-accent) 55%, transparent); }
-/* ряды: название крупно, правило — на ближней ступени */
-.bd-vp.z-far .bd-lane-head { max-width: 60rem; gap: 8px; padding: 26px 30px 6px; }
-.bd-vp.z-far .bd-lane-t { font-size: var(--lod-lane); line-height: 1.1; }
-.bd-vp.z-far .bd-lane-hint { font-size: var(--lod-hint); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.bd-vp[data-lod="3"] .bd-lane-hint { display: none; }
-.bd-vp.z-far .bd-ftitle { font-size: var(--lod-f); line-height: 1.05; }
-.bd-vp.z-far .bd-frame-h { padding-bottom: 12px; }
 
 /* метка персонажа: нажал — приподнялась, тянешь — летит над доской */
 .bd-tag { transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms, background-color 140ms; }
 .bd-tag.is-pressed { position: relative; z-index: 2; transform: translateY(-2px) scale(1.08); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.38); background: color-mix(in oklab, var(--tc) 34%, var(--bd-paper)); cursor: grabbing; }
 .bd-tag-ghost { transform-origin: 0 0; transform: scale(calc(var(--gz, 1) * 1.1)) rotate(-3deg); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45); opacity: 0.96; }
 @media (prefers-reduced-motion: reduce) { .bd-tag { transition: none; } .bd-tag.is-pressed { transform: none; } }
-.bd-vp[data-lod="4"] { --lod-t: 78px; --lod-lane: 88px; --lod-hint: 60px; --lod-f: 140px; }
-.bd-vp[data-lod="4"] .bd-lane-hint { display: none; }
-.bd-vp[data-lod="4"] .bd-card .bd-title { -webkit-line-clamp: 2; }
-#board .bd-vp.z-far .bd-scene, #board .bd-vp.z-far .bd-whos, #board .bd-vp.z-far .bd-chelp, #board .bd-vp.z-far .bd-cex, #board .bd-vp.z-far .bd-line-tag, #board .bd-vp.z-far .bd-card-f { display: none; }
 /* группы проблем в «Застрял» */
 .bd-co-g { margin: 20px 0 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; color: var(--bd-faint); }
 .bd-co-g + .bd-co-p { border-top: 0; }
@@ -3927,12 +3892,40 @@ html[data-theme="light"] .lint-ex.is-ok span { color: #4f7a3a; }
 .bd-more { display: inline-flex; align-items: center; gap: 4px; }
 .bd-vp.is-space { cursor: grab; }
 .bd-vp.is-space.is-panning, .bd-vp.is-panning { cursor: grabbing; }
-/* совсем издалека (меньше 26 %) название в карточку не помещается — вместо него крупный номер сцены
-   в эпизоде, а название — в подсказке; рамки эпизодов и ряды подписаны крупно */
-.bd-vp.z-veryfar .bd-card .bd-title { display: none; }
-.bd-vp.z-veryfar .bd-card .bd-card-h[data-n]::before {
-  content: attr(data-n); display: block; font-size: calc(var(--lod-t) * 1.5); line-height: 1; font-weight: 700;
-  color: var(--bd-ink); text-align: center; font-variant-numeric: tabular-nums;
+
+
+/* ── Доска издалека ─────────────────────────────────────────
+   Как в tldraw и Figma: при масштабе раскладка не меняется — размеры карточек, рядов и рамок те же,
+   поэтому ничего не прыгает. Меняется только то, что видно: мелкие подробности плавно гаснут, вместо
+   них проявляется крупное название сцены (а совсем издалека — её номер). Размер этих надписей
+   растёт плавно вместе с отдалением (--iz = 1 / масштаб), а не ступенями. */
+.bd-card > *:not(.bd-far) { transition: opacity 0.22s ease; }
+.bd-far {
+  position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 8% 9%; container-type: inline-size;
+  pointer-events: none; opacity: 0; transition: opacity 0.22s ease; border-radius: inherit;
 }
-.bd-vp.z-veryfar .bd-card-h { padding: 26px 12px; }
-.bd-vp.z-far .bd-card .bd-title { hyphens: manual; overflow-wrap: anywhere; }
+.bd-far > span { grid-area: 1 / 1; text-align: center; color: var(--bd-ink); transition: opacity 0.22s ease; }
+.bd-far-t {
+  font-weight: 700; line-height: 1.12; hyphens: auto;
+  font-size: min(calc(15px * var(--iz, 1)), 18cqi); /* растёт с отдалением, но строка вмещает 5–6 букв */
+  overflow-wrap: break-word;
+  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+}
+.bd-far-n { font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; font-size: min(calc(26px * var(--iz, 1)), 42cqi); opacity: 0; }
+.z-far .bd-far { opacity: 1; }
+.z-far .bd-card > *:not(.bd-far) { opacity: 0; pointer-events: none; }
+.z-far .bd-card { pointer-events: auto; }
+.z-veryfar .bd-far-t { opacity: 0; }
+.z-veryfar .bd-far-n { opacity: 1; }
+.z-far .bd-card.has-scene .bd-far { box-shadow: inset 0 -6px 0 color-mix(in oklab, var(--bd-accent) 55%, transparent); }
+.z-far .bd-l-label { opacity: 0; }
+/* ряды: подпись растёт плавно (трансформом, без перекладки), правило ряда гаснет */
+.bd-lane-t { display: inline-block; transform-origin: 0 0; transform: scale(clamp(1, calc(var(--iz, 1) * 0.7), 4.5)); transition: none; }
+.bd-lane-hint { transition: opacity 0.22s ease; }
+.z-far .bd-lane-hint { opacity: 0; }
+/* рамки: название эпизода растёт вверх над рамкой, мелочи шапки гаснут */
+.bd-frame-h { overflow: visible; }
+.bd-ftitle { transform-origin: 0 100%; transform: scale(clamp(1, calc(var(--iz, 1) * 0.8), 7)); }
+.bd-frame-h .bd-seg, .bd-frame-h .bd-ep, .bd-frame-h .bd-menu, .bd-fnote { transition: opacity 0.22s ease; }
+.z-far .bd-frame-h .bd-seg, .z-far .bd-frame-h .bd-ep, .z-far .bd-frame-h .bd-menu, .z-far .bd-fnote { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .bd-far, .bd-far > span, .bd-card > *, .bd-lane-hint { transition: none; } }

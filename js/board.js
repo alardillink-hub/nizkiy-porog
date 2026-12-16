@@ -314,10 +314,11 @@
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.z + ')';
     vp.style.setProperty('--iz', String(1 / view.z));
     // издалека — ступени крупности: внутри ступени размеры постоянны, раскладка пересчитывается при смене ступени
-    const lod = view.z >= 0.58 ? 0 : view.z >= 0.36 ? 1 : view.z >= 0.26 ? 2 : view.z >= 0.19 ? 3 : 4;
+    // ступени подробности меняют только видимость (плавно), не размеры — раскладка не пересчитывается
+    const lod = view.z >= 0.58 ? 0 : view.z >= 0.25 ? 1 : 2;
     vp.classList.toggle('z-far', lod > 0);
-    vp.classList.toggle('z-veryfar', lod > 2);
-    if (vp.dataset.lod !== String(lod)) { vp.dataset.lod = String(lod); if (nodes.size) requestAnimationFrame(() => render()); }
+    vp.classList.toggle('z-veryfar', lod > 1);
+    vp.dataset.lod = String(lod);
     $('.bd-zv', root).textContent = Math.round(view.z * 100) + '%';
     clearTimeout(viewT);
     viewT = setTimeout(() => { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 300);
@@ -625,6 +626,7 @@
       // строение: шапка (название и меню) · сведения о сцене в одну колонку подписей ·
       // стопка плашек · строка действий · переход к тексту — отдельной полосой внизу
       n.innerHTML =
+        '<div class="bd-far" aria-hidden="true"><span class="bd-far-t"></span><span class="bd-far-n"></span></div>' +
         '<header class="bd-card-h">' + field('title', 'Название сцены', 'bd-title') +
           '<button type="button" class="bd-ico bd-menu" data-a="cmenu" aria-label="меню карточки">' + I.more + '</button></header>' +
         '<p class="bd-chelp" hidden></p><p class="bd-cex" hidden></p>' +
@@ -849,7 +851,9 @@
       if (!f || (f.view || 'free') === 'free' || inFlight(c.id)) { n.style.left = (c.x || 0) + 'px'; n.style.top = (c.y || 0) + 'px'; }
     });
     // номер сцены в эпизоде — его видно издалека, когда названия уже не помещаются
-    frames.forEach(f => cardsIn(f.id).forEach((c, i) => { const h = nodes.get(c.id) && nodes.get(c.id).querySelector('.bd-card-h'); if (h && h.dataset.n !== String(i + 1)) { h.dataset.n = String(i + 1); h.title = (c.title || 'без названия'); } }));
+    // надписи «издалека»: название и номер сцены в эпизоде
+    all('card').forEach(c => { const n = nodes.get(c.id), t = n && n.querySelector('.bd-far-t'); if (t && t.textContent !== (c.title || 'без названия')) t.textContent = c.title || 'без названия'; });
+    frames.forEach(f => cardsIn(f.id).forEach((c, i) => { const n = nodes.get(c.id), e = n && n.querySelector('.bd-far-n'); if (e && e.textContent !== String(i + 1)) e.textContent = String(i + 1); }));
     frames.forEach(f => {
       if ((f.view || 'free') !== 'free') { layoutLanes(f); return; }
       // свободная рамка растёт под свои карточки (на вид; размер в данных — тот, что задан)
@@ -935,7 +939,7 @@
   // свободная рамка обнимает свои карточки), поэтому после каждой раскладки рамки разводятся: какая
   // ниже — та уезжает под соседку вместе со своими сценами. Только что перенесённая рукой рамка
   // остаётся там, куда её поставили, — расступаются другие. Новые места сохраняются.
-  const FRAME_GAP = 80;
+  const FRAME_GAP = 160; // с запасом: издалека название эпизода растёт вверх над рамкой
   // Доска не расползается: эпизод, свободная карточка или плашка, улетевшие дальше MAX_GAP от
   // остальных, подтягиваются к ближайшему соседу на обычный отступ. Свои промежутки до MAX_GAP
   // автор держит как хочет.
