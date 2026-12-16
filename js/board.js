@@ -239,6 +239,9 @@
   const tipEl = document.createElement('div'); // подсказка к полю, которое сейчас заполняют
   tipEl.className = 'bd-tip'; tipEl.hidden = true; tipEl.setAttribute('role', 'note');
   root.appendChild(tipEl);
+  const ctb = document.createElement('div');
+  ctb.className = 'bd-ctb'; ctb.hidden = true; ctb.setAttribute('role', 'toolbar'); ctb.setAttribute('aria-label', 'действия с карточкой');
+  root.appendChild(ctb);
   const isOpen = () => !root.hidden;
   gunG.setAttribute('class', 'bd-gunlines');
   lk.appendChild(gunG);
@@ -270,6 +273,7 @@
     viewT = setTimeout(() => { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 300);
     drawMini();
     if (!tipEl.hidden) tipPlace();
+    if (!ctb.hidden) { const c = ctbCard(); if (c) placeCtb(c); }
   }
   // рамка по данным и по своим карточкам (кроме тех, что сейчас переносят)
   function frameRect(f, skip) {
@@ -738,6 +742,7 @@
     if (side.dataset.panel === 'guns' && !side.hidden && !side.contains(document.activeElement)) renderGuns();
     if (side.dataset.panel === 'coach' && !side.hidden && !side.contains(document.activeElement)) renderCoach();
     updateSelBar();
+    updateCtb();
     drawMini();
   }
   function lanesOf(f) {
@@ -1255,7 +1260,7 @@
     const first = popEl.querySelector('input, button:not([disabled])');
     if (first && !(opts && opts.noFocus)) setTimeout(() => first.focus(), 0);
   }
-  function hidePop() { popEl.hidden = true; popHandler = null; popAnchor = null; }
+  function hidePop() { if (popAnchor && popAnchor.removeAttribute) popAnchor.removeAttribute('aria-expanded'); popEl.hidden = true; popHandler = null; popAnchor = null; }
   popEl.addEventListener('click', e => { const b = e.target.closest('button'); if (b && popHandler && !b.disabled) popHandler(b, e); });
   popEl.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.matches('input[type=text]')) { const b = popEl.querySelector('[data-enter]'); if (b && popHandler) popHandler(b, e); }
@@ -1486,6 +1491,7 @@
       '<dt>Тянуть за поле</dt><dd>двигать доску; колесо или два пальца — тоже. <kbd>Ctrl</kbd> + колесо или щипок — масштаб</dd>' +
       '<dt><kbd>Shift</kbd> + тянуть по пустому месту</dt><dd>выделить несколько карточек рамкой; <kbd>Shift</kbd> + щелчок — добавить к выделению, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
       '<dt>Перенос карточки</dt><dd>прилипает к ровному отступу от соседей и к их краям. <kbd>Alt</kbd> — без прилипания. Меню рамки → «выровнять отступы» разложит ряды ровно</dd>' +
+      '<dt>Панель над карточкой</dt><dd>щёлкните карточку — сверху иконки: плашка, акт и линия, статус, шаги, текст, связь, помощник, удалить. Наведите на иконку — подпись</dd>' +
       '<dt>Изгиб связи</dt><dd>щёлкните по связи — у неё появятся «усы»: тяните кружки. Двойной щелчок по кружку — как было</dd>' +
       '<dt>Персонажи</dt><dd>метки в строке «кто»: перетащите на другую карточку — скопируется, на пустое место — уберётся, внутри карточки — первым станет тот, чья сцена</dd>' +
       '<dt>Точка на краю карточки или плашки</dt><dd>потяните к другой: между сценами — стрелка со смыслом, между плашками — нить</dd>' +
@@ -1517,6 +1523,132 @@
     if (a === 'airevoke') { await apiPost({ action: 'board_ai', token: getToken(), op: 'revoke' }).catch(() => null); renderAi(); }
     if (a === 'aicopy') { const t = $('.bd-ai-txt', side); try { await navigator.clipboard.writeText(t.value); b.textContent = 'скопировано'; } catch (err) { t.select(); } }
   });
+
+  // ── Панель карточки ──────────────────────────────────────
+  // Над выбранной карточкой — иконки категорий: до любого действия один-два щелчка, а не долгий
+  // список. Порядок — по частоте: плашка, место в истории, статус, шаги, текст, связь, помощник;
+  // удаление отдельно в конце. Кнопки показывают текущее значение (акт · линия, цвет статуса).
+  // Панель — в масштабе экрана, поэтому одинакова при любом отдалении доски.
+  const ROMAN = ['I', 'II¹', 'II²', 'III'];
+  const CI = {
+    plate: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M8 5.8v4.4M5.8 8h4.4"/></svg>',
+    steps: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2l1 1 1.8-2M2.5 10.2l1 1 1.8-2M7.5 4.5h6M7.5 10.5h6"/></svg>',
+    text: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"/><path d="M9 2v3.2h3.3M6 8h4.5M6 10.8h4.5"/></svg>',
+    link: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="3.5" cy="11.5" r="1.6"/><path d="M5 10.2C8 9.5 8 4.5 12.5 4.2"/><path d="M10.6 2.6l2 1.6-1.6 2"/></svg>',
+    help: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 6.2a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2.9-1.2 1.6v.4"/><circle cx="8" cy="12.6" r=".5" fill="currentColor"/></svg>',
+    del: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>'
+  };
+  let ctbId = null, linkFrom = null;
+  function ctbCard() {
+    if (sel.size !== 1 || (drag && drag.moved) || root.hidden) return null;
+    const c = get([...sel][0]);
+    return c && c.t === 'card' ? c : null;
+  }
+  function updateCtb() {
+    const c = ctbCard();
+    if (!c) { if (!ctb.hidden) { ctb.hidden = true; ctbId = null; } return; }
+    const linked = !!(c.scene && c.scene.sid), tpl = isTplCard(c);
+    const a = Number(c.act) || 1, ln = c.line || '';
+    const h =
+      '<button type="button" data-cta="plate" data-tip="добавить плашку">' + CI.plate + '</button>' +
+      (tpl ? '' : '<button type="button" class="bd-ctb-place" data-cta="place" data-tip="место в истории: акт и линия"><span>' + ROMAN[a - 1] + '</span><span class="bd-ctb-sep">·</span><span>' + (ln || '—') + '</span></button>') +
+      '<button type="button" class="bd-ctb-st" data-cta="status" data-v="' + (c.status || 'idea') + '" data-tip="статус: ' + STATUS[c.status || 'idea'] + '"><i></i></button>' +
+      '<span class="bd-ctb-gap" aria-hidden="true"></span>' +
+      (tpl ? '' : '<button type="button" data-cta="steps" data-tip="шаги сцены с подсказками">' + CI.steps + '</button>') +
+      '<button type="button" class="' + (linked ? 'is-on' : '') + '" data-cta="text" data-tip="' + (linked ? 'сцена в тексте' : 'сделать сценой в тексте') + '">' + CI.text + '</button>' +
+      '<button type="button" data-cta="link" data-tip="связать с другой карточкой">' + CI.link + '</button>' +
+      '<button type="button" data-cta="help" data-tip="помощник: застрял, проверить">' + CI.help + '</button>' +
+      '<span class="bd-ctb-gap" aria-hidden="true"></span>' +
+      '<button type="button" class="bd-ctb-del" data-cta="del" data-tip="удалить карточку (Del)">' + CI.del + '</button>';
+    if (ctb.innerHTML !== h) ctb.innerHTML = h;
+    const was = ctb.hidden;
+    ctb.hidden = false;
+    if (ctbId !== c.id) { ctbId = c.id; if (!reduce()) { ctb.classList.remove('is-in'); void ctb.offsetWidth; ctb.classList.add('is-in'); } }
+    placeCtb(c);
+    if (was) ctb.style.visibility = '';
+  }
+  function placeCtb(c) {
+    const n = nodes.get(c.id);
+    if (!n) return;
+    const r = n.getBoundingClientRect(), pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    if (r.bottom < vr.top || r.top > vr.bottom || r.right < vr.left || r.left > vr.right) { ctb.style.visibility = 'hidden'; return; }
+    ctb.style.visibility = '';
+    const w = ctb.offsetWidth, h = ctb.offsetHeight;
+    const x = Math.min(pr.width - w - 8, Math.max(8, r.left + r.width / 2 - w / 2 - pr.left));
+    let y = r.top - pr.top - h - 10, below = false;
+    if (y < vr.top - pr.top + 6) { y = r.bottom - pr.top + 10; below = true; }
+    ctb.style.left = Math.round(x) + 'px'; ctb.style.top = Math.round(y) + 'px';
+    ctb.classList.toggle('is-below', below);
+  }
+  function placePop(c, b) {
+    const a = Number(c.act) || 1, ln = c.line || '';
+    pop(b, '<p class="bd-pop-h">акт</p><div class="bd-seg bd-seg-wide" role="radiogroup" aria-label="акт">' +
+        ACTS.map((t, i) => '<button type="button" role="radio" data-m="act:' + (i + 1) + '" aria-checked="' + (a === i + 1) + '" title="' + esc(t + ': ' + ACT_HINT[i]) + '">' + ROMAN[i] + '</button>').join('') + '</div>' +
+        '<p class="bd-pop-d">' + esc(ACTS[a - 1] + ' — ' + ACT_SHORT[a - 1]) + '</p>' +
+        '<p class="bd-pop-h">линия</p><div class="bd-seg bd-seg-wide" role="radiogroup" aria-label="линия">' +
+        LINES.map(k => '<button type="button" role="radio" data-m="ln:' + k + '" aria-checked="' + (ln === k) + '" title="' + esc(LINE_HINT[k]) + '">' + (k || '—') + '</button>').join('') + '</div>' +
+        '<p class="bd-pop-d">' + esc((ln ? 'линия ' + ln : 'вне линий') + ' — ' + LINE_SHORT[ln]) + '</p>',
+      x => {
+        const [k, v] = x.dataset.m.split(':');
+        act(() => patch(c.id, k === 'act' ? { act: +v } : { line: v }));
+        // остаётся открытым: можно сразу выбрать и акт, и линию (кнопка на панели перерисована — берём новую)
+        requestAnimationFrame(() => { const nb = $('[data-cta=place]', ctb); if (get(c.id)) placePop(get(c.id), nb || b); if (nb) nb.setAttribute('aria-expanded', 'true'); });
+      }, { noFocus: true });
+  }
+  function ctbAction(kind, b) {
+    const c = ctbCard();
+    if (!c) return;
+    if (kind === 'plate') addPlateMenu(c, b);
+    if (kind === 'place') placePop(c, b);
+    if (kind === 'status') pop(b, '<p class="bd-pop-h">статус</p><div class="bd-seg bd-seg-wide" role="radiogroup" aria-label="статус">' +
+        Object.keys(STATUS).map(k => '<button type="button" role="radio" data-m="' + k + '" aria-checked="' + ((c.status || 'idea') === k) + '">' + STATUS[k] + '</button>').join('') + '</div>',
+      x => { hidePop(); act(() => patch(c.id, { status: x.dataset.m })); }, { noFocus: true });
+    if (kind === 'steps') pop(b, menu([{ h: 'добавить шаги с подсказками' },
+        { m: 'grid', t: TPL.grid.name, d: 'Пять плашек-вопросов: что запускает сцену, что её усложняет, какой выбор, какое решение, что изменилось.' },
+        { m: 'swain', t: TPL.swain.name, d: 'Цель, конфликт, исход — и как герой переживает неудачу и что решает дальше.' }]),
+      x => { hidePop(); applyTpl(c, x.dataset.m); });
+    if (kind === 'text') {
+      const linked = c.scene && c.scene.sid;
+      pop(b, menu(linked ? [{ m: 'go', t: 'открыть сцену в тексте' }, { m: 'unlink', t: 'отвязать от текста', d: 'Карточка останется на доске, сцена — в тексте.' }]
+        : [{ m: 'make', t: 'сделать сценой', d: 'Появится в тексте эпизода скрытой: читатели не увидят, пока вы не покажете.' }, { m: 'link', t: 'связать с готовой сценой…' }]),
+      x => {
+        const m = x.dataset.m;
+        if (m === 'link') { linkScenePicker(c, b); return; }
+        hidePop();
+        if (m === 'go') goText(c);
+        if (m === 'unlink') act(() => patch(c.id, { scene: null }));
+        if (m === 'make') makeScene(c);
+      });
+    }
+    if (kind === 'link') {
+      hidePop();
+      linkFrom = c.id; vp.classList.add('is-linkfrom');
+      toast('Щёлкните карточку, к которой ведёт связь. Esc — отмена.');
+    }
+    if (kind === 'help') pop(b, menu([{ m: 'stuck', t: 'застрял с этой сценой…', d: 'Выберите, что не так, — получите способы решения.' }, { m: 'check', t: 'проверить сцену', d: 'Что видит доска и вопросы к себе.' }]),
+      x => { hidePop(); openCoach(x.dataset.m === 'stuck' ? 'stuck' : 'check', c.id); });
+    if (kind === 'del') { hidePop(); deleteIds([c.id]); }
+  }
+  ctb.addEventListener('pointerdown', e => e.stopPropagation());
+  ctb.addEventListener('click', e => {
+    const b = e.target.closest('[data-cta]');
+    if (!b) return;
+    if (!popEl.hidden && popAnchor === b) { hidePop(); return; } // второй щелчок закрывает
+    ctbAction(b.dataset.cta, b);
+    if (!popEl.hidden && popAnchor === b) b.setAttribute('aria-expanded', 'true');
+  });
+  // связь в два щелчка: иконка → карточка-цель
+  function linkPick(e) {
+    if (!linkFrom) return false;
+    const from = linkFrom, h = e.target.closest && e.target.closest('.bd-card');
+    linkFrom = null; vp.classList.remove('is-linkfrom');
+    if (!h || h.dataset.id === from || !get(from)) { toast('Связь отменена'); return true; }
+    const lid = uid('l');
+    freshLinks.add(lid); setTimeout(() => freshLinks.delete(lid), 1000);
+    const l = act(() => create({ id: lid, t: 'link', a: from, b: h.dataset.id, k: 'scene', sense: 'therefore', label: '' }));
+    requestAnimationFrame(() => { const g = lk.querySelector('[data-id="' + l.id + '"] .bd-l-p'); const r = g ? g.getBoundingClientRect() : { left: e.clientX, top: e.clientY, bottom: e.clientY }; linkMenu(l, { left: r.left + r.width / 2 - 60, top: r.top, bottom: r.top + r.height / 2 }); });
+    return true;
+  }
 
   // ── Помощник автора ──────────────────────────────────────
   // Четыре слоя, по минимализму Кэрролла и постепенному снятию опор: путь с нуля по каркасу (каждый шаг
@@ -2046,6 +2178,7 @@
       return;
     }
     const t = e.target;
+    if (linkFrom && e.button === 0) { e.preventDefault(); linkPick(e); return; }
     const w = toWorld(e.clientX, e.clientY);
     const wk = t.closest && t.closest('[data-whisk]');
     if (wk) {
@@ -2428,7 +2561,7 @@
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) { e.preventDefault(); redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA' && !typing) { e.preventDefault(); sel.clear(); [...all('card'), ...all('plate').filter(p => !p.card)].forEach(x => sel.add(x.id)); changed(true); return; }
-    if (e.key === 'Escape') { if (!tipEl.hidden && e.target.closest && e.target.closest('[data-f]')) tipHide(); if (!popEl.hidden) hidePop(); else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
+    if (e.key === 'Escape') { if (!tipEl.hidden && e.target.closest && e.target.closest('[data-f]')) tipHide(); if (!popEl.hidden) hidePop(); else if (linkFrom) { linkFrom = null; vp.classList.remove('is-linkfrom'); toast('Связь отменена'); } else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
     const at = () => { const w = cursor.on ? { x: cursor.x, y: cursor.y } : (() => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); })(); return w; };
