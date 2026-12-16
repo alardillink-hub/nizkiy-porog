@@ -3925,3 +3925,14 @@ html[data-theme="light"] .mu-lb.is-on { background: rgba(240, 236, 228, 0.86); }
 html[data-theme="light"] .lint-ex span { color: #a8382c; }
 html[data-theme="light"] .lint-ex.is-ok span { color: #4f7a3a; }
 .bd-more { display: inline-flex; align-items: center; gap: 4px; }
+.bd-vp.is-space { cursor: grab; }
+.bd-vp.is-space.is-panning, .bd-vp.is-panning { cursor: grabbing; }
+/* совсем издалека (меньше 26 %) название в карточку не помещается — вместо него крупный номер сцены
+   в эпизоде, а название — в подсказке; рамки эпизодов и ряды подписаны крупно */
+.bd-vp.z-veryfar .bd-card .bd-title { display: none; }
+.bd-vp.z-veryfar .bd-card .bd-card-h[data-n]::before {
+  content: attr(data-n); display: block; font-size: calc(var(--lod-t) * 1.5); line-height: 1; font-weight: 700;
+  color: var(--bd-ink); text-align: center; font-variant-numeric: tabular-nums;
+}
+.bd-vp.z-veryfar .bd-card-h { padding: 26px 12px; }
+.bd-vp.z-far .bd-card .bd-title { hyphens: manual; overflow-wrap: anywhere; }

@@ -296,7 +296,7 @@
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.z + ')';
     vp.style.setProperty('--iz', String(1 / view.z));
     // издалека — ступени крупности: внутри ступени размеры постоянны, раскладка пересчитывается при смене ступени
-    const lod = view.z >= 0.5 ? 0 : view.z >= 0.36 ? 1 : view.z >= 0.26 ? 2 : view.z >= 0.19 ? 3 : 4;
+    const lod = view.z >= 0.58 ? 0 : view.z >= 0.36 ? 1 : view.z >= 0.26 ? 2 : view.z >= 0.19 ? 3 : 4;
     vp.classList.toggle('z-far', lod > 0);
     vp.classList.toggle('z-veryfar', lod > 2);
     if (vp.dataset.lod !== String(lod)) { vp.dataset.lod = String(lod); if (nodes.size) requestAnimationFrame(() => render()); }
@@ -414,6 +414,14 @@
     selBar.hidden = false;
   }
   function toWorld(cx, cy) { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
+  // ступени масштаба: мелко внизу, где меняется раскладка, и около 100 %, где читают
+  const ZOOMS = [0.12, 0.15, 0.2, 0.25, 0.3, 0.36, 0.42, 0.5, 0.58, 0.67, 0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.25, 2.5];
+  const zoomStep = (z, dir) => dir > 0 ? (ZOOMS.find(v => v > z * 1.01) || ZOOMS[ZOOMS.length - 1]) : ([...ZOOMS].reverse().find(v => v < z / 1.01) || ZOOMS[0]);
+  function zoomTo(cx, cy, z, anim) {
+    z = Math.max(0.12, Math.min(2.5, z));
+    const r = vp.getBoundingClientRect(), wx = (cx - r.left - view.x) / view.z, wy = (cy - r.top - view.y) / view.z;
+    moveView({ z, x: cx - r.left - wx * z, y: cy - r.top - wy * z }, anim, 170);
+  }
   function zoomAt(cx, cy, z) {
     z = Math.max(0.12, Math.min(2.5, z));
     const r = vp.getBoundingClientRect(), wx = (cx - r.left - view.x) / view.z, wy = (cy - r.top - view.y) / view.z;
@@ -428,20 +436,22 @@
   // «камера» плавно переезжает, когда её ведёт сам сайт (найти, показать карточку, вся доска по кнопке);
   // колесо, пальцы и клавиши — сразу, без анимации
   let camRaf = 0;
-  function moveView(to, anim) {
+  let camTarget = 0;
+  function moveView(to, anim, ms) {
     cancelAnimationFrame(camRaf);
+    camTarget = anim ? to.z : 0;
     if (!anim || reduce() || !isOpen()) { Object.assign(view, to); applyView(); return; }
-    const from = Object.assign({}, view), t0 = performance.now(), dur = 320;
+    const from = Object.assign({}, view), t0 = performance.now(), dur = ms || 320;
     (function step(now) {
       const k = EASE(Math.min(1, (now - t0) / dur));
       // масштаб — в логарифме, чтобы приближение ощущалось равномерным
       view.z = Math.exp(Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * k);
       view.x = from.x + (to.x - from.x) * k; view.y = from.y + (to.y - from.y) * k;
       applyView();
-      if (k < 1) camRaf = requestAnimationFrame(step);
+      if (k < 1) camRaf = requestAnimationFrame(step); else camTarget = 0;
     })(t0);
   }
-  const stopCam = () => cancelAnimationFrame(camRaf);
+  const stopCam = () => { cancelAnimationFrame(camRaf); camTarget = 0; };
   function fitTo(b, maxZ, anim) {
     if (!b) return;
     const r = vp.getBoundingClientRect(), pad = 60;
@@ -820,6 +830,8 @@
       const f = get(c.frame), n = nodes.get(c.id);
       if (!f || (f.view || 'free') === 'free' || inFlight(c.id)) { n.style.left = (c.x || 0) + 'px'; n.style.top = (c.y || 0) + 'px'; }
     });
+    // номер сцены в эпизоде — его видно издалека, когда названия уже не помещаются
+    frames.forEach(f => cardsIn(f.id).forEach((c, i) => { const h = nodes.get(c.id) && nodes.get(c.id).querySelector('.bd-card-h'); if (h && h.dataset.n !== String(i + 1)) { h.dataset.n = String(i + 1); h.title = (c.title || 'без названия'); } }));
     frames.forEach(f => {
       if ((f.view || 'free') !== 'free') { layoutLanes(f); return; }
       // свободная рамка растёт под свои карточки (на вид; размер в данных — тот, что задан)
@@ -1714,8 +1726,9 @@
       '<p class="bd-side-note"><b>Сломать здесь нечего.</b> Любое действие отменяется — стрелкой ↶ вверху или <kbd>Ctrl</kbd>+<kbd>Z</kbd>; раз в 15 минут доска сохраняет версию (меню ⋯ → версии). Текст сценария доска меняет только по двум командам — «сделать сценой» и «дописать в сцену», — и обе говорят заранее, что именно изменится.</p>' +
       '<dl class="bd-help">' +
       '<dt>Двойной щелчок по полю</dt><dd>новая карточка сцены (внутри рамки — в этом эпизоде)</dd>' +
-      '<dt>Тянуть за поле</dt><dd>двигать доску; колесо или два пальца — тоже. <kbd>Ctrl</kbd> + колесо или щипок — масштаб</dd>' +
-      '<dt><kbd>Shift</kbd> + тянуть по пустому месту</dt><dd>выделить несколько карточек рамкой; <kbd>Shift</kbd> + щелчок — добавить к выделению, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
+      '<dt>Тянуть по пустому месту</dt><dd>выделить карточки рамкой; с <kbd>Shift</kbd> — добавить к выделенному. <kbd>Shift</kbd> + щелчок — добавить одну, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
+      '<dt>Двигать доску</dt><dd>зажатое колёсико (средняя кнопка), пробел + тянуть, колесо мыши или два пальца на тачпаде и экране</dd>' +
+      '<dt>Масштаб</dt><dd><kbd>Ctrl</kbd> + колесо, щипок, <kbd>+</kbd> <kbd>−</kbd> — по ступеням от 12 до 250 %, <kbd>0</kbd> — вся доска</dd>' +
       '<dt>Перенос карточки</dt><dd>прилипает к ровному отступу от соседей и к их краям. <kbd>Alt</kbd> — без прилипания. Меню рамки → «выровнять отступы» разложит ряды ровно</dd>' +
       '<dt>Панель над карточкой</dt><dd>щёлкните карточку — сверху иконки: плашка, акт и линия, статус, шаги, текст, связь, помощник, удалить. Наведите на иконку — подпись</dd>' +
       '<dt>Изгиб связи</dt><dd>щёлкните по связи — у неё появятся «усы»: тяните кружки. Двойной щелчок по кружку — как было</dd>' +
@@ -2415,9 +2428,28 @@
     const h = n && n.closest('.bd-plate, .bd-card');
     return h && h.dataset.id !== except ? h : null;
   }
+  // двигать доску: средней кнопкой (колёсиком) или с зажатым пробелом; левой по пустому — рамка выделения
+  let spaceHeld = false;
+  const startPan = e => {
+    drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false, cx: e.clientX, cy: e.clientY };
+    vp.classList.add('is-panning');
+    e.preventDefault(); vp.setPointerCapture(e.pointerId);
+  };
+  vp.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); }); // без автопрокрутки браузера
+  vp.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'Space' || !isOpen() || e.repeat && spaceHeld) return;
+    const t = e.target, typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    if (typing) return;
+    e.preventDefault(); spaceHeld = true; vp.classList.add('is-space');
+  });
+  window.addEventListener('keyup', e => { if (e.code === 'Space') { spaceHeld = false; vp.classList.remove('is-space'); } });
+  window.addEventListener('blur', () => { spaceHeld = false; vp.classList.remove('is-space'); });
   vp.addEventListener('pointerdown', e => {
     stopCam();
+    if (e.button === 1) { hidePop(); startPan(e); return; }
     if (e.button > 0) return;
+    if (spaceHeld && e.pointerType !== 'touch') { hidePop(); startPan(e); return; }
     if (e.target.closest('.bd-l')) return; // связь — щелчком откроется её меню
     hidePop();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2479,15 +2511,15 @@
       drag = { kind: 'move', ids: [f.id, ...members.map(c => c.id)], sx: w.x, sy: w.y, start: [f, ...members].map(x => ({ id: x.id, x: x.x || 0, y: x.y || 0 })), frame: f.id };
       dragIds.add(f.id); members.forEach(c => dragIds.add(c.id));
     } else {
-      if (!e.shiftKey) { if (sel.size) select(null); }
       const ae = document.activeElement; // щелчок по пустому полю заканчивает правку текста
       if (ae && ae.closest && ae.closest('.bd-layer [data-f]')) ae.blur();
-      if (e.shiftKey) { // Shift + тянуть по пустому месту — рамка выделения
-        drag = { kind: 'marquee', sx: w.x, sy: w.y, base: new Set(sel) };
+      if (e.pointerType !== 'touch') { // мышь: тянуть по пустому месту — рамка выделения (с Shift — добавить к выбранному)
+        drag = { kind: 'marquee', sx: w.x, sy: w.y, base: e.shiftKey ? new Set(sel) : new Set(), shift: e.shiftKey, cx: e.clientX, cy: e.clientY };
         drag.moved = false;
         e.preventDefault(); vp.setPointerCapture(e.pointerId);
         return;
       }
+      if (!e.shiftKey) { if (sel.size) select(null); }
       drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
       vp.classList.add('is-panning');
     }
@@ -2557,6 +2589,8 @@
       return;
     }
     if (drag.kind === 'marquee') {
+      if (!drag.moved && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 4) return;
+      drag.moved = true;
       const x = Math.min(drag.sx, w.x), y = Math.min(drag.sy, w.y), mw = Math.abs(w.x - drag.sx), mh = Math.abs(w.y - drag.sy);
       guideEl.innerHTML = '<i class="bd-marquee" style="left:' + x + 'px;top:' + y + 'px;width:' + mw + 'px;height:' + mh + 'px"></i>';
       sel.clear(); drag.base.forEach(id => sel.add(id));
@@ -2608,7 +2642,10 @@
     vp.classList.remove('is-tag-out');
     if (!d) return;
     if (d.kind === 'pinch') return;
-    if (d.kind === 'marquee') { changed(true); updateSelBar(); return; }
+    if (d.kind === 'marquee') {
+      if (!d.moved && !d.shift && sel.size) select(null); // простой щелчок по пустому месту — снять выделение
+      changed(true); updateSelBar(); return;
+    }
     if (d.kind === 'whisk') {
       if (!d.moved) return;
       const cur = els.get(d.id);
@@ -2730,11 +2767,17 @@
   window.addEventListener('pointercancel', e => pointers.delete(e.pointerId));
   vp.addEventListener('pointercancel', endDrag);
   vp.addEventListener('pointerleave', () => { cursor.on = false; });
+  let wheelZ = 0, wheelT = 0;
   vp.addEventListener('wheel', e => {
     if (e.target.closest('.bd-side, .bd-pop')) return;
     e.preventDefault();
     stopCam();
-    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, view.z * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0022)));
+    if (e.ctrlKey || e.metaKey) {
+      // колесо мыши (щелчками) — на соседнюю ступень, плавно; щипок тачпада — непрерывно
+      const notch = e.deltaMode !== 0 || Math.abs(e.deltaY) >= 40 && Number.isInteger(e.deltaY);
+      if (notch) { const base = wheelZ || view.z; wheelZ = zoomStep(base, e.deltaY < 0 ? 1 : -1); zoomTo(e.clientX, e.clientY, wheelZ, true); clearTimeout(wheelT); wheelT = setTimeout(() => { wheelZ = 0; }, 360); }
+      else zoomAt(e.clientX, e.clientY, view.z * Math.exp(-e.deltaY * 0.01));
+    }
     else { view.x -= e.deltaX * (e.deltaMode ? 20 : 1); view.y -= e.deltaY * (e.deltaMode ? 20 : 1); applyView(); }
   }, { passive: false });
   vp.addEventListener('dblclick', e => {
@@ -2780,9 +2823,8 @@
     if (a === 'more') moreMenu(b);
     if (a === 'import') { b.disabled = true; importAll().finally(() => { b.disabled = false; }); }
     if (a === 'zin' || a === 'zout') {
-      const r = vp.getBoundingClientRect(), z = Math.max(0.12, Math.min(2.5, view.z * (a === 'zin' ? 1.25 : 0.8)));
-      const cx = r.width / 2, cy = r.height / 2, wx = (cx - view.x) / view.z, wy = (cy - view.y) / view.z;
-      moveView({ z, x: cx - wx * z, y: cy - wy * z }, e.detail > 0);
+      const r = vp.getBoundingClientRect();
+      zoomTo(r.left + r.width / 2, r.top + r.height / 2, zoomStep(camTarget || view.z, a === 'zin' ? 1 : -1), true);
     }
     if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
     if (!el) return;
