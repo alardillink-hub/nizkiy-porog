@@ -105,6 +105,7 @@
   const get = id => (id ? els.get(id) : null);
   const all = t => [...els.values()].filter(e => e.t === t);
   // на доске что-то нарисовано (персонажи и настройки проходов не в счёт)
+  let sepQ = 0, keepFrame = ''; // развести рамки после раскладки (см. separateFrames)
   const drawn = () => [...els.values()].some(e => e.t === 'card' || e.t === 'frame' || e.t === 'plate');
   const undoStack = [], redoStack = [];
   let tx = null, txTimer = 0;
@@ -564,7 +565,7 @@
       n.dataset.id = f.id;
       n.dataset.fresh = '1';
       n.innerHTML =
-        '<header class="bd-frame-h">' + field('title', 'Эпизод', 'bd-ftitle') +
+        '<header class="bd-frame-h" title="тяните за шапку, чтобы переставить эпизод вместе со сценами">' + field('title', 'Эпизод', 'bd-ftitle') +
           '<span class="bd-ep"></span>' +
           '<div class="bd-seg" role="radiogroup" aria-label="вид рамки">' + Object.keys(VIEWS).map(k => '<button type="button" role="radio" data-view="' + k + '" title="' + esc(VIEW_TIP[k]) + '">' + VIEWS[k] + '</button>').join('') + '</div>' +
           '<button type="button" class="bd-ico bd-menu" data-a="fmenu" aria-label="меню рамки">' + I.more + '</button>' +
@@ -829,6 +830,7 @@
     drawLinks();
     if (before) play(before);
     enterFresh();
+    if (!drag) { cancelAnimationFrame(sepQ); sepQ = requestAnimationFrame(separateFrames); }
     renderCursors();
     $('.bd-empty', root).hidden = !(loaded && !drawn());
     updateWarnCount();
@@ -895,6 +897,34 @@
     n.style.height = (y - (f.y || 0) + 12) + 'px';
     n.style.width = Math.max(f.w || 1200, maxR - (f.x || 0) + 36) + 'px';
     f._lanes = L;
+  }
+
+  // ── Рамки не накладываются ────────────────────────────────
+  // Видимый размер рамки бывает больше заданного (ряды актов, линий, персонажей растут под карточки,
+  // свободная рамка обнимает свои карточки), поэтому после каждой раскладки рамки разводятся: какая
+  // ниже — та уезжает под соседку вместе со своими сценами. Только что перенесённая рукой рамка
+  // остаётся там, куда её поставили, — расступаются другие. Новые места сохраняются.
+  const FRAME_GAP = 80;
+  function separateFrames() {
+    if (drag || !loaded) return;
+    const fs = all('frame').map(f => { const n = nodes.get(f.id); return n && n.isConnected ? { f, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : null; }).filter(Boolean);
+    if (fs.length < 2) { keepFrame = ''; return; }
+    fs.sort((a, b) => (b.f.id === keepFrame) - (a.f.id === keepFrame) || a.y - b.y || a.x - b.x);
+    const placed = [], moves = [];
+    fs.forEach(r => {
+      let dy = 0, guard = 0, hit;
+      const over = p => r.x < p.x + p.w + FRAME_GAP && r.x + r.w + FRAME_GAP > p.x && r.y + dy < p.y + p.h + FRAME_GAP && r.y + dy + r.h + FRAME_GAP > p.y;
+      while ((hit = placed.find(over)) && guard++ < 50) dy = hit.y + hit.h + FRAME_GAP - r.y;
+      if (dy > 0) moves.push([r.f, Math.ceil(dy)]);
+      placed.push({ x: r.x, y: r.y + dy, w: r.w, h: r.h });
+    });
+    keepFrame = '';
+    if (!moves.length) return;
+    moves.forEach(([f, dy]) => {
+      patch(f.id, { y: (f.y || 0) + dy });
+      cardsIn(f.id).forEach(c => patch(c.id, { y: (c.y || 0) + dy }));
+    });
+    changed(true);
   }
 
   // ── Связи (SVG) ──────────────────────────────────────────
@@ -2664,6 +2694,7 @@
       return;
     }
     if (d.kind === 'move' && d.moved) {
+      if (d.frame) keepFrame = d.frame;
       // положение — в общий журнал; карточка попала в рамку — теперь её
       const moving = new Set(d.ids), touched = new Set();
       act(() => { d.start.forEach(s => {
