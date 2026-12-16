@@ -634,7 +634,7 @@
       // стопка плашек · строка действий · переход к тексту — отдельной полосой внизу
       n.innerHTML =
         '<div class="bd-far" aria-hidden="true"><span class="bd-far-t"></span><span class="bd-far-n"></span></div>' +
-        '<header class="bd-card-h">' + field('title', 'Название сцены', 'bd-title') +
+        '<header class="bd-card-h">' + field('title', 'Название сцены', 'bd-title') + '<button type="button" class="bd-tedit" data-a="tedit" title="переименовать (двойной щелчок по названию)" aria-label="переименовать сцену"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M11 2.5l2.5 2.5L6 12.5 3 13l.5-3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>' +
           '<button type="button" class="bd-ico bd-menu" data-a="cmenu" aria-label="меню карточки">' + I.more + '</button></header>' +
         '<p class="bd-chelp" hidden></p><p class="bd-cex" hidden></p>' +
         '<dl class="bd-meta">' +
@@ -1489,8 +1489,8 @@
   const menu = items => '<div class="bd-menu-list" role="menu">' + items.map(it => it === '-' ? '<span class="bd-msep" role="separator"></span>' : it.h ? '<p class="bd-pop-h">' + esc(it.h) + '</p>' :
     '<button type="button" role="menuitem" data-m="' + it.m + '"' + (it.tip ? ' title="' + esc(it.tip) + '"' : '') + (it.on ? ' aria-checked="true"' : '') + ' class="' + (it.on ? 'is-on ' : '') + (it.danger ? 'bd-danger ' : '') + (it.d ? 'has-d' : '') + '">' + (it.d ? '<span class="bd-mi"><span>' + esc(it.t) + '</span><small>' + esc(it.d) + '</small></span>' : esc(it.t)) + '</button>').join('') + '</div>';
 
-  function cardMenu(c, el) {
-    const items = [{ h: 'статус' }, ...Object.keys(STATUS).map(k => ({ m: 'st:' + k, t: STATUS[k], on: (c.status || 'idea') === k })), '-',
+  function cardMenu(c, el, ren) {
+    const items = [...(ren ? [{ m: 'rename', t: 'переименовать' }, '-'] : []), { h: 'статус' }, ...Object.keys(STATUS).map(k => ({ m: 'st:' + k, t: STATUS[k], on: (c.status || 'idea') === k })), '-',
       { h: 'линия' }, ...LINES.map(k => ({ m: 'ln:' + k, t: k ? 'линия ' + k : 'вне линий', d: LINE_SHORT[k], tip: LINE_HINT[k], on: (c.line || '') === k })), '-',
       { h: 'акт' }, ...actsOf(get(c.frame)).map((a, i, A) => ({ m: 'act:' + (i + 1), t: a.t, d: a.s, tip: a.h, on: actNo(c, A.length) === i + 1 })), '-',
       { h: 'добавить шаги с подсказками' },
@@ -1510,6 +1510,7 @@
       if (m === 'costuck') openCoach('stuck', c.id);
       if (m === 'cocheck') openCoach('check', c.id);
       if (m === 'go') goText(c);
+      if (m === 'rename') { const t = nodes.get(c.id) && $('.bd-title', nodes.get(c.id)); if (t) setTimeout(() => editTitle(t), 0); }
       if (m === 'unlink') act(() => patch(c.id, { scene: null }));
       if (m === 'make') makeScene(c);
       if (m === 'link') linkScenePicker(c, el);
@@ -2120,7 +2121,7 @@
   }
   function goPlate(c, f) {
     centerOn(c, Math.max(view.z, 0.9)); select(c.id);
-    setTimeout(() => { const n = nodes.get(c.id), el = n && $('[data-f=' + (f || 'text') + ']', n); if (el) el.focus(); }, 380);
+    setTimeout(() => focusField(c.id, f || 'text'), 330);
   }
 
   // ── что доска видит сама ──
@@ -2786,6 +2787,7 @@
       }
       return;
     }
+    if (d.field && !d.moved && d.field.matches('.bd-card .bd-title')) { const cn = d.field.closest('.bd-card'); select(cn.dataset.id, e.shiftKey); return; } // название сцены: щелчок выделяет, правка — двойным щелчком, карандашом или из меню
     if (d.field && !d.moved) { // щелчок по тексту — правка с курсором в месте щелчка
       d.field.focus();
       const rng = document.caretRangeFromPoint ? document.caretRangeFromPoint(e.clientX, e.clientY) : null;
@@ -2897,7 +2899,18 @@
     const c = act(() => newCard(w.x - CARD_W / 2, w.y - 20));
     focusField(c.id, 'title');
   });
-  function focusField(id, f) { setTimeout(() => { const n = nodes.get(id), el = n && $('[data-f=' + f + ']', n); if (el) { el.focus(); } }, 50); }
+  function editTitle(t, x, y) {
+    t.focus();
+    const rng = x != null && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null, sl = getSelection();
+    sl.removeAllRanges();
+    if (rng && t.contains(rng.startContainer)) sl.addRange(rng); else { const r = document.createRange(); r.selectNodeContents(t); sl.addRange(r); }
+  }
+  vp.addEventListener('dblclick', e => { const u = document.elementFromPoint(e.clientX, e.clientY), t = u && u.closest && u.closest('.bd-card .bd-title'); if (t && document.activeElement !== t) { e.preventDefault(); editTitle(t, e.clientX, e.clientY); } });
+  layer.addEventListener('contextmenu', e => {
+    const t = e.target.closest('.bd-card .bd-title'); if (!t) return;
+    e.preventDefault(); const c = get(t.closest('.bd-card').dataset.id); if (c) { select(c.id); cardMenu(c, t, true); }
+  });
+  function focusField(id, f) { setTimeout(() => { const n = nodes.get(id), el = n && $('[data-f=' + f + ']', n); if (el) { if (el.closest('.bd-meta')) n.classList.add('show-meta'); if (el.matches('.bd-card .bd-title')) editTitle(el); else el.focus(); } }, 50); }
   // клики по кнопкам на доске
   root.addEventListener('click', e => {
     const b = e.target.closest('[data-a]');
@@ -2943,6 +2956,7 @@
     if (a === 'pmenu') plateMenu(el, b);
     if (a === 'fmenu') frameMenu(el, b);
     if (a === 'addplate') addPlateMenu(el, b);
+    if (a === 'tedit') { editTitle($('.bd-title', b.closest('.bd-card'))); return; }
     if (a === 'metashow') { const on = b.closest('.bd-card').classList.toggle('show-meta'); b.setAttribute('aria-expanded', on); b.textContent = on ? 'скрыть пустое' : '+ сведения'; }
     if (a === 'status') { const ks = Object.keys(STATUS); act(() => patch(el.id, { status: ks[(ks.indexOf(el.status || 'idea') + 1) % ks.length] })); }
     if (a === 'top') {
