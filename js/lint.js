@@ -33,21 +33,28 @@
       } },
     { id: 'long', name: 'Длинные описания', d: 'абзац описания длиннее ~4 строк: зритель видит, а не читает',
       find(t, ctx) { return ctx && ctx.desc === false ? [] : t.length > 320 ? [[0, t.length, 'описание длиннее четырёх строк — разбейте или сократите']] : []; } },
-    { id: 'rep', name: 'Повторы рядом', d: 'одно и то же слово (или корень) дважды на коротком отрезке',
+    { id: 'rep', name: 'Одно слово дважды', d: 'одно и то же слово (или однокоренное) дважды в пределах ~15 слов одного абзаца: замените одно или перестройте фразу',
+      // слова от пяти букв с одинаковым началом; подсвечиваются оба, в списке видны оба
       find(t) {
         const out = [], seen = [];
-        for (const m of t.matchAll(/[\p{L}]{5,}/gu)) {
-          const st = m[0].toLowerCase().slice(0, 5);
-          const prev = seen.find(x => x.st === st && m.index - x.i < 140);
-          if (prev) out.push([m.index, m.index + m[0].length, 'повтор: «' + prev.w + '» совсем рядом']);
-          seen.push({ st, i: m.index, w: m[0] });
+        let wi = 0;
+        for (const m of t.matchAll(/[\p{L}]+/gu)) {
+          wi++;
+          if (m[0].length < 5) continue;
+          const st = m[0].toLowerCase().replace(/ё/g, 'е').slice(0, 5);
+          const prev = seen.find(x => x.st === st && wi - x.wi <= 15);
+          if (prev) {
+            const gap = wi - prev.wi - 1, same = prev.w.toLowerCase() === m[0].toLowerCase();
+            out.push([m.index, m.index + m[0].length, (same ? '«' + m[0].toLowerCase() + '» дважды' : '«' + prev.w.toLowerCase() + '» и «' + m[0].toLowerCase() + '» — один корень') + (gap ? ' через ' + gap + ' ' + (gap % 10 === 1 && gap % 100 !== 11 ? 'слово' : gap % 10 >= 2 && gap % 10 <= 4 && (gap % 100 < 12 || gap % 100 > 14) ? 'слова' : 'слов') : ' подряд') + ': замените одно или перестройте фразу', [prev.i, prev.i + prev.w.length]]);
+            seen.splice(seen.indexOf(prev), 1);
+          } else seen.push({ st, i: m.index, wi, w: m[0] });
         }
         return out;
       } }
   ];
   function scan(text, ids, ctx) {
     const res = [];
-    RULES.forEach(r => { if (!ids || ids.includes(r.id)) r.find(text, ctx).forEach(h => res.push({ rule: r.id, start: h[0], end: h[1], hint: h[2] })); });
+    RULES.forEach(r => { if (!ids || ids.includes(r.id)) r.find(text, ctx).forEach(h => res.push({ rule: r.id, start: h[0], end: h[1], hint: h[2], marks: h[3] ? [h[3], [h[0], h[1]]] : [[h[0], h[1]]] })); });
     return res;
   }
   const HL = typeof Highlight === 'function' && window.CSS && CSS.highlights;
@@ -81,20 +88,36 @@
     return [...inner.children].flatMap(el => el.classList.contains('block') ? [...el.children] : [el])
       .filter(el => !el.matches(SKIP + ', .scene-title, .scene-label') && el.textContent.trim());
   }
+  // кусок текста вокруг найденного: все отметки видны, длинная середина между ними — многоточием
+  function snippet(t, marks) {
+    const a = Math.max(0, marks[0][0] - 24), b = Math.min(t.length, marks[marks.length - 1][1] + 24);
+    let html = a > 0 ? '…' : '', pos = a;
+    marks.forEach(([s0, e0]) => {
+      let mid = t.slice(pos, s0);
+      if (mid.length > 70 && pos !== a) mid = mid.slice(0, 30) + ' … ' + mid.slice(-30);
+      html += esc(mid) + '<mark>' + esc(t.slice(s0, e0)) + '</mark>'; pos = e0;
+    });
+    return html + esc(t.slice(pos, b)) + (b < t.length ? '…' : '');
+  }
   function collect() {
     const inner = scenePage();
     const all = [];
     if (inner) paragraphs(inner).forEach(p => {
       const map = textMap(p), desc = p.classList.contains('action-line'), cue = p.classList.contains('name');
-      scan(map.t, null, { desc, cue }).forEach(h => { const r = rangeOf(map, h.start, h.end); if (r) all.push(Object.assign(h, { r, p, snip: map.t.slice(Math.max(0, h.start - 24), h.end + 24), a: Math.min(24, h.start) })); });
+      scan(map.t, null, { desc, cue }).forEach(h => {
+        const r = rangeOf(map, h.start, h.end);
+        if (!r) return;
+        const rs = h.marks.map(m => rangeOf(map, m[0], m[1])).filter(Boolean);
+        all.push(Object.assign(h, { r, rs, p, snip: snippet(map.t, h.marks) }));
+      });
     });
     return all;
   }
   function paint() {
     if (!HL) return;
     const list = hits.filter(h => h.rule === rule);
-    CSS.highlights.set('lint-hit', new Highlight(...list.map(h => h.r)));
-    CSS.highlights.set('lint-cur', new Highlight(...(list[cur] ? [list[cur].r] : [])));
+    CSS.highlights.set('lint-hit', new Highlight(...list.flatMap(h => h.rs)));
+    CSS.highlights.set('lint-cur', new Highlight(...(list[cur] ? list[cur].rs : [])));
   }
   function clear() { if (HL) { CSS.highlights.delete('lint-hit'); CSS.highlights.delete('lint-cur'); } }
   function render() {
@@ -105,8 +128,9 @@
     panel.innerHTML = '<header class="lint-h"><h3>Проходы по тексту</h3><button type="button" class="lint-x" data-l="close" aria-label="закрыть проходы">×</button></header>' +
       '<p class="lint-note">Одна проблема за раз — в текущей сцене. Подсветка не попадает в текст.</p>' +
       '<div class="lint-rules" role="radiogroup" aria-label="что ищем">' + RULES.map(r => '<button type="button" role="radio" data-l="rule" data-id="' + r.id + '" aria-checked="' + (r.id === rule) + '" title="' + esc(r.d) + '"><span>' + esc(r.name) + '</span><b>' + count(r.id) + '</b></button>').join('') + '</div>' +
+      (rule ? '<p class="lint-why">' + esc(RULES.find(r => r.id === rule).d) + '</p>' : '') +
       (rule ? (list.length ? '<div class="lint-nav"><button type="button" data-l="prev" aria-label="предыдущее">‹</button><span>' + (cur >= 0 ? cur + 1 : 0) + ' из ' + list.length + '</span><button type="button" data-l="next" aria-label="следующее">›</button></div>' +
-        '<ol class="lint-list">' + list.map((h, i) => '<li><button type="button" data-l="go" data-i="' + i + '"' + (i === cur ? ' aria-current="true"' : '') + '><span class="lint-snip">' + esc(h.snip.slice(0, h.a)) + '<mark>' + esc(h.snip.slice(h.a, h.a + (h.end - h.start))) + '</mark>' + esc(h.snip.slice(h.a + (h.end - h.start))) + '</span><small>' + esc(h.hint) + '</small></button></li>').join('') + '</ol>'
+        '<ol class="lint-list">' + list.map((h, i) => '<li><button type="button" data-l="go" data-i="' + i + '"' + (i === cur ? ' aria-current="true"' : '') + '><span class="lint-snip">' + h.snip + '</span><small>' + esc(h.hint) + '</small></button></li>').join('') + '</ol>'
         : '<p class="lint-ok">В этой сцене чисто.</p>') : '<p class="lint-note">Выберите, что искать.</p>') +
       (rule === 'slag' ? '<details class="lint-own"><summary>свои слова</summary><textarea rows="4" placeholder="по одному слову или выражению в строке" aria-label="свои слова-штампы">' + esc(own().join('\n')) + '</textarea></details>' : '');
     paint();

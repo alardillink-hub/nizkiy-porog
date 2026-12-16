@@ -3880,3 +3880,4 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 .mu-lb.is-on .mu-lb-x { opacity: 1; }
 .mu-lb-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 html[data-theme="light"] .mu-lb.is-on { background: rgba(240, 236, 228, 0.86); }
+.lint-why { margin: -0.2rem 0 0; padding: 0.45rem 0.6rem; font-size: 0.76rem; line-height: 1.5; color: var(--text); background: rgba(127, 127, 127, 0.08); border-radius: 6px; }
