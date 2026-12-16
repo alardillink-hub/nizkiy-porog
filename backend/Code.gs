@@ -1836,7 +1836,7 @@ function imagePut_(b) {
    Рабочая копия — в кэше скрипта (быстро для «вживую»), на Диск пишется не чаще раза в 30 секунд
    и по расписанию; раз в 15 минут — снимок в «версии доски». */
 const BOARD_CHUNK = 40000;
-const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1 };
+const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1, char: 1 };
 
 function boardKey_(scope) { return String(scope).replace(/[^A-Za-z0-9]/g, '_'); }
 function boardAuth_(b) {
@@ -2075,7 +2075,8 @@ function boardText_(scope, d) {
   const KIND = { desc: 'описание', line: 'реплика', beat: 'бит', gcd: 'цель — конфликт — исход', q: 'вопрос' };
   const SENSE = { therefore: 'поэтому', but: 'но', meanwhile: 'тем временем', flashback: 'флешбэк' };
   const TYPE = { rhyme: 'рифма', contrast: 'контраст', motif: 'повтор мотива', ref: 'отсылка', other: 'связь' };
-  const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел' };
+  const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел', set: 'заводка', call: 'повтор', turn: 'переворот', hint: 'намёк', show: 'зритель узнаёт', hero: 'герой узнаёт' };
+  const TRK = { gun: 'ружьё', run: 'повтор', fact: 'факт' };
   const name = function (e) { if (!e) return '?'; if (e.t === 'card') return 'сцена «' + (e.title || 'без названия') + '»'; if (e.t === 'plate') return 'плашка ' + e.id; return e.t + ' ' + e.id; };
   const out = [];
   out.push('# Доска сценария: ' + boardName_(scope));
@@ -2088,7 +2089,7 @@ function boardText_(scope, d) {
     else if (p.k === 'q' && p.ask != null) s += ': «' + String(p.ask || '').replace(/\n/g, ' / ') + '» — ответ: ' + (String(p.text || '').replace(/\n/g, ' / ') || '…');
     else s += ': ' + String(p.text || '').replace(/\n/g, ' / ');
     if (p.done) s += ' (написано в тексте)';
-    (p.marks || []).forEach(function (m) { const g = by[m.g]; s += '\n' + pad + '  ружьё «' + (g ? g.name : m.g) + '» [' + m.g + ']: ' + (STAGE[m.s] || m.s); });
+    (p.marks || []).forEach(function (m) { const g = by[m.g]; s += '\n' + pad + '  ' + (TRK[(g && g.kind) || 'gun'] || 'ружьё') + ' «' + (g ? g.name : m.g) + '» [' + m.g + ']: ' + (STAGE[m.s] || m.s); });
     return s;
   };
   const platesOf = function (card) {
@@ -2101,6 +2102,7 @@ function boardText_(scope, d) {
     if (cd.place) meta.push(cd.place);
     if (cd.who && cd.who.length) meta.push('кто: ' + cd.who.join(', '));
     if (cd.from || cd.to || cd.sign) meta.push('сдвиг: ' + (cd.from || '…') + ' → ' + (cd.to || '…') + (cd.sign ? ' (' + cd.sign + ')' : ''));
+    if (cd.top0 || cd.top1) meta.push('верх: ' + (cd.top0 || '?') + ' → ' + (cd.top1 || '?'));
     if (cd.line) meta.push('линия ' + cd.line);
     if (cd.act) meta.push('акт ' + cd.act);
     out.push('### Сцена «' + (cd.title || 'без названия') + '» [' + cd.id + '] · ' + meta.join(' · '));
@@ -2119,12 +2121,24 @@ function boardText_(scope, d) {
   const free = of('plate').filter(function (p) { return !p.card || !by[p.card]; });
   if (free.length) { out.push(''); out.push('## Плашки на поле'); free.forEach(function (p) { out.push(plateLine(p, '')); }); }
   const guns = of('gun');
-  if (guns.length) {
-    out.push(''); out.push('## Ружья');
-    guns.forEach(function (g) {
+  [['gun', 'Ружья'], ['run', 'Повторы и коллбэки'], ['fact', 'Что знает зритель']].forEach(function (kd) {
+    const gs = guns.filter(function (g) { return (g.kind || 'gun') === kd[0]; });
+    if (!gs.length) return;
+    out.push(''); out.push('## ' + kd[1]);
+    gs.forEach(function (g) {
       const st = [];
       of('plate').forEach(function (p) { (p.marks || []).forEach(function (m) { if (m.g === g.id) { const cd = by[p.card]; st.push((STAGE[m.s] || m.s) + ' — ' + (cd ? name(cd) : 'плашка ' + p.id)); } }); });
       out.push('- «' + (g.name || 'без названия') + '» [' + g.id + ']' + (g.note ? ' (' + g.note + ')' : '') + ': ' + (st.join('; ') || 'нигде не отмечено'));
+    });
+  });
+  const chars = of('char');
+  if (chars.length) {
+    const CH = { want: 'хочет', need: 'нужно на самом деле', lie: 'верит ошибочно', tics: 'как говорит', note: 'прочее' }, CST = { up: 'обычно сверху', down: 'обычно снизу', var: 'статус по-разному' };
+    out.push(''); out.push('## Персонажи');
+    chars.forEach(function (c) {
+      const parts = Object.keys(CH).filter(function (k) { return c[k]; }).map(function (k) { return CH[k] + ': ' + String(c[k]).replace(/\n/g, ' / '); });
+      if (c.st) parts.push(CST[c.st] || c.st);
+      out.push('- ' + (c.name || '?') + ' [' + c.id + ']' + (parts.length ? ' — ' + parts.join('; ') : ''));
     });
   }
   const links = of('link');

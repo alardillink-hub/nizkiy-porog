@@ -25,7 +25,16 @@
   const STATUS = { idea: 'идея', writing: 'пишется', done: 'готово' };
   const SENSE = { therefore: 'поэтому', but: 'но', meanwhile: 'тем временем', flashback: 'флешбэк' };
   const TYPE = { rhyme: 'рифма', contrast: 'контраст', motif: 'мотив', ref: 'отсылка', other: 'связь' };
-  const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел' };
+  const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел', set: 'заводка', call: 'повтор', turn: 'переворот', hint: 'намёк', show: 'зритель узнаёт', hero: 'герой узнаёт' };
+  // три вида сквозных нитей: ружьё Чехова, повтор (раннер, коллбэк-шутка), факт (что знает зритель)
+  const TR = {
+    gun: { one: 'ружьё', many: 'Ружья', stages: ['load', 'remind', 'fire'], ph: 'новое ружьё: ключ, шрам, обещание…', menu: 'ружьё…', d: 'здесь ружьё заряжается, напоминает о себе или стреляет' },
+    run: { one: 'повтор', many: 'Повторы', stages: ['set', 'call', 'turn'], ph: 'новый повтор: фраза, жест, ситуация…', menu: 'повтор, коллбэк…', d: 'шутка или деталь, которая возвращается: здесь её заводят, повторяют или переворачивают' },
+    fact: { one: 'факт', many: 'Зритель знает', stages: ['hint', 'show', 'hero'], ph: 'новый факт: кто взял ключ, что Антон…', menu: 'что узнаёт зритель…', d: 'экспозиция: здесь зрителю намекают, он узнаёт сам факт или его узнаёт герой' }
+  };
+  const SI = s0 => SI_[s0] || I[s0] || '';
+  const kindOf = g => (g && TR[g.kind] ? g.kind : 'gun');
+  let trKind = 'gun';
   const VIEWS = { free: 'свободно', acts: 'акты', lines: 'линии', chars: 'персонажи' };
   // у каждого вида своя раскладка: перестановки в рядах не двигают свободную и наоборот
   const VIEW_TIP = {
@@ -57,6 +66,16 @@
     chain: ['Цепь причин рвётся', 'Перед этой сценой есть другая, но стрелки от неё нет. Потяните за точку на правом краю предыдущей карточки к этой: «поэтому» — следствие, «но» — поворот. Если между сценами только «и потом», история проседает.']
   };
   const CARD_W = 264, FRAME_HEAD = 58;
+  const SVG10 = b => '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + b + '</svg>';
+  // значки этапов нитей: ружьё, повтор, факт
+  const SI_ = {
+    set: SVG10('<rect x="2" y="2" width="6" height="6" rx="1" fill="currentColor" stroke="none"/>'),
+    call: SVG10('<rect x="2" y="2" width="6" height="6" rx="1"/>'),
+    turn: SVG10('<path d="M2.2 6.5A3 3 0 1 0 2.6 3.4M2.4 1.4v2.2h2.2"/>'),
+    hint: SVG10('<circle cx="5" cy="5" r="3.2" stroke-dasharray="1.6 1.4"/>'),
+    show: SVG10('<path d="M.9 5s1.6-2.9 4.1-2.9S9.1 5 9.1 5 7.5 7.9 5 7.9.9 5 .9 5z"/><circle cx="5" cy="5" r="1.1" fill="currentColor" stroke="none"/>'),
+    hero: SVG10('<circle cx="5" cy="3.2" r="1.7"/><path d="M1.8 9c.4-1.9 1.7-2.9 3.2-2.9S7.8 7.1 8.2 9"/>')
+  };
   const I = {
     gun: '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 5.5h10l1-1.5M1.5 5.5v2h4l1 2.5h2l-1-2.5h2.5"/></svg>',
     load: '<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" fill="currentColor"/></svg>',
@@ -213,7 +232,8 @@
         '<button type="button" class="bd-btn" data-a="note" title="заметка на поле (T)"><span class="bd-t">+ заметка</span></button>' +
         '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
-        '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="все ружья (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
+        '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="сквозные нити: ружья, повторы и коллбэки, что знает зритель (G)">' + I.gun + '<span class="bd-t">нити</span><span class="bd-warn-n" hidden></span></button>' +
+        '<button type="button" class="bd-btn" data-a="chars" aria-pressed="false" title="персонажи: чего хотят, во что верят, как говорят"><span class="bd-t">персонажи</span></button>' +
         '<button type="button" class="bd-btn" data-a="coach" aria-pressed="false" title="помощник автора: путь с нуля, «застрял», самопроверка (H)"><span class="bd-t">помощник</span></button>' +
         '<label class="bd-search"><span class="sr">поиск по доске</span><input type="search" placeholder="поиск  /" data-a="search"></label>' +
       '</div>' +
@@ -265,7 +285,7 @@
   const VKEY = 'np-board-view@' + SCOPE;
   let view = { x: 80, y: 80, z: 1 };
   try { Object.assign(view, JSON.parse(localStorage.getItem(VKEY) || '{}')); } catch (e) {}
-  let prefs = { hints: true, gunThreads: true, level: 'new', tipN: {}, helped: {} };
+  let prefs = { hints: true, lint: true, gunThreads: true, level: 'new', tipN: {}, helped: {} };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('np-board-prefs') || '{}')); } catch (e) {}
   const savePrefs = () => { try { localStorage.setItem('np-board-prefs', JSON.stringify(prefs)); } catch (e) {} };
   let viewT = 0;
@@ -474,12 +494,26 @@
     const st = [];
     all('plate').forEach(p => (p.marks || []).forEach(m => { if (m.g === g.id) { const c = cardOfPlate(p); st.push({ s: m.s, plate: p, card: c, k: c ? orderKey(c) : Infinity }); } }));
     st.sort((a, b) => a.k - b.k);
-    const loads = st.filter(x => x.s === 'load'), fires = st.filter(x => x.s === 'fire');
-    const warn = [];
-    if (!loads.length && fires.length) warn.push('выстрел без заряда');
-    if (loads.length && !fires.length) warn.push('не выстрелило');
-    if (loads.length && fires.length && fires[0].k < loads[0].k) warn.push('выстрел раньше заряда');
-    return { st, warn };
+    const of = s => st.filter(x => x.s === s), warn = [], note = [], kd = kindOf(g);
+    if (kd === 'gun') {
+      const loads = of('load'), fires = of('fire');
+      if (!loads.length && fires.length) warn.push('выстрел без заряда');
+      if (loads.length && !fires.length) warn.push('не выстрелило');
+      if (loads.length && fires.length && fires[0].k < loads[0].k) warn.push('выстрел раньше заряда');
+    } else if (kd === 'run') {
+      const sets = of('set'), calls = of('call'), turns = of('turn');
+      if (!sets.length && (calls.length || turns.length)) warn.push('повтор без заводки — зритель не узнает');
+      if (sets.length && calls.length && calls[0].k < sets[0].k) warn.push('повтор раньше заводки');
+      if (sets.length && !calls.length && !turns.length) warn.push('заведено и брошено');
+      if (calls.length >= 3 && !turns.length) warn.push('три повтора без переворота — шутка выдыхается');
+    } else {
+      const hints = of('hint'), shows = of('show'), heroes = of('hero');
+      if (shows.length > 1) warn.push('зрителю объясняют дважды');
+      if (hints.length && !shows.length && !heroes.length) warn.push('намёк без раскрытия');
+      if (shows.length && heroes.length && shows[0].k < heroes[0].k) note.push('зритель знает раньше героя — напряжение: когда он узнает?');
+      if (shows.length && heroes.length && heroes[0].k < shows[0].k) note.push('герой знает раньше зрителя — тайна до раскрытия');
+    }
+    return { st, warn, note };
   }
 
   // ── Отрисовка ────────────────────────────────────────────
@@ -490,6 +524,28 @@
     cancelAnimationFrame(renderQ);
     renderQ = requestAnimationFrame(render);
     clearTimeout(textT); textT = setTimeout(markText, 400);
+    clearTimeout(lintT); lintT = setTimeout(lintBoard, 300);
+  }
+  // ── Проверка текста в плашках: скобки, нейрошлак, длинные описания ──
+  // подчёркивание поверх текста (в данные ничего не пишется) и точка на плашке со списком замечаний
+  let lintT = 0;
+  function lintBoard() {
+    const L = window.Lint;
+    if (!L || !isOpen()) return;
+    const ranges = [];
+    $$('.bd-plate', root).forEach(n => {
+      const p = get(n.dataset.id), notes = [];
+      if (p && prefs.lint) $$('[data-f]', n).forEach(f => {
+        if (!f.firstChild) return;
+        const map = L.textMap(f);
+        L.scan(map.t, ['paren', 'slag', 'long'], { desc: (p.k || 'desc') === 'desc' && f.dataset.f === 'text' }).forEach(h => { const r = L.rangeOf(map, h.start, h.end); if (r) ranges.push(r); if (!notes.includes(h.hint)) notes.push(h.hint); });
+      });
+      let b = $(':scope > .bd-lint', n);
+      if (notes.length && !b) { n.insertAdjacentHTML('beforeend', '<span class="bd-lint" role="img"></span>'); b = $(':scope > .bd-lint', n); }
+      if (!notes.length && b) b.remove();
+      if (b) { b.title = 'Проверка текста:\n' + notes.join('\n'); b.setAttribute('aria-label', 'замечаний: ' + notes.length); }
+    });
+    if (L.HL) { if (ranges.length) CSS.highlights.set('lint-board', new Highlight(...ranges)); else CSS.highlights.delete('lint-board'); }
   }
   function setText(el, v) { if (el && document.activeElement !== el && el.textContent !== (v || '')) el.textContent = v || ''; }
   function field(f, ph, cls, tag) { return '<' + (tag || 'span') + ' class="bd-f ' + (cls || '') + '" data-f="' + f + '" contenteditable="plaintext-only" spellcheck="true" data-ph="' + esc(ph) + '" role="textbox" aria-label="' + esc(ph) + '"></' + (tag || 'span') + '>'; }
@@ -542,6 +598,8 @@
           '<dt class="bd-k">кто</dt><dd class="bd-whos"><span class="bd-tags"></span>' + field('whoadd', '+ имя', 'bd-who-add') + '</dd>' +
           '<dt class="bd-k" title="Что меняется для героя к концу сцены: было → стало">сдвиг</dt>' +
           '<dd class="bd-shift"><button type="button" class="bd-sign" data-a="sign" aria-label="знак сдвига: плюс — герою лучше, минус — хуже" title="плюс — к концу сцены герою лучше, минус — хуже"></button>' + field('from', 'было', 'bd-from') + '<span class="bd-arr" aria-hidden="true">→</span>' + field('to', 'стало', 'bd-to') + '</dd>' +
+          '<dt class="bd-k bd-stt-k" title="Статус: кто в сцене сверху — главнее, сильнее, ведёт — в начале и в конце. Смена верха делает сцену живой">верх</dt>' +
+          '<dd class="bd-stt"><button type="button" class="bd-sttb" data-a="top" data-i="0" aria-label="кто сверху в начале сцены"></button><span class="bd-arr" aria-hidden="true">→</span><button type="button" class="bd-sttb" data-a="top" data-i="1" aria-label="кто сверху в конце сцены"></button></dd>' +
         '</dl>' +
         '<ol class="bd-plates"></ol>' +
         '<footer class="bd-card-f"><button type="button" class="bd-add" data-a="addplate">+ плашка</button><span class="bd-hints"></span><span class="bd-line-tag" hidden></span><button type="button" class="bd-chip bd-status" data-a="status" title="статус: щёлкните, чтобы сменить"></button></footer>' +
@@ -553,7 +611,7 @@
     setText($('[data-f=title]', n), c.title);
     setText($('[data-f=place]', n), c.place);
     // персонажи — метки: тянуть на другую карточку — скопировать, на пустое место — убрать
-    const th = (c.who || []).map((nm, i) => '<span class="bd-tag' + (i === 0 ? ' is-lead' : '') + '" data-tag="' + esc(nm) + '" style="--tc:' + colorOf('who:' + nm) + '" title="' + (i === 0 ? 'ведёт сцену: по нему карточка встаёт в ряд вида «персонажи». ' : '') + 'Тяните, чтобы поменять порядок или скопировать на другую карточку"><span class="bd-tag-t">' + esc(nm) + '</span><button type="button" class="bd-tag-x" data-a="tagdel" aria-label="убрать ' + esc(nm) + ' из сцены">×</button></span>').join('');
+    const th = (c.who || []).map((nm, i) => '<span class="bd-tag' + (i === 0 ? ' is-lead' : '') + '" data-tag="' + esc(nm) + '" style="--tc:' + colorOf('who:' + nm) + '" title="' + esc(charTip(nm)) + (i === 0 ? 'Ведёт сцену: по нему карточка встаёт в ряд вида «персонажи». ' : '') + 'Щелчок — карточка персонажа. Тяните, чтобы поменять порядок или скопировать на другую карточку"><span class="bd-tag-t">' + esc(nm) + '</span><button type="button" class="bd-tag-x" data-a="tagdel" aria-label="убрать ' + esc(nm) + ' из сцены">×</button></span>').join('');
     const tb = $('.bd-tags', n); if (tb.dataset.h !== th) { tb.innerHTML = th; tb.dataset.h = th; }
     setText($('[data-f=from]', n), c.from);
     setText($('[data-f=to]', n), c.to);
@@ -572,6 +630,12 @@
     // у карточки каркаса пустые сведения о сцене не показываем — только название и что это за точка
     $('.bd-meta', n).hidden = tpl && !c.place && !(c.who && c.who.length) && !c.from && !c.to && !c.sign && !n.contains(document.activeElement);
     $('.bd-shift', n).classList.toggle('is-empty', !c.from && !c.to);
+    // статус: кто сверху в начале и в конце
+    const tops = $$('.bd-sttb', n), tv = [c.top0 || '', c.top1 || ''];
+    tops.forEach((b, i) => { const t = tv[i] || 'кто?'; if (b.textContent !== t) b.textContent = t; b.classList.toggle('is-set', !!tv[i]); b.style.setProperty('--tc', tv[i] ? colorOf('who:' + tv[i]) : ''); });
+    const td = $('.bd-stt', n); td.classList.toggle('is-flip', !!(tv[0] && tv[1] && tv[0] !== tv[1])); td.classList.toggle('is-empty', !tv[0] && !tv[1]);
+    td.title = tv[0] && tv[1] ? (tv[0] === tv[1] ? 'верх не сменился — сцена может казаться застывшей' : 'верх сменился: ' + tv[0] + ' → ' + tv[1]) : '';
+    td.hidden = $('.bd-stt-k', n).hidden = !(c.who && c.who.length) && !tv[0] && !tv[1];
     const st = $('.bd-status', n); st.textContent = STATUS[c.status || 'idea']; st.dataset.v = c.status || 'idea';
     const sc = $('.bd-scene', n), info = c.scene && c.scene.sid ? sceneBySid(c.scene.ep, c.scene.sid) : null;
     sc.dataset.v = info ? 'linked' : c.scene && c.scene.sid ? 'lost' : 'none';
@@ -643,7 +707,8 @@
       const g = get(m.g);
       if (!g) return '';
       const w = gunInfo(g).warn;
-      return '<button type="button" class="bd-mark s-' + m.s + (w.length ? ' has-warn' : '') + '" data-a="mark" data-i="' + i + '" style="--gc:' + colorOf(g.id) + '" title="' + esc('ружьё «' + (g.name || '…') + '» — ' + STAGE[m.s] + (w.length ? '. ' + w.join(', ') : '')) + '">' + I[m.s] + '<span>' + esc(g.name || 'ружьё') + '</span></button>';
+      const T = TR[kindOf(g)];
+      return '<button type="button" class="bd-mark k-' + kindOf(g) + ' s-' + m.s + (w.length ? ' has-warn' : '') + '" data-a="mark" data-i="' + i + '" style="--gc:' + colorOf(g.id) + '" title="' + esc(T.one + ' «' + (g.name || '…') + '» — ' + STAGE[m.s] + (w.length ? '. ' + w.join(', ') : '')) + '">' + SI(m.s) + '<span>' + esc(g.name || T.one) + '</span></button>';
     }).join('');
     n.classList.toggle('is-sel', sel.has(p.id));
     n.classList.toggle('is-hit', hits.has(p.id));
@@ -762,6 +827,7 @@
     $('.bd-empty', root).hidden = !(loaded && !els.size);
     updateWarnCount();
     if (side.dataset.panel === 'guns' && !side.hidden && !side.contains(document.activeElement)) renderGuns();
+    if (side.dataset.panel === 'chars' && !side.hidden && !side.contains(document.activeElement)) renderChars();
     if (side.dataset.panel === 'coach' && !side.hidden && !side.contains(document.activeElement)) renderCoach();
     updateSelBar();
     updateCtb();
@@ -1329,13 +1395,13 @@
   function plateMenu(p, el) {
     const pc = p.card ? get(p.card) : null, linkedInfo = pc && pc.scene && sceneBySid(pc.scene.ep, pc.scene.sid);
     const items = [{ h: 'вид — написанное не пропадёт' }, ...Object.keys(KIND).map(k => ({ m: 'k:' + k, t: KIND[k], on: (p.k || 'desc') === k })), '-',
-      { m: 'gun', t: 'ружьё…', d: 'отметить: здесь ружьё заряжается, напоминает о себе или стреляет' },
+      ...Object.keys(TR).map(k => ({ m: 'tr:' + k, t: TR[k].menu, d: TR[k].d })),
       linkedInfo ? { m: 'text', t: 'дописать в конец сцены в тексте', d: 'Сцена «' + (linkedInfo.label || linkedInfo.title || '…') + '»: написанное в ней не меняется, отменить можно сразу' }
         : { m: 'text', t: 'дописать в сцену в тексте', d: 'сначала сделайте карточку сценой — иконка «текст» над карточкой' },
       p.card ? { m: 'out', t: 'вынести на поле', d: 'станет заметкой рядом; вернуть — перетащить в карточку' } : null, '-', { m: 'del', t: 'удалить плашку', d: 'Ctrl+Z вернёт', danger: true }].filter(Boolean);
     pop(el, menu(items), b => {
       const m = b.dataset.m, [k, v] = m.split(':');
-      if (m === 'gun') { gunPicker(p, el); return; }
+      if (k === 'tr') { gunPicker(p, el, v); return; }
       hidePop();
       if (k === 'k') act(() => patch(p.id, { k: v }));
       if (m === 'text') plateToText(p);
@@ -1343,23 +1409,25 @@
       if (m === 'del') deleteIds([p.id]);
     });
   }
-  function gunPicker(p, el) {
-    const guns = all('gun').sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
-    pop(el, '<p class="bd-pop-h">Ружьё в этой плашке</p>' +
-      '<div class="bd-seg bd-stage" role="radiogroup" aria-label="что с ружьём здесь">' + Object.keys(STAGE).map((k, i) => '<button type="button" role="radio" data-stage="' + k + '" aria-checked="' + (i === 0) + '">' + I[k] + STAGE[k] + '</button>').join('') + '</div>' +
+  function gunPicker(p, el, kind) {
+    kind = TR[kind] ? kind : 'gun';
+    const T = TR[kind], guns = all('gun').filter(g => kindOf(g) === kind).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
+    pop(el, '<p class="bd-pop-h">' + esc(T.one[0].toUpperCase() + T.one.slice(1)) + ' в этой плашке</p>' +
+      '<div class="bd-seg bd-stage" role="radiogroup" aria-label="что здесь происходит">' + T.stages.map((k, i) => '<button type="button" role="radio" data-stage="' + k + '" aria-checked="' + (i === 0) + '">' + SI(k) + STAGE[k] + '</button>').join('') + '</div>' +
       '<div class="bd-pop-list">' + guns.map(g => '<button type="button" data-g="' + g.id + '" style="--gc:' + colorOf(g.id) + '"><span class="bd-gdot"></span>' + esc(g.name || 'без названия') + '</button>').join('') + '</div>' +
-      '<div class="bd-pop-new"><input type="text" placeholder="новое ружьё: ключ, шрам, обещание…" maxlength="80" aria-label="название нового ружья"><button type="button" data-new data-enter>добавить</button></div>',
+      '<div class="bd-pop-new"><input type="text" placeholder="' + esc(T.ph) + '" maxlength="80" aria-label="название"><button type="button" data-new data-enter>добавить</button></div>',
       (b) => {
         if (b.dataset.stage) { $$('[data-stage]', popEl).forEach(x => x.setAttribute('aria-checked', String(x === b))); return; }
-        const stage = ($('[data-stage][aria-checked=true]', popEl) || {}).dataset.stage || 'load';
+        const stage = ($('[data-stage][aria-checked=true]', popEl) || {}).dataset.stage || T.stages[0];
         let gid = b.dataset.g;
         act(() => {
           if (b.dataset.new !== undefined) {
             const name = $('.bd-pop-new input', popEl).value.trim();
             if (!name) return;
-            gid = create({ id: uid('g'), t: 'gun', name }).id;
+            gid = create(kind === 'gun' ? { id: uid('g'), t: 'gun', name } : { id: uid('g'), t: 'gun', kind, name }).id;
           }
           if (!gid) return;
+          trKind = kind; // панель нитей откроется на этом виде
           const cur = get(p.id);
           patch(p.id, { marks: (cur.marks || []).filter(m => m.g !== gid).concat({ g: gid, s: stage }) });
         });
@@ -1370,9 +1438,10 @@
     const m = (p.marks || [])[i], g = m && get(m.g);
     if (!g) return;
     const info = gunInfo(g);
-    pop(el, '<p class="bd-pop-h" style="--gc:' + colorOf(g.id) + '"><span class="bd-gdot"></span>ружьё «' + esc(g.name) + '»</p>' +
+    const T = TR[kindOf(g)];
+    pop(el, '<p class="bd-pop-h" style="--gc:' + colorOf(g.id) + '"><span class="bd-gdot"></span>' + T.one + ' «' + esc(g.name) + '»</p>' +
       (info.warn.length ? '<p class="bd-pop-warn">' + esc(info.warn.join(' · ')) + '</p>' : '') +
-      menu([...Object.keys(STAGE).map(k => ({ m: 's:' + k, t: STAGE[k] + ' здесь', on: m.s === k })), '-', { m: 'panel', t: 'все места этого ружья' }, { m: 'rm', t: 'убрать из плашки', danger: true }]),
+      menu([...T.stages.map(k => ({ m: 's:' + k, t: STAGE[k] + ' здесь', on: m.s === k })), '-', { m: 'panel', t: 'все места: ' + T.one }, { m: 'rm', t: 'убрать из плашки', danger: true }]),
       b => {
         const [k, v] = b.dataset.m.split(':');
         hidePop();
@@ -1466,33 +1535,111 @@
     if (!was) { side.classList.remove('is-in'); void side.offsetWidth; side.classList.add('is-in'); }
     $$('[data-a=guns]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'guns')));
     $$('[data-a=coach]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'coach')));
+    $$('[data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'chars')));
+    if (panel === 'chars') renderChars(focusId);
     if (panel === 'coach') renderCoach();
     if (panel === 'guns') renderGuns(focusId);
     if (panel === 'versions') renderVersions();
     if (panel === 'ai') renderAi();
     if (panel === 'help') renderHelp();
   }
-  function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
+  function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach], [data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
   const sideHead = t => '<header class="bd-side-h"><h3>' + esc(t) + '</h3><button type="button" class="bd-ico" data-a="sideclose" aria-label="закрыть панель">×</button></header>';
   function updateWarnCount() {
     const n = all('gun').filter(g => gunInfo(g).warn.length).length;
     const b = $('.bd-warn-n', root);
     b.hidden = !n; b.textContent = n;
-    b.title = n ? 'ружей с замечаниями: ' + n : '';
+    b.title = n ? 'нитей с замечаниями: ' + n : '';
   }
+  const TR_EMPTY = {
+    gun: 'Ружей пока нет. Деталь, показанная в начале, должна сработать потом. Отметьте её в плашке: меню плашки → «ружьё…».',
+    run: 'Повторов пока нет. Шутка, фраза или жест, которые возвращаются: заводка → повторы → переворот (третий раз — с неожиданным поворотом). Меню плашки → «повтор, коллбэк…».',
+    fact: 'Фактов пока нет. Что и когда узнаёт зритель: намёк → зритель узнаёт → герой узнаёт. Разница между зрителем и героем даёт напряжение или тайну. Меню плашки → «что узнаёт зритель…».'
+  };
   function renderGuns(focusId) {
-    const guns = all('gun').sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
-    side.innerHTML = sideHead('Ружья') +
-      '<label class="bd-check"><input type="checkbox" data-a="gunthreads"' + (prefs.gunThreads ? ' checked' : '') + '> нити между зарядом и выстрелом</label>' +
+    if (focusId && get(focusId)) trKind = kindOf(get(focusId));
+    const T = TR[trKind];
+    const guns = all('gun').filter(g => kindOf(g) === trKind).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ru'));
+    const tabs = '<div class="bd-seg bd-trtabs" role="tablist" aria-label="какие нити">' + Object.keys(TR).map(k => {
+      const list = all('gun').filter(g => kindOf(g) === k), w = list.filter(g => gunInfo(g).warn.length).length;
+      return '<button type="button" role="tab" data-a="trtab" data-k="' + k + '" aria-selected="' + (k === trKind) + '">' + esc(TR[k].many) + (list.length ? ' <span class="bd-trn">' + list.length + '</span>' : '') + (w ? '<span class="bd-trw" title="с замечаниями: ' + w + '">' + w + '</span>' : '') + '</button>';
+    }).join('') + '</div>';
+    side.innerHTML = sideHead('Сквозные нити') + tabs +
+      '<label class="bd-check"><input type="checkbox" data-a="gunthreads"' + (prefs.gunThreads ? ' checked' : '') + '> нити между местами на доске</label>' +
       '<div class="bd-guns">' + (guns.map(g => {
         const info = gunInfo(g);
         return '<section class="bd-gun' + (g.id === focusId ? ' is-focus' : '') + '" data-id="' + g.id + '" style="--gc:' + colorOf(g.id) + '">' +
-          '<header><span class="bd-gdot"></span>' + field('name', 'название ружья', 'bd-gname') + '<button type="button" class="bd-ico" data-a="gundel" aria-label="удалить ружьё">×</button></header>' +
+          '<header><span class="bd-gdot"></span>' + field('name', 'название', 'bd-gname') + '<button type="button" class="bd-ico" data-a="gundel" aria-label="удалить: ' + esc(T.one) + '">×</button></header>' +
           (info.warn.length ? '<p class="bd-gwarn">' + esc(info.warn.join(' · ')) + '</p>' : '') +
-          '<ol class="bd-gsteps">' + (info.st.map(x => '<li><button type="button" data-a="gungo" data-p="' + x.plate.id + '" class="s-' + x.s + '">' + I[x.s] + '<b>' + STAGE[x.s] + '</b> ' + esc(x.card ? (x.card.title || 'без названия') + (get(x.card.frame) ? ' · ' + (get(x.card.frame).title || '') : '') : 'плашка на поле') + '</button></li>').join('') || '<li class="bd-empty-s">нигде не отмечено — добавьте через меню плашки → «ружьё…»</li>') + '</ol></section>';
-      }).join('') || '<p class="bd-empty-s">Ружей пока нет. Отметьте его в любой плашке: меню плашки → «ружьё…».</p>') + '</div>';
+          ((info.note || []).length ? '<p class="bd-gnote">' + esc(info.note.join(' · ')) + '</p>' : '') +
+          '<ol class="bd-gsteps">' + (info.st.map(x => '<li><button type="button" data-a="gungo" data-p="' + x.plate.id + '" class="s-' + x.s + '">' + SI(x.s) + '<b>' + STAGE[x.s] + '</b> ' + esc(x.card ? (x.card.title || 'без названия') + (get(x.card.frame) ? ' · ' + (get(x.card.frame).title || '') : '') : 'плашка на поле') + '</button></li>').join('') || '<li class="bd-empty-s">нигде не отмечено — меню плашки → «' + esc(T.menu) + '»</li>') + '</ol></section>';
+      }).join('') || '<p class="bd-empty-s">' + esc(TR_EMPTY[trKind]) + '</p>') + '</div>';
     guns.forEach(g => { const f = $('.bd-gun[data-id="' + g.id + '"] [data-f=name]', side); if (f) f.textContent = g.name || ''; });
     if (focusId) { const s = $('.bd-gun.is-focus', side); if (s) s.scrollIntoView({ block: 'nearest' }); }
+  }
+  // ── Персонажи: «библия» ──────────────────────────────────
+  // Имена — из строки «кто» на карточках. Для каждого: чего хочет (осознаёт), что нужно на самом деле,
+  // во что ошибочно верит, статус по умолчанию, словечки и манера речи. Щелчок по метке имени на
+  // карточке открывает его здесь.
+  const CH_F = [
+    ['want', 'хочет', 'цель, которую он сам осознаёт и добивается'],
+    ['need', 'нужно на самом деле', 'чего ему не хватает, хотя он не знает'],
+    ['lie', 'во что ошибочно верит', 'ложь о себе или мире, которая мешает'],
+    ['tics', 'как говорит', 'словечки, ритм, темы, чего никогда не скажет'],
+    ['note', 'прочее', 'внешность, привычки, история — коротко']
+  ];
+  const CH_ST = { up: 'обычно сверху', down: 'обычно снизу', var: 'по-разному' };
+  const charTip = nm => { const ch = charOf(nm); return ch ? CH_F.filter(f => ch[f[0]]).slice(0, 3).map(f => f[1] + ': ' + String(ch[f[0]]).slice(0, 80)).join('\n') + (CH_F.some(f => ch[f[0]]) ? '\n' : '') : ''; };
+  const charOf = nm => all('char').find(x => String(x.name || '').toLowerCase() === String(nm || '').toLowerCase()) || null;
+  function charNames() {
+    const m = new Map();
+    sceneCards().forEach(c => (c.who || []).forEach(nm => { const k = nm.toLowerCase(); const r = m.get(k) || { name: nm, cards: [] }; r.cards.push(c); m.set(k, r); }));
+    all('char').forEach(x => { const k = String(x.name || '').toLowerCase(); if (k && !m.has(k)) m.set(k, { name: x.name, cards: [] }); });
+    return [...m.values()].sort((a, b) => b.cards.length - a.cards.length || a.name.localeCompare(b.name, 'ru'));
+  }
+  let chOpen = '';
+  function renderChars(focus) {
+    if (focus) chOpen = String(focus).toLowerCase();
+    const list = charNames();
+    side.innerHTML = sideHead('Персонажи') +
+      '<p class="bd-side-note">Имена берутся из строки «кто» на карточках. Щелчок по имени на карточке открывает его здесь.</p>' +
+      '<div class="bd-chars">' + (list.map(r => {
+        const ch = charOf(r.name) || {}, k = r.name.toLowerCase(), open = k === chOpen;
+        const up = r.cards.filter(c => c.top0 === r.name || c.top1 === r.name).length;
+        const filled = CH_F.filter(f => ch[f[0]]).length;
+        return '<section class="bd-ch' + (open ? ' is-open' : '') + '" data-name="' + esc(r.name) + '" style="--tc:' + colorOf('who:' + r.name) + '">' +
+          '<button type="button" class="bd-ch-h" data-a="chtoggle" aria-expanded="' + open + '"><span class="bd-gdot"></span><b>' + esc(r.name) + '</b><span class="bd-ch-n">' + r.cards.length + ' ' + plural(r.cards.length, 'сцена', 'сцены', 'сцен') + (filled ? ' · заполнено ' + filled + ' из ' + CH_F.length : '') + '</span></button>' +
+          (open ? '<div class="bd-ch-b">' +
+            '<label class="bd-ch-f"><span>имя</span><input type="text" data-a="chname" value="' + esc(r.name) + '" maxlength="60" title="переименует во всех карточках"></label>' +
+            CH_F.map(f => '<div class="bd-ch-f"><span>' + f[1] + '</span>' + field(f[0], f[2], 'bd-ch-v', 'div') + '</div>').join('') +
+            '<div class="bd-ch-f"><span>статус</span><div class="bd-seg" role="radiogroup" aria-label="статус по умолчанию">' + Object.keys(CH_ST).map(s0 => '<button type="button" role="radio" data-a="chst" data-v="' + s0 + '" aria-checked="' + (ch.st === s0) + '">' + CH_ST[s0] + '</button>').join('') + '</div>' +
+              (r.cards.length ? '<small class="bd-ch-sub">сверху в ' + up + ' из ' + r.cards.length + ' — по строке «верх» на карточках</small>' : '') + '</div>' +
+            (r.cards.length ? '<div class="bd-ch-f"><span>сцены</span><div class="bd-ch-sc">' + r.cards.map(c => '<button type="button" class="bd-chip" data-a="chgo" data-id="' + c.id + '">' + esc(c.title || 'без названия') + '</button>').join('') + '</div></div>' : '') +
+          '</div>' : '') + '</section>';
+      }).join('') || '<p class="bd-empty-s">Персонажей пока нет. Впишите имя в строку «кто» на карточке сцены.</p>') + '</div>';
+    const op = $('.bd-ch.is-open', side);
+    if (op) { const ch = charOf(op.dataset.name) || {}; CH_F.forEach(f => { const fe = $('[data-f=' + f[0] + ']', op); if (fe) fe.textContent = ch[f[0]] || ''; }); if (focus) op.scrollIntoView({ block: 'nearest' }); }
+  }
+  function charPatch(name, o) {
+    const ch = charOf(name);
+    if (ch) patch(ch.id, o); else create(Object.assign({ id: uid('h'), t: 'char', name }, o));
+  }
+  function charRename(from, to) {
+    to = to.trim();
+    if (!to || to === from) return;
+    if (charNames().some(r => r.name.toLowerCase() === to.toLowerCase() && r.name.toLowerCase() !== from.toLowerCase())) { toast('«' + to + '» уже есть — имена должны различаться'); return; }
+    act(() => {
+      sceneCards().forEach(c => {
+        const o = {};
+        if ((c.who || []).includes(from)) o.who = c.who.map(x => x === from ? to : x);
+        if (c.top0 === from) o.top0 = to;
+        if (c.top1 === from) o.top1 = to;
+        if (Object.keys(o).length) patch(c.id, o);
+      });
+      const ch = charOf(from); if (ch) patch(ch.id, { name: to });
+    });
+    chOpen = to.toLowerCase(); renderChars();
+    toast('Переименовано во всех карточках', () => undo(), 'Отменить');
   }
   async function renderVersions() {
     side.innerHTML = sideHead('Версии доски') + '<p class="bd-side-note">Снимок делается раз в 15 минут, пока на доске что-то меняется. Хранятся последние 60. Откат тоже можно отменить: текущее состояние попадёт в версии.</p><div class="bd-vers"><p class="bd-empty-s">загружаю…</p></div>';
@@ -1546,12 +1693,17 @@
       '<dt><kbd>/</kbd> <kbd>0</kbd> <kbd>+</kbd> <kbd>−</kbd></dt><dd>поиск, вся доска, масштаб</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Delete</kbd>, <kbd>Esc</kbd></dt><dd>отменить, удалить выделенное, снять выделение</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd></dt><dd>текст ↔ доска (откроется карточка текущей сцены)</dd>' +
-      '</dl><label class="bd-check"><input type="checkbox" data-a="hints"' + (prefs.hints ? ' checked' : '') + '> подсказки на карточках: нет сдвига ценности, рвётся цепь причин</label>';
+      '</dl><label class="bd-check"><input type="checkbox" data-a="hints"' + (prefs.hints ? ' checked' : '') + '> подсказки на карточках: нет сдвига ценности, рвётся цепь причин</label>' +
+      '<label class="bd-check"><input type="checkbox" data-a="lintpref"' + (prefs.lint ? ' checked' : '') + '> проверка текста в плашках: ремарки в скобках, нейрошлак, длинные описания</label>';
   }
   side.addEventListener('input', e => {
     const f = e.target.closest('[data-f]'), g = e.target.closest('.bd-gun');
     if (f && g) patch(g.dataset.id, { name: f.textContent.trim() });
+    const ch = e.target.closest('.bd-ch');
+    if (f && ch) { charPatch(ch.dataset.name, { [f.dataset.f]: f.textContent }); changed(); }
   });
+  side.addEventListener('change', e => { if (e.target.matches('[data-a=chname]')) charRename(e.target.closest('.bd-ch').dataset.name, e.target.value); });
+  side.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-a=chname]')) { e.preventDefault(); e.target.blur(); } });
   side.addEventListener('click', async e => {
     const b = e.target.closest('[data-a]');
     if (!b) return;
@@ -1559,7 +1711,12 @@
     if (a === 'sideclose') closeSide();
     if (a === 'gunthreads') { prefs.gunThreads = b.checked; savePrefs(); changed(true); }
     if (a === 'hints') { prefs.hints = b.checked; savePrefs(); changed(true); }
+    if (a === 'lintpref') { prefs.lint = b.checked; savePrefs(); lintBoard(); }
     if (a === 'gundel') deleteIds([b.closest('.bd-gun').dataset.id]);
+    if (a === 'trtab') { trKind = b.dataset.k; renderGuns(); }
+    if (a === 'chtoggle') { const nm = b.closest('.bd-ch').dataset.name.toLowerCase(); chOpen = chOpen === nm ? '' : nm; renderChars(); }
+    if (a === 'chst') { const nm = b.closest('.bd-ch').dataset.name, ch = charOf(nm); act(() => charPatch(nm, { st: ch && ch.st === b.dataset.v ? null : b.dataset.v })); renderChars(); }
+    if (a === 'chgo') { const c = get(b.dataset.id); if (c) { centerOn(c, Math.max(view.z, 0.85)); select(c.id); } }
     if (a === 'gungo') { const p = get(b.dataset.p); if (p) { centerOn(p.card ? get(p.card) || p : p, Math.max(view.z, 0.85)); select(p.id); } }
     if (a === 'restore') restore(b.dataset.t, b);
     if (a === 'ainew') { b.disabled = true; const r = await apiPost({ action: 'board_ai', token: getToken(), op: 'new' }).catch(() => null); if (r && r.ok) renderAi(r.key); else { b.disabled = false; b.textContent = 'не вышло'; } }
@@ -1871,7 +2028,7 @@
       const nb = findCards('nobut', s); if (nb.length) add('Четыре сцены подряд и больше без «но»: история катится по прямой.', nb);
       const uf = findCards('unfilmable', s); if (uf.length) add('Описаний, которые не снять: ' + uf.length + '.', uf);
       const gw = all('gun').filter(g => gunInfo(g).warn.length && (s.k === 'board' || gunInfo(g).st.some(x => x.card && x.card.frame === s.e.id)));
-      if (gw.length) add('Ружей с замечаниями: ' + gw.length + ' (' + gw.map(g => '«' + (g.name || '…') + '»').join(', ') + ').', [], { a: 'guns' });
+      if (gw.length) add('Нитей с замечаниями: ' + gw.length + ' (' + gw.map(g => TR[kindOf(g)].one + ' «' + (g.name || '…') + '»').join(', ') + ').', [], { a: 'guns', k: kindOf(gw[0]) });
       if (s.k === 'board') { const loose = sceneCards().filter(c => !c.frame); if (loose.length) add('Сцен вне рамок эпизодов: ' + loose.length + '.', loose.map(c => c.id)); }
     }
     return out;
@@ -1977,7 +2134,7 @@
     const ans = chkOf(s), yes = qs.filter(q => ans[q.id] === 'y').length, done = qs.filter(q => ans[q.id]).length;
     const ANS = [['y', 'да'], ['u', 'не уверен'], ['n', 'нет']];
     return '<p class="bd-pop-h">Что видно на доске</p>' +
-      (sig.length ? '<ul class="bd-co-sig">' + sig.map((x, i) => '<li><span>' + esc(x.t) + '</span>' + (x.ids.length || x.a ? '<button type="button" class="bd-link" data-a="cosig" data-i="' + i + '">' + (x.a && x.a.a === 'gcd' ? 'добавить' : x.a && x.a.a === 'field' ? 'заполнить' : x.a && x.a.a === 'guns' ? 'открыть ружья' : 'показать') + '</button>' : '') + '</li>').join('') + '</ul>'
+      (sig.length ? '<ul class="bd-co-sig">' + sig.map((x, i) => '<li><span>' + esc(x.t) + '</span>' + (x.ids.length || x.a ? '<button type="button" class="bd-link" data-a="cosig" data-i="' + i + '">' + (x.a && x.a.a === 'gcd' ? 'добавить' : x.a && x.a.a === 'field' ? 'заполнить' : x.a && x.a.a === 'guns' ? 'открыть нити' : 'показать') + '</button>' : '') + '</li>').join('') + '</ul>'
         : '<p class="bd-co-ok">Явных недочётов не видно. Остальное проверьте вопросами.</p>') +
       (qs.length ? '<p class="bd-pop-h">Вопросы к себе <small>' + done + ' из ' + qs.length + (done ? ', «да» — ' + yes : '') + '</small></p><ol class="bd-co-qs">' + qs.map(q => {
         const a = ans[q.id], p = probById(q.no);
@@ -2017,7 +2174,7 @@
       applyTpl(card, a.v); centerOn(card, Math.max(view.z, 0.85)); return true;
     }
     if (a.a === 'show') { showIds(findCards(a.v, s), { noshift: 'Сцен без сдвига', chain: 'Где рвётся цепь', nogoal: 'Без цели', unfilmable: 'Не снять', nobut: 'Без «но»' }[a.v]); return true; }
-    if (a.a === 'guns') { openSide('guns'); return true; }
+    if (a.a === 'guns') { if (a.k && TR[a.k]) trKind = a.k; openSide('guns'); return true; }
     if (a.a === 'path') { coach.tab = 'path'; renderCoach(); return true; }
     if (a.a === 'check') { coach.tab = 'check'; renderCoach(); side.scrollTop = 0; return true; }
     if (a.a === 'field') { if (card) goPlate(card, a.f); return true; }
@@ -2427,7 +2584,7 @@
       if (d.ghost) d.ghost.remove();
       d.el.classList.remove('is-dragging', 'is-pressed');
       tagIns.remove();
-      if (!d.moved) return;
+      if (!d.moved) { openSide('chars', d.name); return; } // щелчок по метке — карточка персонажа
       const cn = document.elementFromPoint(e.clientX, e.clientY), cardN = cn && cn.closest('.bd-card');
       const src = get(d.from);
       if (!src) return;
@@ -2575,6 +2732,7 @@
     if (a === 'note') { const p = center(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(p.x - 110), y: Math.round(p.y) })); focusField(n.id, 'text'); }
     if (a === 'linkmode') setLinkMode(!linkMode);
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
+    if (a === 'chars') { if (!side.hidden && side.dataset.panel === 'chars') closeSide(); else openSide('chars'); }
     if (a === 'coach') { if (!side.hidden && side.dataset.panel === 'coach') closeSide(); else openCoach(coach.tab); }
     if (a === 'copath') openCoach('path');
     if (a === 'undo') undo();
@@ -2599,6 +2757,13 @@
     if (a === 'fmenu') frameMenu(el, b);
     if (a === 'addplate') addPlateMenu(el, b);
     if (a === 'status') { const ks = Object.keys(STATUS); act(() => patch(el.id, { status: ks[(ks.indexOf(el.status || 'idea') + 1) % ks.length] })); }
+    if (a === 'top') {
+      const i = +b.dataset.i, key = 'top' + i, names = (el.who || []).slice();
+      if (el[key] && !names.includes(el[key])) names.push(el[key]);
+      pop(b, '<p class="bd-pop-h">' + (i ? 'Кто сверху в конце' : 'Кто сверху в начале') + '</p>' + menu([...names.map(nm => ({ m: 'n:' + nm, t: nm, on: el[key] === nm })), '-', { m: 'n:', t: 'не ясно', on: !el[key] }]), x => {
+        const v = x.dataset.m.slice(2); hidePop(); act(() => patch(el.id, { [key]: v || null }));
+      });
+    }
     if (a === 'sign') act(() => patch(el.id, { sign: el.sign === '+' ? '-' : el.sign === '-' ? '' : '+' }));
     if (a === 'scene') { if (el.scene && el.scene.sid && sceneBySid(el.scene.ep, el.scene.sid)) goText(el); else if (el.scene && el.scene.sid) linkScenePicker(el, b); else makeScene(el); }
     if (a === 'mark') markMenu(el, +b.dataset.i, b);
@@ -2907,8 +3072,8 @@
       if (card) platesOf(card).forEach(p => (p.marks || []).forEach(m => { const g = get(m.g); if (g) marks.push({ g, s: m.s }); }));
       let gm = inner.querySelector(':scope > .bd-gm');
       if (!marks.length) { if (gm) gm.remove(); return; }
-      const html = '<button type="button" class="dc-ico" aria-label="ружья в этой сцене: ' + marks.length + '">' + I.gun + '</button><span class="dc-pop"><span class="bd-gm-list">' +
-        marks.map(m => '<span class="bd-gm-i s-' + m.s + '" style="--gc:' + colorOf(m.g.id) + '">' + I[m.s] + esc(STAGE[m.s] + ': ' + (m.g.name || 'ружьё')) + '</span>').join('') + '</span></span>';
+      const html = '<button type="button" class="dc-ico" aria-label="сквозные нити в этой сцене: ' + marks.length + '">' + I.gun + '</button><span class="dc-pop"><span class="bd-gm-list">' +
+        marks.map(m => '<span class="bd-gm-i s-' + m.s + '" style="--gc:' + colorOf(m.g.id) + '">' + SI(m.s) + esc(TR[kindOf(m.g)].one + ' · ' + STAGE[m.s] + ': ' + (m.g.name || '…')) + '</span>').join('') + '</span></span>';
       if (!gm) { inner.insertAdjacentHTML('afterbegin', '<span class="dchip bd-gm" contenteditable="false"></span>'); gm = inner.querySelector(':scope > .bd-gm'); }
       if (gm.innerHTML !== html) gm.innerHTML = html;
       inner.insertBefore(btn, inner.firstChild);
