@@ -3856,3 +3856,6 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 
 /* плавание: у пункта — свой сдвиг и наклон (задаёт цикл кадров), внутри — барабан и глубина */
 .ws-reel .ws-item { transform-style: preserve-3d; transform-origin: 30% 50%; will-change: transform; }
+/* пункт сам по себе не ловит щелчок: в 3D его плоскость стоит перед утопленными в глубину названиями */
+.ws-reel .ws-item { pointer-events: none; }
+.ws-reel .ws-item > * { pointer-events: auto; }
