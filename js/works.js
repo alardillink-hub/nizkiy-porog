@@ -331,8 +331,12 @@
       (function step(now) { const t = Math.min(1, (now - t0) / ms); fn(t); if (t < 1) requestAnimationFrame(step); else res(); })(t0);
     });
   }
-  function ripple(cx, cy) {
-    const W = innerWidth, H = innerHeight, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) * 1.1;
+  // волна рождается вокруг самой надписи: сначала овал по её ширине и высоте (гребень — по контуру
+  // слов), дальше расходится кругом на весь экран
+  function ripple(rc) {
+    const cx = rc.left + rc.width / 2, cy = rc.top + rc.height / 2;
+    const W = innerWidth, H = innerHeight, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) * 1.7;
+    const rx0 = (rc.width / 2 + 24) / 0.62, ry0 = (rc.height / 2 + 28) / 0.62;
     const f = document.createElementNS(SVGNS, 'filter');
     f.id = 'np-ripple';
     ['x', 'y'].forEach(a => f.setAttribute(a, '0'));
@@ -345,9 +349,9 @@
     scr.style.filter = 'url(#np-ripple)';
     // своего цвета у волны нет — только преломление того, что под ней
     return tween(1150, t => {
-      const e = 1 - Math.pow(1 - t, 2.2), r = Math.max(2, R * (0.08 + 0.92 * e));
-      img.setAttribute('x', cx - r); img.setAttribute('y', cy - r); img.setAttribute('width', 2 * r); img.setAttribute('height', 2 * r);
-      dm.setAttribute('scale', (95 * Math.pow(1 - t, 1.4) * Math.min(1, t * 5)).toFixed(1));
+      const e = 1 - Math.pow(1 - t, 2.2), rx = rx0 + (R - rx0) * e, ry = ry0 + (R - ry0) * e;
+      img.setAttribute('x', cx - rx); img.setAttribute('y', cy - ry); img.setAttribute('width', 2 * rx); img.setAttribute('height', 2 * ry);
+      dm.setAttribute('scale', (95 * Math.pow(1 - t, 1.4) * Math.min(1, t * 7)).toFixed(1));
     }).then(() => { scr.style.filter = ''; f.remove(); });
   }
   // буквы гаснут вразнобой и с разной скоростью
@@ -389,8 +393,8 @@
     if (!samePage) prepare(url);
     try { sessionStorage.setItem('np-arrive', '1'); } catch (e) {}
     if (!quick) {
-      const ob = li && li.querySelector('.ws-open'), r = ob ? ob.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
-      const rip = ripple(r.left + r.width / 2, r.top + r.height / 2);
+      const ob = li && (li.querySelector('.ws-name') || li.querySelector('.ws-open'));
+      const rip = ripple(ob ? ob.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 });
       await new Promise(res => setTimeout(res, 260));
       await dissolve(li);
       await toBlack(420);
