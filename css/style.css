@@ -3608,8 +3608,14 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 .bd-on {
   position: absolute; right: 0; left: 0;
   display: grid; grid-template-columns: auto 1fr auto; column-gap: 0.45rem; align-items: start;
-  text-align: right; padding: 0.3rem 0.35rem 0.35rem; border-radius: 4px;
-  transition: top 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease, opacity 0.2s ease;
+  text-align: right; padding: 0.3rem 0.35rem 0.35rem; border-radius: 7px;
+  top: 0; translate: 0 var(--y, 0px); transform-origin: 100% 0;
+  transition: translate 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.15s ease, opacity 0.2s ease;
+}
+/* пункт отцепился от списка и сел напротив абзаца: лёгкое покачивание на месте */
+.bd-on.is-land { animation: om-land 0.55s cubic-bezier(0.25, 0.8, 0.3, 1); }
+@keyframes om-land {
+  0% { rotate: 0deg; } 30% { rotate: -1.4deg; } 60% { rotate: 0.6deg; } 85% { rotate: -0.2deg; } 100% { rotate: 0deg; }
 }
 .bd-on:hover, .bd-on:focus-within { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .bd-on-grip { grid-row: 1 / 3; color: var(--text-dim); opacity: 0; cursor: grab; padding: 0.2rem 0.1rem; touch-action: none; transition: opacity 0.15s; }
@@ -3942,7 +3948,7 @@ html[data-theme="light"] .lint-ex.is-ok span { color: #4f7a3a; }
 .bd-acts-a { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .bd-acts-ed li { min-width: 0; } .bd-acts-f { min-width: 0; } .bd-acts-f input { min-width: 0; width: 100%; box-sizing: border-box; }
 /* набросок едет за экраном и высаживает пункты у своих абзацев */
-.bd-on-head { position: absolute; left: 0; right: 0; top: 0; transition: top 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+.bd-on-head { position: absolute; left: 0; right: 0; top: 0; translate: 0 var(--y, 0px); transition: translate 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
 .bd-om.is-live .bd-on, .bd-om.is-live .bd-on-head { transition: background-color 0.15s ease, opacity 0.2s ease; }
 .bd-on.is-floating { background: color-mix(in srgb, var(--bg) 82%, var(--text) 5%); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); }
 .bd-on-pin { grid-column: 1; grid-row: 2 / 3; width: 18px; height: 18px; padding: 0; margin-top: 2px; display: grid; place-items: center; color: var(--text-dim); background: none; border: 0; border-radius: 4px; cursor: pointer; opacity: 0; transition: opacity 0.15s, color 0.15s; }
@@ -3953,6 +3959,6 @@ html[data-theme="light"] .lint-ex.is-ok span { color: #4f7a3a; }
 .bd-on.is-binding { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
 .bd-on.is-binding .bd-on-pin { color: var(--accent); opacity: 1; }
 html.om-binding #scene-container .scene-inner { cursor: crosshair; }
-@media (max-width: 1100px) { .bd-on-head { position: static; } .bd-on-pin { display: none; } .bd-on.is-floating { box-shadow: none; background: none; } }
+@media (max-width: 1100px) { .bd-on-head, .bd-on { position: static; translate: none; } .bd-on-pin { display: none; } .bd-on.is-floating { box-shadow: none; background: none; } }
 .bd-on-grip { grid-row: 1; } 
 .bd-om { z-index: 40; } /* выше невидимого поля закладки — пункты наброска нажимаются */

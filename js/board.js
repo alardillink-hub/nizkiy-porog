@@ -3181,9 +3181,16 @@
       const f = items.find(it => it.list);
       if (f) hy = Math.max(t0, f.y - hh);
       else { hy = Math.max(t0, Math.min(vt, bottom - hh)); place(notes.concat([[hy, hy + hh - GAPV]])); }
-      head.style.top = Math.round(hy - t0) + 'px';
+      head.style.setProperty('--y', Math.round(hy - t0) + 'px');
     }
-    items.forEach(it => { it.n.style.top = Math.round(it.y - t0) + 'px'; it.n.classList.toggle('is-floating', it.list); });
+    items.forEach(it => {
+      it.n.style.setProperty('--y', Math.round(it.y - t0) + 'px');
+      const was = it.n.classList.contains('is-floating');
+      it.n.classList.toggle('is-floating', it.list);
+      if (was && !it.list && om.classList.contains('is-live') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        it.n.classList.remove('is-land'); void it.n.offsetWidth; it.n.classList.add('is-land');
+      }
+    });
   }
   let omScrollQ = 0, omLiveT = 0;
   window.addEventListener('scroll', () => {
@@ -3230,13 +3237,13 @@
     if (!g) return;
     e.preventDefault();
     const n = g.closest('[data-pid]'), inner = n.closest('.scene-inner');
-    omDrag = { n, inner, y0: e.clientY, top0: parseFloat(n.style.top) || 0 };
+    omDrag = { n, inner, y0: e.clientY, top0: parseFloat(n.style.getPropertyValue('--y')) || 0 };
     n.classList.add('is-drag');
     g.setPointerCapture && g.setPointerCapture(e.pointerId);
   }, true);
   document.addEventListener('pointermove', e => {
     if (!omDrag) return;
-    omDrag.n.style.top = (omDrag.top0 + e.clientY - omDrag.y0) + 'px';
+    omDrag.n.style.setProperty('--y', (omDrag.top0 + e.clientY - omDrag.y0) + 'px');
     const blocks = omBlocks(omDrag.inner);
     blocks.forEach(b => b.classList.remove('bd-om-target'));
     const b = blocks.find(x => { const r = x.getBoundingClientRect(); return e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6; });
