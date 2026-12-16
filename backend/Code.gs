@@ -2424,7 +2424,22 @@ function aiParas_(html) {
 }
 const AI_KIND = { 'action-line': 'ремарка', name: 'имя', 'dialogue-line': 'реплика', plaque: 'табличка', parenthetical: 'ремарка в скобках' };
 function aiKind_(cls) { const k = String(cls).split(/\s+/).filter(function (c) { return AI_KIND[c]; })[0]; return k ? AI_KIND[k] : (cls || 'абзац'); }
-function aiNumbered_(paras) { const out = []; paras.forEach(function (p, i) { if (p.text) out.push({ n: out.length + 1, i: i, p: p }); }); return out; }
+function aiIsName_(t) {
+  const x = String(t).replace(/\([^)]*\)/g, '').trim();
+  return x.length > 0 && x.length <= 50 && /[A-ZА-ЯЁ]/.test(x) && !/[a-zа-яё]/.test(x) && !/[.!?…:]$/.test(x);
+}
+function aiKinds_(paras) {
+  let inDlg = false;
+  return paras.map(function (p) {
+    if (!p.text) { inDlg = false; return ''; }
+    if (/\bname\b/.test(p.cls) || aiIsName_(p.text)) { inDlg = true; return 'name'; }
+    if (inDlg || /\bdialogue-line\b/.test(p.cls)) return 'dlg';
+    if (/\baction-line\b/.test(p.cls)) return 'desc';
+    return 'other';
+  });
+}
+const AI_KIND_RU = { name: 'имя', dlg: 'реплика', desc: 'ремарка', other: 'абзац' };
+function aiNumbered_(paras) { const out = [], kinds = aiKinds_(paras); paras.forEach(function (p, i) { if (p.text) out.push({ n: out.length + 1, i: i, p: p, kind: kinds[i] }); }); return out; }
 function aiScenes_(scope, ep) {
   const e = aiEp_(readScope_(scope), ep);
   if (!e) return 'ошибка: нет эпизода ' + (ep || '(ep=…)');
@@ -2441,7 +2456,7 @@ function aiSceneText_(scope, ep, n) {
   if (!s) return 'ошибка: в эпизоде ' + ep + ' сцены 1–' + e.scenes.length;
   const h = String(s.html), t = aiStrip_((h.match(/<h2[^>]*>([\s\S]*?)<\/h2>/) || [, ''])[1]);
   return 'Эпизод ' + ep + ', сцена ' + k + ' из ' + e.scenes.length + ', rev=' + e.rev + '\n' + (t ? '# ' + t + '\n' : '') +
-    aiNumbered_(aiParas_(h)).map(function (x) { const kd = aiKind_(x.p.cls); return x.n + (kd === 'ремарка' ? '' : ' (' + kd + ')') + ': ' + x.p.text.replace(/\n/g, '\\n'); }).join('\n');
+    aiNumbered_(aiParas_(h)).map(function (x) { const kd = AI_KIND_RU[x.kind] || 'абзац'; return x.n + (kd === 'ремарка' ? '' : ' (' + kd + ')') + ': ' + x.p.text.replace(/\n/g, '\\n'); }).join('\n');
 }
 function aiTextOp_(scope, c, o, entry) {
   const lock = LockService.getScriptLock();
@@ -2463,9 +2478,11 @@ function aiTextOp0_(scope, c, o, entry) {
     out = html.slice(0, at.p.s) + at.p.open + aiEsc_(text) + '</' + (at.p.open.match(/^<([a-zA-Z0-9]+)/) || [, 'div'])[1] + '>' + html.slice(at.p.e);
   } else if (c === 'text_add') {
     if (!text) return { err: 'нужен text' };
-    const AS = { 'ремарка': 'action-line', 'имя': 'name', 'реплика': 'dialogue-line' };
+    const AS = { 'ремарка': 'desc', 'имя': 'name', 'реплика': 'dlg' }, DEF = { desc: 'action-line', name: 'name', dlg: 'dialogue-line' };
+    if (o.as && !AS[o.as]) return { err: 'as: ремарка, имя или реплика' };
     const ref = at || list[0];
-    const cls = o.as ? AS[o.as] : (ref ? ref.p.cls : 'action-line');
+    const want = o.as ? AS[o.as] : null, like = want ? list.filter(function (x) { return x.kind === want; })[0] : null;
+    const cls = want ? (like ? like.p.cls : DEF[want]) : (ref ? ref.p.cls : 'action-line');
     if (!cls) return { err: 'as: ремарка, имя или реплика' };
     const piece = '<div class="action-line"><br></div><div class="' + cls.replace(/"/g, '') + '">' + aiEsc_(text) + '</div>';
     if (at) out = html.slice(0, at.p.e) + piece + html.slice(at.p.e);
@@ -2741,13 +2758,12 @@ function aiLint_(scope, ep, n) {
   const core = lintCore_(cf), html = String(sc.html);
   const sid = (html.match(/data-sid="([^"]+)"/) || [, 'i' + (k - 1)])[1];
   const norm = function (s) { return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); };
-  const kindOf = function (cls) { return /\bname\b/.test(cls) ? 'name' : /\bdialogue-line\b/.test(cls) ? 'dlg' : /\baction-line\b/.test(cls) ? 'desc' : 'other'; };
   const list = aiNumbered_(aiParas_(html));
-  const names = new Set(list.filter(function (x) { return kindOf(x.p.cls) === 'name'; }).map(function (x) { return norm(x.p.text.replace(/\(.*?\)/g, '')).split(' ')[0]; }).filter(Boolean));
+  const names = new Set(list.filter(function (x) { return x.kind === 'name'; }).map(function (x) { return norm(x.p.text.replace(/\(.*?\)/g, '')).split(' ')[0]; }).filter(Boolean));
   let hits = [], words = 0, who = '';
   const starts = [];
   list.forEach(function (x) {
-    const kind = kindOf(x.p.cls), t = x.p.text;
+    const kind = x.kind, t = x.p.text;
     if (kind === 'name') who = norm(t.replace(/\(.*?\)/g, '')); else if (kind === 'desc') who = '';
     words += (t.match(/[\p{L}]+/gu) || []).length;
     core.scan(t, null, { kind: kind, names: names }).forEach(function (h) {
