@@ -271,6 +271,7 @@
     CSS.highlights.set('lint-cur', new Highlight(...(list[cur] ? list[cur].rs : [])));
   }
   function clear() { if (HL) { CSS.highlights.delete('lint-hit'); CSS.highlights.delete('lint-cur'); } }
+  const openG = new Set();
   function render() {
     view = collect();
     const list = listNow();
@@ -282,7 +283,9 @@
     let html = '<header class="lint-h"><h3>Проходы по тексту</h3><button type="button" class="lint-x" data-l="close" aria-label="закрыть проходы">×</button></header>' +
       '<div class="lint-scope" role="radiogroup" aria-label="где искать"><button type="button" role="radio" data-l="scope" data-v="scene" aria-checked="' + (scope === 'scene') + '">эта сцена</button><button type="button" role="radio" data-l="scope" data-v="all" aria-checked="' + (scope === 'all') + '">весь эпизод</button></div>';
     if (!rule) html += '<p class="lint-note">Проход — один вид проблем за раз: так правка идёт быстрее и ничего не теряется. Удобный порядок — сверху вниз, от крупного к мелкому.</p>';
-    const head = html, gs = groups.map(g => '<div class="lint-g"><p class="lint-gh">' + esc(g) + '</p><div class="lint-rules" role="radiogroup" aria-label="' + esc(g) + '">' +
+    // выбран проход — остальные группы свёрнуты в строку; щелчок разворачивает
+    const fold = g => R && g !== R.g && !openG.has(g);
+    const head = html, gs = groups.map(g => fold(g) ? '<button type="button" class="lint-gf" data-l="gopen" data-g="' + esc(g) + '" aria-expanded="false"><span>' + esc(g) + '</span><b>' + RULES.filter(r => r.g === g).reduce((n, r) => n + count(r.id), 0) + '</b></button>' : '<div class="lint-g"><p class="lint-gh">' + esc(g) + '</p><div class="lint-rules" role="radiogroup" aria-label="' + esc(g) + '">' +
       RULES.filter(r => r.g === g).map(r => {
         const n = count(r.id), done = one && isDone(sidOf(one.pg), r.id);
         return '<button type="button" role="radio" data-l="rule" data-id="' + r.id + '" aria-checked="' + (r.id === rule) + '" title="' + esc(r.d) + '"><span>' + esc(r.name) + (done ? ' <i class="lint-done" title="сцена пройдена этим проходом">✓</i>' : '') + '</span><b>' + n + '</b></button>' + (r.id === rule ? '\u0001' : '');
@@ -382,7 +385,8 @@
     const a = b.dataset.l, list = listNow(), h = list[+b.dataset.i];
     if (a === 'close') close();
     if (a === 'scope') { scope = b.dataset.v; cur = -1; menuFor = -1; render(); }
-    if (a === 'rule') { rule = b.dataset.id; cur = -1; menuFor = -1; render(); }
+    if (a === 'rule') { rule = b.dataset.id; cur = -1; menuFor = -1; openG.clear(); render(); }
+    if (a === 'gopen') { openG.add(b.dataset.g); render(); }
     if (a === 'next') go(cur + 1);
     if (a === 'prev') go(cur - 1);
     if (a === 'go') go(+b.dataset.i);

@@ -3858,6 +3858,10 @@ html[data-theme="light"] .mu-lb.is-on { background: rgba(240, 236, 228, 0.86); }
 .lint-scope button[aria-checked="true"] { color: var(--text); background: var(--note-bg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 .lint-scope button:focus-visible, .lint-act button:focus-visible, .lint-ign button:focus-visible, .lint-sh:focus-visible, .lint-docrow button:focus-visible, .lint-ignl button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lint-g { display: flex; flex-direction: column; gap: 2px; }
+.lint-gf { display: flex; justify-content: space-between; align-items: baseline; width: 100%; padding: 0.35rem 0.6rem; font: inherit; font-size: 0.72rem; color: var(--text-dim); background: none; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); border-radius: 7px; cursor: pointer; text-align: left; }
+.lint-gf span::after { content: ' ▸'; }
+.lint-gf b { font-weight: 400; font-variant-numeric: tabular-nums; }
+.lint-gf:hover, .lint-gf:focus-visible { color: var(--text); border-color: color-mix(in srgb, var(--text) 32%, transparent); }
 .lint-gh { margin: 0.2rem 0 0.1rem; font-size: 0.68rem; color: var(--text-dim); letter-spacing: 0.04em; }
 .lint-done { font-style: normal; color: var(--accent); }
 .lint-det { display: flex; flex-direction: column; gap: 0.7rem; margin: 0.3rem 0 0.6rem 0.4rem; padding-left: 0.7rem; border-left: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
