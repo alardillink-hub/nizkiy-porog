@@ -3460,7 +3460,7 @@ html.works-open #site-trail, html.music-mode #site-trail { display: none; }
   transform-origin: 0% 50%;
   transform: rotateX(calc(var(--d, 0) * -34deg)) translateZ(calc(var(--ad, 0) * -110px)) scale(calc(1 - var(--ad, 0) * 0.08));
   opacity: calc(1 - var(--ad, 0) * 0.66);
-  filter: blur(calc(var(--ad, 0) * var(--ad, 0) * 1.1px));
+  filter: blur(calc(var(--ad, 0) * 1.5px));
   will-change: transform, opacity;
 }
 .ws-reel .ws-item > .ws-meta, .ws-reel .ws-item > .ws-tools { opacity: calc(1 - var(--ad, 0) * 1.6); }
@@ -3477,7 +3477,7 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 .ws-reel .ws-item:not(.has-form) > .ws-open,
 .ws-reel .ws-item:not(.has-form) > .ws-meta,
 .ws-reel .ws-item:not(.has-form) > .ws-tools {
-  transform: rotateX(calc(var(--d, 0) * -44deg)) translateZ(calc(var(--ad, 0) * -150px)) scale(calc(1 - var(--ad, 0) * 0.1));
+  transform: translate3d(calc(var(--mx, 0) * -18px * (1 - var(--ad, 0) * 0.55)), calc(var(--my, 0) * -11px * (1 - var(--ad, 0) * 0.55)), 0) rotateX(calc(var(--d, 0) * -40deg)) translateZ(calc(var(--ad, 0) * -230px)) scale(calc(1 - var(--ad, 0) * 0.1));
   opacity: calc(1 - var(--ad, 0) * 0.72);
 }
 .ws-slug { left: calc(max(0px, (100vw - 72rem) / 2) + max(1.5rem, 9vw)); }
@@ -3708,7 +3708,7 @@ body:not(.editor-mode) .bd-om { display: none; }
 .ws-reel .ws-item:not(.has-form) > .ws-open {
   transform:
     translate3d(calc(var(--mx, 0) * -18px * (1 - var(--ad, 0) * 0.55)), calc(var(--my, 0) * -11px * (1 - var(--ad, 0) * 0.55)), 0)
-    rotateX(calc(var(--d, 0) * -44deg)) translateZ(calc(var(--ad, 0) * -150px)) scale(calc((1 - var(--ad, 0) * 0.1) * var(--hs)));
+    rotateX(calc(var(--d, 0) * -40deg)) translateZ(calc(var(--ad, 0) * -230px)) scale(calc((1 - var(--ad, 0) * 0.1) * var(--hs)));
   transition: color 0.3s ease, --hs 0.7s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .ws-reel .ws-item:not(.has-form) > .ws-open:hover, .ws-reel .ws-item:not(.has-form) > .ws-open:focus-visible { --hs: 1.045; }
@@ -3853,3 +3853,6 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 .lint-own textarea:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 /* точка замечаний на плашке */
 .bd-lint { position: absolute; top: 5px; right: 26px; width: 7px; height: 7px; border-radius: 50%; background: var(--bd-rule); cursor: help; }
+
+/* плавание: у пункта — свой сдвиг и наклон (задаёт цикл кадров), внутри — барабан и глубина */
+.ws-reel .ws-item { transform-style: preserve-3d; transform-origin: 30% 50%; will-change: transform; }

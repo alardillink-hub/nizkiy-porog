@@ -210,6 +210,17 @@
       if (li._dt == null) continue;
       const nd = still ? li._dt : li._d + (li._dt - li._d) * Math.min(1, 0.2 * dt);
       if (Math.abs(nd - li._d) > 0.0005 || !li._set) { li._d = nd; li._set = true; li.style.setProperty('--d', nd.toFixed(3)); li.style.setProperty('--ad', Math.abs(nd).toFixed(3)); }
+      // под водой: каждое название медленно плавает в своём невидимом прямоугольнике — сдвиг и
+      // наклон по трём осям из суммы медленных синусов со своими фазами; наведение, фокус или открытая
+      // форма плавно выравнивают его, а прокрутка барабана идёт поверх этого плавания
+      const fl = li._fl || (li._fl = { ph: Array.from({ length: 10 }, () => Math.random() * 6.283), sp: 0.75 + Math.random() * 0.5, calm: 0 });
+      const calmWant = still || li.classList.contains('has-form') || li.matches(':hover') ? 1 : 0;
+      fl.calm += (calmWant - fl.calm) * Math.min(1, (calmWant ? 0.07 : 0.025) * dt);
+      const k = 1 - fl.calm, tt = ts / 1000 * fl.sp, w = (i, a, b) => Math.sin(tt * a + fl.ph[i]) * 0.65 + Math.sin(tt * b + fl.ph[i + 5]) * 0.35;
+      if (k > 0.002 || !fl.flat) {
+        fl.flat = k <= 0.002;
+        li.style.transform = 'translate3d(' + (w(0, 0.41, 0.23) * 11 * k).toFixed(2) + 'px,' + (w(1, 0.53, 0.29) * 7 * k).toFixed(2) + 'px,0) rotateX(' + (w(2, 0.37, 0.61) * 5 * k).toFixed(2) + 'deg) rotateY(' + (w(3, 0.31, 0.47) * 7 * k).toFixed(2) + 'deg) rotateZ(' + (w(4, 0.44, 0.27) * 1.6 * k).toFixed(2) + 'deg)';
+      }
     }
     const vy = Math.abs(scr.scrollTop - P.lastY); P.lastY = scr.scrollTop;
     const vm = Math.hypot(P.mx - P.lastMx, P.my - P.lastMy) * 60; P.lastMx = P.mx; P.lastMy = P.my;
