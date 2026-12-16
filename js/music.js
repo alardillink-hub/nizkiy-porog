@@ -321,19 +321,29 @@
     const h = kind ? '#/' + kind + '/' + id : '#/';
     if (location.hash !== h) location.hash = h; else readRoute();
   }
+  let lastRouteKey = null;
   function readRoute() {
     const m = location.hash.match(/^#\/(a|t)\/([\w-]+)/);
     route = { a: m && m[1] === 'a' ? m[2] : null, t: m && m[1] === 't' ? m[2] : null };
     if (recording && route.t !== recording.t.id) recording = null;
     litLine = -1;
-    render();
-    window.scrollTo(0, 0);
-    view.focus({ preventScroll: true });
-    if (focusNew && route.t === focusNew) {
-      const el = $('.mu-song .mu-title', view);
-      if (el && el.isContentEditable) { el.focus(); const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); }
-    }
-    focusNew = '';
+    // альбом ↔ песня — мягкая смена кадра, а не мгновенная подмена страницы
+    const key = (route.a || '') + '|' + (route.t || ''), moved = lastRouteKey != null && key !== lastRouteKey;
+    lastRouteKey = key;
+    const swap = () => {
+      render(); window.scrollTo(0, 0); if (root) root.scrollTop = 0;
+      view.focus({ preventScroll: true });
+      if (focusNew && route.t === focusNew) {
+        const el = $('.mu-song .mu-title', view);
+        if (el && el.isContentEditable) { el.focus(); const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); }
+      }
+      focusNew = '';
+    };
+    if (moved && document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('vt-quick');
+      const vt = document.startViewTransition(swap);
+      vt.finished.finally(() => document.documentElement.classList.remove('vt-quick'));
+    } else swap();
   }
   window.addEventListener('hashchange', () => { if (root && !root.hidden) readRoute(); });
 
