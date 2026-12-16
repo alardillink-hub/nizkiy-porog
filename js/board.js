@@ -292,7 +292,25 @@
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('np-board-prefs') || '{}')); } catch (e) {}
   const savePrefs = () => { try { localStorage.setItem('np-board-prefs', JSON.stringify(prefs)); } catch (e) {} };
   let viewT = 0;
+  // границы доски — по содержимому с запасом: увести её в пустоту нельзя, а растёт она вместе с содержимым
+  let cbox = null;
+  function contentBox() {
+    const rs = [...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card || !get(p.card))].map(e => nodeRect(e.id)).filter(Boolean);
+    if (!rs.length) return null;
+    const x0 = Math.min(...rs.map(r => r.x)), y0 = Math.min(...rs.map(r => r.y)), x1 = Math.max(...rs.map(r => r.x + r.w)), y1 = Math.max(...rs.map(r => r.y + r.h));
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  const minZ = () => { const r = vp.getBoundingClientRect(); return cbox && r.width ? Math.max(0.03, Math.min(0.12, 0.9 * Math.min(r.width / cbox.w, r.height / cbox.h))) : 0.12; };
+  function clampView() {
+    if (!cbox || drag && drag.kind !== 'pan') return;
+    const r = vp.getBoundingClientRect(), z = view.z, m = Math.min(r.width, r.height) * 0.35;
+    // край содержимого может уйти от края окна не дальше чем на треть окна
+    const lo = x => x, xMin = r.width - m - (cbox.x + cbox.w) * z, xMax = m - cbox.x * z, yMin = r.height - m - (cbox.y + cbox.h) * z, yMax = m - cbox.y * z;
+    view.x = xMin > xMax ? (xMin + xMax) / 2 : Math.min(xMax, Math.max(xMin, lo(view.x)));
+    view.y = yMin > yMax ? (yMin + yMax) / 2 : Math.min(yMax, Math.max(yMin, view.y));
+  }
   function applyView() {
+    clampView();
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.z + ')';
     vp.style.setProperty('--iz', String(1 / view.z));
     // издалека — ступени крупности: внутри ступени размеры постоянны, раскладка пересчитывается при смене ступени
@@ -416,14 +434,14 @@
   function toWorld(cx, cy) { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
   // ступени масштаба: мелко внизу, где меняется раскладка, и около 100 %, где читают
   const ZOOMS = [0.12, 0.15, 0.2, 0.25, 0.3, 0.36, 0.42, 0.5, 0.58, 0.67, 0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.25, 2.5];
-  const zoomStep = (z, dir) => dir > 0 ? (ZOOMS.find(v => v > z * 1.01) || ZOOMS[ZOOMS.length - 1]) : ([...ZOOMS].reverse().find(v => v < z / 1.01) || ZOOMS[0]);
+  const zoomStep = (z, dir) => dir > 0 ? (ZOOMS.find(v => v > z * 1.01) || ZOOMS[ZOOMS.length - 1]) : ([...ZOOMS].reverse().find(v => v < z / 1.01) || Math.max(minZ(), z * 0.8));
   function zoomTo(cx, cy, z, anim) {
-    z = Math.max(0.12, Math.min(2.5, z));
+    z = Math.max(minZ(), Math.min(2.5, z));
     const r = vp.getBoundingClientRect(), wx = (cx - r.left - view.x) / view.z, wy = (cy - r.top - view.y) / view.z;
     moveView({ z, x: cx - r.left - wx * z, y: cy - r.top - wy * z }, anim, 170);
   }
   function zoomAt(cx, cy, z) {
-    z = Math.max(0.12, Math.min(2.5, z));
+    z = Math.max(minZ(), Math.min(2.5, z));
     const r = vp.getBoundingClientRect(), wx = (cx - r.left - view.x) / view.z, wy = (cy - r.top - view.y) / view.z;
     view.z = z; view.x = cx - r.left - wx * z; view.y = cy - r.top - wy * z;
     applyView();
@@ -455,7 +473,7 @@
   function fitTo(b, maxZ, anim) {
     if (!b) return;
     const r = vp.getBoundingClientRect(), pad = 60;
-    const z = Math.max(0.12, Math.min(maxZ || 1.2, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
+    const z = Math.max(0.03, Math.min(maxZ || 1.2, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
     moveView({ z, x: (r.width - b.w * z) / 2 - b.x * z, y: (r.height - b.h * z) / 2 - b.y * z }, anim);
   }
   // крупно — начало первого эпизода, чтобы карточки читались; вся доска — клавиша 0
@@ -842,6 +860,7 @@
     drawLinks();
     if (before) play(before);
     enterFresh();
+    cbox = contentBox();
     if (!drag) { cancelAnimationFrame(sepQ); sepQ = requestAnimationFrame(separateFrames); }
     renderCursors();
     $('.bd-empty', root).hidden = !(loaded && !drawn());
@@ -917,8 +936,51 @@
   // ниже — та уезжает под соседку вместе со своими сценами. Только что перенесённая рукой рамка
   // остаётся там, куда её поставили, — расступаются другие. Новые места сохраняются.
   const FRAME_GAP = 80;
+  // Доска не расползается: эпизод, свободная карточка или плашка, улетевшие дальше MAX_GAP от
+  // остальных, подтягиваются к ближайшему соседу на обычный отступ. Свои промежутки до MAX_GAP
+  // автор держит как хочет.
+  const MAX_GAP = 900;
+  const nodeRect = id => { const n = nodes.get(id); return n && n.isConnected ? { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : null; };
+  function compactBoard() {
+    const items = [
+      ...all('frame').map(f => ({ e: f, r: nodeRect(f.id) })),
+      ...all('card').filter(c => !get(c.frame)).map(c => ({ e: c, r: nodeRect(c.id) })),
+      ...all('plate').filter(p => !p.card || !get(p.card)).map(p => ({ e: p, r: nodeRect(p.id) }))
+    ].filter(x => x.r);
+    if (items.length < 2) return [];
+    const gapOf = (a, b) => ({ dx: Math.max(0, b.x - (a.x + a.w), a.x - (b.x + b.w)), dy: Math.max(0, b.y - (a.y + a.h), a.y - (b.y + b.h)) });
+    const dist = (a, b) => { const g = gapOf(a, b); return Math.hypot(g.dx, g.dy); };
+    // ядро — самое большое: обычно эпизод, вокруг которого всё и лежит
+    items.sort((a, b) => b.r.w * b.r.h - a.r.w * a.r.h);
+    const cluster = [items.shift()], moves = [];
+    while (items.length) {
+      let best = 0, bd = Infinity, near = null;
+      items.forEach((it, i) => cluster.forEach(c => { const d = dist(it.r, c.r); if (d < bd) { bd = d; best = i; near = c; } }));
+      const it = items.splice(best, 1)[0];
+      if (bd > MAX_GAP) {
+        const a = near.r, b = it.r, g = gapOf(a, b);
+        let mx = 0, my = 0;
+        if (g.dx > MAX_GAP || (g.dx > 0 && g.dy > MAX_GAP)) mx = b.x > a.x ? -(g.dx - FRAME_GAP) : g.dx - FRAME_GAP;
+        if (g.dy > MAX_GAP || (g.dy > 0 && g.dx > MAX_GAP)) my = b.y > a.y ? -(g.dy - FRAME_GAP) : g.dy - FRAME_GAP;
+        if (!mx && !my) { if (g.dx >= g.dy) mx = b.x > a.x ? -(g.dx - FRAME_GAP) : g.dx - FRAME_GAP; else my = b.y > a.y ? -(g.dy - FRAME_GAP) : g.dy - FRAME_GAP; }
+        it.r = { x: b.x + mx, y: b.y + my, w: b.w, h: b.h };
+        moves.push([it.e, Math.round(mx), Math.round(my)]);
+      }
+      cluster.push(it);
+    }
+    return moves;
+  }
   function separateFrames() {
     if (drag || !loaded) return;
+    const pulls = compactBoard();
+    if (pulls.length) {
+      pulls.forEach(([e, mx, my]) => {
+        patch(e.id, { x: (e.x || 0) + mx, y: (e.y || 0) + my });
+        if (e.t === 'frame') cardsIn(e.id).forEach(c => patch(c.id, { x: (c.x || 0) + mx, y: (c.y || 0) + my }));
+      });
+      changed(true);
+      return; // после подтягивания — новая раскладка и снова проверка наложений
+    }
     const fs = all('frame').map(f => { const n = nodes.get(f.id); return n && n.isConnected ? { f, x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight } : null; }).filter(Boolean);
     if (fs.length < 2) { keepFrame = ''; return; }
     fs.sort((a, b) => (b.f.id === keepFrame) - (a.f.id === keepFrame) || a.y - b.y || a.x - b.x);
@@ -3203,6 +3265,7 @@
   let cfgT = 0;
   window.Board = {
     open, close, isOpen, sync, els: () => els, toWorld,
+    show: id => { const e = get(id); if (e) centerOn(e, Math.max(view.z, 0.85), false); },
     cfg: () => get('cfg-lint') || null,
     setCfg(o) {
       if (get('cfg-lint')) patch('cfg-lint', o); else create(Object.assign({ id: 'cfg-lint', t: 'cfg' }, o));
