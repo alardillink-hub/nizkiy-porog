@@ -444,8 +444,9 @@
   const zoomStep = (z, dir) => dir > 0 ? (ZOOMS.find(v => v > z * 1.01) || ZOOMS[ZOOMS.length - 1]) : ([...ZOOMS].reverse().find(v => v < z / 1.01) || Math.max(minZ(), z * 0.8));
   function zoomTo(cx, cy, z, anim) {
     z = Math.max(minZ(), Math.min(2.5, z));
-    const r = vp.getBoundingClientRect(), wx = (cx - r.left - view.x) / view.z, wy = (cy - r.top - view.y) / view.z;
-    moveView({ z, x: cx - r.left - wx * z, y: cy - r.top - wy * z }, anim, 170);
+    const r = vp.getBoundingClientRect(), sx = cx - r.left, sy = cy - r.top, wx = (sx - view.x) / view.z, wy = (sy - view.y) / view.z;
+    // точка под курсором остаётся под курсором на всём пути, а не только в конце — иначе камера «плывёт» и прыгает
+    moveView({ z, x: sx - wx * z, y: sy - wy * z }, anim, 170, { sx, sy, wx, wy });
   }
   function zoomAt(cx, cy, z) {
     z = Math.max(minZ(), Math.min(2.5, z));
@@ -462,7 +463,7 @@
   // колесо, пальцы и клавиши — сразу, без анимации
   let camRaf = 0;
   let camTarget = 0;
-  function moveView(to, anim, ms) {
+  function moveView(to, anim, ms, anchor) {
     cancelAnimationFrame(camRaf);
     camTarget = anim ? to.z : 0;
     if (!anim || reduce() || !isOpen()) { Object.assign(view, to); applyView(); return; }
@@ -471,7 +472,8 @@
       const k = EASE(Math.min(1, (now - t0) / dur));
       // масштаб — в логарифме, чтобы приближение ощущалось равномерным
       view.z = Math.exp(Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * k);
-      view.x = from.x + (to.x - from.x) * k; view.y = from.y + (to.y - from.y) * k;
+      if (anchor) { view.x = anchor.sx - anchor.wx * view.z; view.y = anchor.sy - anchor.wy * view.z; }
+      else { view.x = from.x + (to.x - from.x) * k; view.y = from.y + (to.y - from.y) * k; }
       applyView();
       if (k < 1) camRaf = requestAnimationFrame(step); else camTarget = 0;
     })(t0);
