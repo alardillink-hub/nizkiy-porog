@@ -641,7 +641,7 @@ function onAuthLost() {
     if (!eps.length) { say('В файле нет эпизодов с текстом.', true); return; }
     const when = data.updatedAt ? new Date(data.updatedAt).toLocaleString('ru-RU') : 'неизвестно когда';
     const list = eps.map(ep => 'эпизод ' + ep + ': ' + data.episodes[ep].scenes.length + ' сцен').join(', ');
-    if (!confirm('Восстановить текст из копии (сохранена ' + when + ')?\n\n' + list + '\n\nТекущий текст этих эпизодов на сайте заменится.')) return;
+    if (!confirm('Восстановить текст из копии (сохранена ' + when + ')?\n\n' + list + '\n\nТекущий текст этих эпизодов на сайте заменится текстом из копии. Нынешний не пропадёт: он остаётся в версиях файла «данные сайта» на Google Диске и в папке резервных копий.')) return;
     say('Восстанавливаю…');
     try {
       for (const ep of eps) {

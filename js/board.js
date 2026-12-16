@@ -125,8 +125,14 @@
     to.push(back);
     changed();
   }
-  function undo() { tx = null; const t = undoStack.pop(); if (t) applyTx(t, redoStack); }
+  function undo() { tx = null; const t = undoStack.pop(); if (t) applyTx(t, redoStack); else toast('Отменять нечего'); }
   function redo() { tx = null; const t = redoStack.pop(); if (t) applyTx(t, undoStack); }
+  // кнопки отмены видны всегда: знать, что любое действие откатывается, — лучшее лекарство от страха нажать
+  function updateUndoBtns() {
+    const u = root.querySelector('[data-a=undo]'), r = root.querySelector('[data-a=redo]');
+    if (u) u.disabled = !undoStack.length;
+    if (r) r.disabled = !redoStack.length;
+  }
 
   // ── Сервер ───────────────────────────────────────────────
   let syncing = false, syncT = 0, lastStatus = '';
@@ -199,6 +205,9 @@
       '<button type="button" class="bd-btn bd-back" data-a="close" title="к тексту (Ctrl+Shift+B)">' + I.text + '<span class="bd-t">к тексту</span></button>' +
       '<div class="bd-work"></div>' +
       '<div class="bd-tools" role="toolbar" aria-label="инструменты доски">' +
+        '<button type="button" class="bd-btn bd-ur" data-a="undo" title="отменить последнее действие (Ctrl+Z)" aria-label="отменить" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5h6.7a3.5 3.5 0 0 1 0 7H7"/></svg></button>' +
+        '<button type="button" class="bd-btn bd-ur" data-a="redo" title="вернуть отменённое (Ctrl+Y)" aria-label="вернуть" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.2 6.5H6.5a3.5 3.5 0 0 0 0 7H9"/></svg></button>' +
+        '<span class="bd-sep" aria-hidden="true"></span>' +
         '<button type="button" class="bd-btn" data-a="frame" title="рамка эпизода (F)"><span class="bd-t">+ эпизод</span></button>' +
         '<button type="button" class="bd-btn" data-a="card" title="карточка сцены (N)"><span class="bd-t">+ сцена</span></button>' +
         '<button type="button" class="bd-btn" data-a="note" title="заметка на поле (T)"><span class="bd-t">+ заметка</span></button>' +
@@ -224,7 +233,7 @@
       '</div>' +
       '<div class="bd-empty" hidden>' +
         '<p class="bd-empty-t">Доска пуста</p>' +
-        '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену. Или начните с чистого листа: двойной щелчок по полю — новая карточка.</p>' +
+        '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену — сам текст при этом не меняется. Или начните с чистого листа: двойной щелчок по полю — новая карточка.</p>' +
         '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="copath"><span class="bd-t">пошагово с нуля</span></button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка</span></button></div>' +
       '</div>' +
     '</div>' +
@@ -748,6 +757,7 @@
     if (side.dataset.panel === 'coach' && !side.hidden && !side.contains(document.activeElement)) renderCoach();
     updateSelBar();
     updateCtb();
+    updateUndoBtns();
     drawMini();
   }
   function lanesOf(f) {
@@ -1192,9 +1202,15 @@
     if (!c || !c.scene || !sceneBySid(c.scene.ep, c.scene.sid)) { toast('Плашка в карточке, не связанной со сценой. Сначала «сделать сценой».'); return; }
     const frag = plateToHtml(p);
     if (!frag) return;
-    const info = sceneBySid(c.scene.ep, c.scene.sid);
-    editScenes(c.scene.ep, data => { const h = data[info.idx].html; data[info.idx].html = /<\/div>\s*$/.test(h) ? h.replace(/<\/div>\s*$/, frag + '</div>') : h + frag; });
-    toast('Добавлено в конец сцены «' + (info.label || info.title) + '»', () => goText(c), 'Открыть');
+    const info = sceneBySid(c.scene.ep, c.scene.sid), sid = c.scene.sid, ep = c.scene.ep;
+    let before = null;
+    editScenes(ep, data => { const h = data[info.idx].html; before = h; data[info.idx].html = /<\/div>\s*$/.test(h) ? h.replace(/<\/div>\s*$/, frag + '</div>') : h + frag; });
+    // отмена возвращает сцену ровно такой, какой она была до дописывания
+    toast('Дописано в конец сцены «' + (info.label || info.title) + '». Остальной текст не тронут', () => {
+      if (before == null) return;
+      editScenes(ep, data => { const i = data.findIndex(x => String(x.html).includes('data-sid="' + sid + '"')); if (i >= 0) data[i].html = before; });
+      toast('Сцена возвращена как была');
+    }, 'Отменить');
   }
   function linkScenePicker(c, anchorEl) {
     const f = get(c.frame), ep = f && +f.ep;
@@ -1282,9 +1298,9 @@
       { m: 'tpl:grid', t: TPL.grid.name, d: 'Пять плашек-вопросов: что запускает сцену, что её усложняет, какой выбор, какое решение, что изменилось.' },
       { m: 'tpl:swain', t: TPL.swain.name, d: 'Цель, конфликт, исход — и как герой переживает неудачу и что решает дальше.' }, '-',
       { h: 'помощник' }, { m: 'costuck', t: 'застрял с этой сценой…', d: 'Выберите, что не так, — получите способы решения.' }, { m: 'cocheck', t: 'проверить сцену' }, '-'];
-    if (c.scene && c.scene.sid) items.push({ m: 'go', t: 'открыть сцену в тексте' }, { m: 'unlink', t: 'отвязать от текста' });
-    else items.push({ m: 'make', t: 'сделать сценой (скрытой)' }, { m: 'link', t: 'связать с готовой сценой…' });
-    items.push('-', { m: 'del', t: 'удалить карточку', danger: true });
+    if (c.scene && c.scene.sid) items.push({ m: 'go', t: 'открыть сцену в тексте' }, { m: 'unlink', t: 'отвязать от текста', d: 'Карточка останется на доске, сцена — в тексте.' });
+    else items.push({ m: 'make', t: 'сделать сценой', d: MAKE_D }, { m: 'link', t: 'связать с готовой сценой…', d: 'Карточка будет вести к сцене; текст не меняется.' });
+    items.push('-', { m: 'del', t: 'удалить карточку', d: c.scene && c.scene.sid ? 'Сцена в тексте останется. Ctrl+Z вернёт карточку.' : 'Ctrl+Z вернёт.', danger: true });
     pop(el, menu(items), b => {
       const m = b.dataset.m, [k, v] = m.split(':');
       hidePop();
@@ -1302,9 +1318,12 @@
     });
   }
   function plateMenu(p, el) {
-    const items = [{ h: 'вид' }, ...Object.keys(KIND).map(k => ({ m: 'k:' + k, t: KIND[k], on: (p.k || 'desc') === k })), '-',
-      { m: 'gun', t: 'ружьё…' }, { m: 'text', t: 'вставить в текст сцены' },
-      p.card ? { m: 'out', t: 'вынести на поле' } : null, '-', { m: 'del', t: 'удалить плашку', danger: true }].filter(Boolean);
+    const pc = p.card ? get(p.card) : null, linkedInfo = pc && pc.scene && sceneBySid(pc.scene.ep, pc.scene.sid);
+    const items = [{ h: 'вид — написанное не пропадёт' }, ...Object.keys(KIND).map(k => ({ m: 'k:' + k, t: KIND[k], on: (p.k || 'desc') === k })), '-',
+      { m: 'gun', t: 'ружьё…', d: 'отметить: здесь ружьё заряжается, напоминает о себе или стреляет' },
+      linkedInfo ? { m: 'text', t: 'дописать в конец сцены в тексте', d: 'Сцена «' + (linkedInfo.label || linkedInfo.title || '…') + '»: написанное в ней не меняется, отменить можно сразу' }
+        : { m: 'text', t: 'дописать в сцену в тексте', d: 'сначала сделайте карточку сценой — иконка «текст» над карточкой' },
+      p.card ? { m: 'out', t: 'вынести на поле', d: 'станет заметкой рядом; вернуть — перетащить в карточку' } : null, '-', { m: 'del', t: 'удалить плашку', d: 'Ctrl+Z вернёт', danger: true }].filter(Boolean);
     pop(el, menu(items), b => {
       const m = b.dataset.m, [k, v] = m.split(':');
       if (m === 'gun') { gunPicker(p, el); return; }
@@ -1355,7 +1374,7 @@
   }
   function frameMenu(f, el) {
     const eps = epList();
-    const items = [{ h: 'эпизод в тексте' }, ...eps.map(e => ({ m: 'ep:' + e.ep, t: e.name, on: +f.ep === e.ep })), { m: 'newep', t: '+ новый эпизод (черновик)' }, '-',
+    const items = [{ h: 'к какому эпизоду текста относится рамка' }, ...eps.map(e => ({ m: 'ep:' + e.ep, t: e.name, on: +f.ep === e.ep })), { m: 'newep', t: '+ новый эпизод', d: 'Появится в тексте пустым и скрытым от читателей' }, '-',
       { h: 'каркас истории' }, { m: 'copath', t: 'пошаговый путь с нуля…', d: 'Выбрать каркас: 8 фраз, круг Хармона или 15 битов Снайдера — и пройти по шагам.' },
       { m: 'snyder', t: '15 битов Снайдера', d: 'Отдельная рамка под этой: пятнадцать опорных точек по актам, у каждой — что она значит.' }, '-',
       { m: 'cocheck', t: 'проверить эпизод' }, { m: 'costuck', t: 'застрял с эпизодом…' }, '-'];
@@ -1399,8 +1418,15 @@
         hidePop();
       }, { noFocus: true });
   }
+  const KIND_D = {
+    desc: 'что видно и слышно в кадре — пойдёт в текст сцены',
+    line: 'кто что говорит — пойдёт в текст сцены',
+    beat: 'шаг, поворот внутри сцены — для плана, в текст не идёт',
+    gcd: 'чего хочет герой, что мешает, чем кончится — для плана',
+    q: 'вопрос к себе с полем для ответа — для плана'
+  };
   function addPlateMenu(c, el) {
-    pop(el, menu(Object.keys(KIND).map(k => ({ m: k, t: KIND[k] }))), b => {
+    pop(el, menu([{ h: 'какую плашку добавить' }, ...Object.keys(KIND).map(k => ({ m: k, t: KIND[k], d: KIND_D[k] })), { h: 'вид потом можно сменить в меню плашки — написанное сохранится' }]), b => {
       hidePop();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // набор не должен уйти в прежнее поле
       const p = act(() => newPlate(get(c.id), b.dataset.m));
@@ -1408,6 +1434,7 @@
     });
   }
   function deleteIds(ids) {
+    const hadScene = ids.some(id => { const e = get(id); return e && e.scene && e.scene.sid; });
     act(() => ids.forEach(id => {
       const e = get(id);
       if (!e) return;
@@ -1419,7 +1446,7 @@
       remove(id);
     }));
     sel.clear();
-    toast(ids.length > 1 ? 'Удалено: ' + ids.length : 'Удалено', () => undo());
+    toast((ids.length > 1 ? 'Удалено: ' + ids.length : 'Удалено') + (hadScene ? '. Сцены в тексте на месте' : ''), () => undo(), 'Вернуть');
   }
 
   // ── Боковые панели: ружья, версии, нейросеть, подсказки ──
@@ -1491,7 +1518,9 @@
       '<div class="bd-ai-a"><button type="button" class="bd-btn" data-a="ainew">' + (r && r.on ? 'выдать новый ключ' : 'выдать ключ') + '</button>' + (r && r.on ? '<button type="button" class="bd-btn bd-danger" data-a="airevoke">отозвать ключ</button>' : '') + '</div>';
   }
   function renderHelp() {
-    side.innerHTML = sideHead('Как устроена доска') + '<dl class="bd-help">' +
+    side.innerHTML = sideHead('Как устроена доска') +
+      '<p class="bd-side-note"><b>Сломать здесь нечего.</b> Любое действие отменяется — стрелкой ↶ вверху или <kbd>Ctrl</kbd>+<kbd>Z</kbd>; раз в 15 минут доска сохраняет версию (меню ⋯ → версии). Текст сценария доска меняет только по двум командам — «сделать сценой» и «дописать в сцену», — и обе говорят заранее, что именно изменится.</p>' +
+      '<dl class="bd-help">' +
       '<dt>Двойной щелчок по полю</dt><dd>новая карточка сцены (внутри рамки — в этом эпизоде)</dd>' +
       '<dt>Тянуть за поле</dt><dd>двигать доску; колесо или два пальца — тоже. <kbd>Ctrl</kbd> + колесо или щипок — масштаб</dd>' +
       '<dt><kbd>Shift</kbd> + тянуть по пустому месту</dt><dd>выделить несколько карточек рамкой; <kbd>Shift</kbd> + щелчок — добавить к выделению, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
@@ -1535,6 +1564,7 @@
   // удаление отдельно в конце. Кнопки показывают текущее значение (акт · линия, цвет статуса).
   // Панель — в масштабе экрана, поэтому одинакова при любом отдалении доски.
   const ROMAN = ['I', 'II¹', 'II²', 'III'];
+  const MAKE_D = 'Добавит в эпизод новую сцену из описаний и реплик — скрытую от читателей. Написанные сцены не меняются, карточка остаётся.';
   const CI = {
     plate: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M8 5.8v4.4M5.8 8h4.4"/></svg>',
     steps: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2l1 1 1.8-2M2.5 10.2l1 1 1.8-2M7.5 4.5h6M7.5 10.5h6"/></svg>',
@@ -1564,7 +1594,7 @@
       '<button type="button" data-cta="link" data-tip="связать с другой карточкой">' + CI.link + '</button>' +
       '<button type="button" data-cta="help" data-tip="помощник: застрял, проверить">' + CI.help + '</button>' +
       '<span class="bd-ctb-gap" aria-hidden="true"></span>' +
-      '<button type="button" class="bd-ctb-del" data-cta="del" data-tip="удалить карточку (Del)">' + CI.del + '</button>';
+      '<button type="button" class="bd-ctb-del" data-cta="del" data-tip="' + (linked ? 'удалить карточку — сцена в тексте останется' : 'удалить карточку — Ctrl+Z вернёт') + '">' + CI.del + '</button>';
     if (ctb.innerHTML !== h) ctb.innerHTML = h;
     const was = ctb.hidden;
     ctb.hidden = false;
@@ -1615,7 +1645,7 @@
     if (kind === 'text') {
       const linked = c.scene && c.scene.sid;
       pop(b, menu(linked ? [{ m: 'go', t: 'открыть сцену в тексте' }, { m: 'unlink', t: 'отвязать от текста', d: 'Карточка останется на доске, сцена — в тексте.' }]
-        : [{ m: 'make', t: 'сделать сценой', d: 'Появится в тексте эпизода скрытой: читатели не увидят, пока вы не покажете.' }, { m: 'link', t: 'связать с готовой сценой…' }]),
+        : [{ m: 'make', t: 'сделать сценой', d: MAKE_D }, { m: 'link', t: 'связать с готовой сценой…', d: 'Карточка будет вести к сцене; текст не меняется.' }]),
       x => {
         const m = x.dataset.m;
         if (m === 'link') { linkScenePicker(c, b); return; }
@@ -2536,6 +2566,8 @@
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
     if (a === 'coach') { if (!side.hidden && side.dataset.panel === 'coach') closeSide(); else openCoach(coach.tab); }
     if (a === 'copath') openCoach('path');
+    if (a === 'undo') undo();
+    if (a === 'redo') redo();
     if (a === 'selalign') alignRows([...sel]);
     if (a === 'seldel') deleteIds([...sel].filter(id => get(id)));
     if (a === 'selnone') select(null);
