@@ -3501,3 +3501,7 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 .bd-vp[data-lod="4"] .bd-lane-hint { display: none; }
 .bd-vp[data-lod="4"] .bd-card .bd-title { -webkit-line-clamp: 2; }
 #board .bd-vp.z-far .bd-scene, #board .bd-vp.z-far .bd-whos, #board .bd-vp.z-far .bd-chelp, #board .bd-vp.z-far .bd-cex, #board .bd-vp.z-far .bd-line-tag, #board .bd-vp.z-far .bd-card-f { display: none; }
+/* группы проблем в «Застрял» */
+.bd-co-g { margin: 20px 0 4px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; color: var(--bd-faint); }
+.bd-co-g + .bd-co-p { border-top: 0; }
+.bd-co-more + .bd-co-g { margin-top: 8px; }

@@ -1524,7 +1524,7 @@
   // справляется), «застрял» (проблема → способы решения кнопками) и самопроверка (что доска видит сама
   // и вопросы, на которые отвечает автор). Тексты — в coach-data.js.
   const CO = window.COACH || { frameworks: {}, fields: {}, problems: [], checks: {}, words: [] };
-  const FW_KINDS = ['spine', 'harmon', 'snyder'];
+  const FW_KINDS = ['spine', 'harmon', 'truby', 'sequences', 'snyder'];
   const coach = { tab: 'path', scope: null, open: '', pick: false, applied: null, sigs: [] };
   const plateFilled = p => !!String(p.text || p.goal || p.conflict || p.outcome || '').trim();
   const isTplCard = c => !!c.tpl && !(c.scene && c.scene.sid);
@@ -1568,7 +1568,7 @@
     const beats = kind === 'snyder' ? SNYDER.map(([t, a, h]) => [t, h, '', a]) : fw.beats;
     const n = beats.length, ob = old ? boxOf(old) : null;
     const s = ob ? { x: ob.x, y: ob.y } : at || nextFrameSlot();
-    const W = fw.circle ? 1700 : kind === 'spine' ? 48 + n * (CARD_W + 40) : 1480, H = fw.circle ? 1220 : 520;
+    const W = fw.circle ? 1700 : kind === 'snyder' ? 1480 : 48 + n * (CARD_W + 40), H = fw.circle ? 1220 : 520;
     const nf = act(() => {
       const f = create({ id: uid('f'), t: 'frame', x: s.x, y: s.y, w: W, h: H, title: 'Каркас: ' + (fw.name || ''), ep: '', view: kind === 'snyder' ? 'acts' : 'free', tpl: kind,
         note: fw.note || 'Опорные точки истории по Блейку Снайдеру. Под каждым названием — что это за точка. Перетащите сюда карточки своих сцен или впишите, какая сцена играет эту роль, и свяжите нитью. Каркас в текст не попадает.' });
@@ -1768,13 +1768,18 @@
   }
   function coStuck(s) {
     const rel = CO.problems.filter(p => p.scope.includes(s.k)), rest = CO.problems.filter(p => !p.scope.includes(s.k));
+    // по ходу работы: замысел → сюжет → персонажи → сцена → диалог → смешное → описания → работа над текстом
+    const grouped = list => (CO.groups || [['', '']]).map(([g, name]) => {
+      const ps = list.filter(p => (p.g || '') === g || (!CO.groups && true));
+      return ps.length ? (name ? '<p class="bd-co-g">' + esc(name) + '</p>' : '') + ps.map(item).join('') : '';
+    }).join('');
     const item = p => {
       const on = coach.open === p.id;
       return '<section class="bd-co-p' + (on ? ' is-open' : '') + '"><button type="button" class="bd-co-pt" data-a="coprob" data-p="' + p.id + '" aria-expanded="' + on + '">' + esc(p.t) + '</button>' +
         (on ? '<div class="bd-co-pb"><p class="bd-co-why">' + esc(p.why) + '</p><ul class="bd-co-sols">' + solsOf(p).map(([x, i]) => solHtml(p, x, i)).join('') + '</ul></div>' : '') + '</section>';
     };
     return '<p class="bd-side-note">Что мешает? Выберите — появятся способы, которыми с этим справляются мастера. Кнопка у способа делает первый шаг прямо на доске.</p>' +
-      rel.map(item).join('') + (rest.length ? '<p class="bd-pop-h bd-co-more">для других мест</p>' + rest.map(item).join('') : '');
+      grouped(rel) + (rest.length ? '<p class="bd-pop-h bd-co-more">в другом месте доски: выберите сцену, эпизод или пустое место</p>' + grouped(rest) : '');
   }
   const BOARD_CHK = 'np-board-chk@' + SCOPE;
   function chkOf(s) {
@@ -1827,6 +1832,7 @@
     if (a.a === 'show') { showIds(findCards(a.v, s), { noshift: 'Сцен без сдвига', chain: 'Где рвётся цепь', nogoal: 'Без цели', unfilmable: 'Не снять', nobut: 'Без «но»' }[a.v]); return true; }
     if (a.a === 'guns') { openSide('guns'); return true; }
     if (a.a === 'path') { coach.tab = 'path'; renderCoach(); return true; }
+    if (a.a === 'check') { coach.tab = 'check'; renderCoach(); side.scrollTop = 0; return true; }
     if (a.a === 'field') { if (card) goPlate(card, a.f); return true; }
     return false;
   }
@@ -1837,7 +1843,7 @@
     if (a === 'cotab') { coach.tab = b.dataset.v; coach.applied = null; renderCoach(); side.scrollTop = 0; }
     if (a === 'colevel') { prefs.level = b.dataset.v; savePrefs(); changed(true); renderCoach(); }
     if (a === 'coprob') { const id = b.dataset.p; if (b.dataset.tab) { coach.tab = 'stuck'; coach.open = id; } else coach.open = coach.open === id ? '' : id; coach.applied = null; renderCoach(); const sec = $('.bd-co-p.is-open', side); if (sec) sec.scrollIntoView({ block: 'nearest' }); }
-    if (a === 'coact') { const p = probById(b.dataset.p), i = +b.dataset.i; if (p && coAct(p.sol[i].a, s)) { if (!['path', 'guns'].includes(p.sol[i].a.a)) { coach.applied = { p: p.id, i }; renderCoach(); } } }
+    if (a === 'coact') { const p = probById(b.dataset.p), i = +b.dataset.i; if (p && coAct(p.sol[i].a, s)) { if (!['path', 'guns', 'check'].includes(p.sol[i].a.a)) { coach.applied = { p: p.id, i }; renderCoach(); } } }
     if (a === 'cohelp' && coach.applied) { const k = coach.applied.p + ':' + coach.applied.i, h = prefs.helped[k] = prefs.helped[k] || {}; h[b.dataset.v] = (h[b.dataset.v] || 0) + 1; savePrefs(); coach.applied = null; renderCoach(); toast(b.dataset.v === 'y' ? 'Этот способ будет выше в списке.' : 'Попробуйте следующий способ — они разные.'); }
     if (a === 'copick') { coach.pick = true; renderCoach(); }
     if (a === 'copickno') { coach.pick = false; renderCoach(); }
