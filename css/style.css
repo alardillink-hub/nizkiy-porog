@@ -3437,13 +3437,6 @@ html.works-open #site-trail, html.music-mode #site-trail { display: none; }
   background: radial-gradient(ellipse 55% 42% at 32% 50%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 70%);
   animation: ws-flicker 7s ease-in-out infinite; }
 @keyframes ws-flicker { 0%, 100% { opacity: 0.85; } 48% { opacity: 1; } 52% { opacity: 0.78; } 56% { opacity: 0.95; } }
-/* плёнка по краям: перфорация бежит вместе с прокруткой */
-.ws-strip { position: absolute; top: 0; bottom: 0; left: 0; width: 26px; border-right: 1px solid rgba(255, 255, 255, 0.04);
-  background: repeating-linear-gradient(to bottom, transparent 0 9px, rgba(255, 255, 255, 0.055) 9px 21px, transparent 21px 30px) 7px 0 / 12px 100% no-repeat;
-  background-position-y: calc(var(--scroll, 0) * -0.6px);
-  mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent); }
-.ws-strip--r { left: auto; right: 0; border-right: 0; border-left: 1px solid rgba(255, 255, 255, 0.04); background-position-y: calc(var(--scroll, 0) * 0.6px); }
-html[data-theme="light"] .ws-strip { background-image: repeating-linear-gradient(to bottom, transparent 0 9px, rgba(0, 0, 0, 0.07) 9px 21px, transparent 21px 30px); border-color: rgba(0, 0, 0, 0.06); }
 /* барабан */
 .ws-reel .ws-list { perspective: 1100px; }
 .ws-reel .ws-item:not(.has-form) > .ws-open,
@@ -3464,7 +3457,6 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 .ws-hint { position: fixed; left: 50%; bottom: 1.4rem; z-index: 2; translate: -50% 0; margin: 0; font-size: 0.75rem; letter-spacing: 0.04em; color: var(--text-dim); white-space: nowrap; transition: opacity 0.6s; }
 #works-screen.is-scrolled .ws-hint { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .ws-beam { animation: none; } }
-@media (max-width: 760px) { .ws-strip { width: 16px; background-position-x: 3px; background-size: 9px 100%; } }
 /* барабан: шире шаг, глубже поворот — центр явно в свету */
 .ws-reel .ws-list { gap: 13vh; }
 .ws-reel .ws-item:not(.has-form) > .ws-open,
@@ -3690,3 +3682,40 @@ body:not(.editor-mode) .bd-om { display: none; }
 .bd-plate.is-done .bd-pdone { background: var(--bd-faint); border-color: var(--bd-faint); opacity: 1; }
 .bd-plate.is-done .bd-pdone::after { transform: translateY(-1px) rotate(45deg) scale(1); }
 .bd-plate.is-done .bd-pbody { opacity: 0.55; }
+
+
+/* ── Выбор произведения: параллакс, пыль, аберрация ─────────── */
+@property --hs { syntax: '<number>'; inherits: false; initial-value: 1; }
+.ws-dust { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ws-beam { transform: translate3d(calc(var(--mx, 0) * 30px), calc(var(--my, 0) * 18px), 0); }
+.ws-slug { transform: translate3d(calc(var(--mx, 0) * -6px), calc(var(--my, 0) * -4px), 0); }
+/* ближнее (название в свету) уходит за курсором сильнее, дальнее — слабее */
+.ws-reel .ws-item:not(.has-form) > .ws-open {
+  transform:
+    translate3d(calc(var(--mx, 0) * -18px * (1 - var(--ad, 0) * 0.55)), calc(var(--my, 0) * -11px * (1 - var(--ad, 0) * 0.55)), 0)
+    rotateX(calc(var(--d, 0) * -44deg)) translateZ(calc(var(--ad, 0) * -150px)) scale(calc((1 - var(--ad, 0) * 0.1) * var(--hs)));
+  transition: color 0.3s ease, --hs 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ws-reel .ws-item:not(.has-form) > .ws-open:hover, .ws-reel .ws-item:not(.has-form) > .ws-open:focus-visible { --hs: 1.045; }
+.ws-item { transition: opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1); }
+/* хроматическая аберрация: три прохода красной и синей копии, раздвинутых от центра экрана */
+.ws-nw { position: relative; display: inline-block; }
+.ws-name { position: relative; z-index: 1; }
+.ws-ca { position: absolute; inset: 0; pointer-events: none; display: none; --k: 1; }
+.ws-ca[data-k="2"] { --k: 2; }
+.ws-ca[data-k="3"] { --k: 3; }
+.ws-reel .ws-item.is-center .ws-ca, .ws-reel .ws-open:hover .ws-ca { display: block; }
+.ws-ca::before, .ws-ca::after {
+  content: attr(data-t); position: absolute; inset: 0; text-wrap: balance;
+  transform-origin: var(--ox, 50%) var(--oy, 50%); mix-blend-mode: screen; will-change: transform, opacity;
+  opacity: min(0.55, calc(var(--ca, 0.3) * 0.42 / var(--k)));
+}
+.ws-ca::before { color: #ff2a3c; transform: scale(calc(1 + var(--ca, 0.3) * 0.0065 * var(--k))); }
+.ws-ca::after { color: #2f7bff; transform: scale(calc(1 - var(--ca, 0.3) * 0.0055 * var(--k))); }
+html[data-theme="light"] .ws-ca::before, html[data-theme="light"] .ws-ca::after { mix-blend-mode: multiply; opacity: min(0.35, calc(var(--ca, 0.3) * 0.25 / var(--k))); }
+html[data-theme="light"] .ws-ca::before { color: #19c6e6; }
+html[data-theme="light"] .ws-ca::after { color: #e61987; }
+@media (prefers-reduced-motion: reduce) {
+  .ws-ca { display: none !important; }
+  .ws-beam, .ws-slug { transform: none; }
+}

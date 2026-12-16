@@ -74,7 +74,7 @@
   scr.hidden = !wantScreen;
   const coarse = matchMedia('(pointer: coarse)').matches;
   scr.innerHTML =
-    '<div class="ws-atmo" aria-hidden="true"><i class="ws-beam"></i><i class="ws-strip"></i><i class="ws-strip ws-strip--r"></i></div>' +
+    '<div class="ws-atmo" aria-hidden="true"><i class="ws-beam"></i><canvas class="ws-dust"></canvas></div>' +
     '<p class="ws-slug" aria-hidden="true"></p>' +
     '<div class="ws-inner">' +
       '<h1 class="ws-sr">Произведения</h1>' +
@@ -96,7 +96,8 @@
       // черновик: читателю — название и «скоро», открыть нельзя; автору — пометка и кнопка «опубликовать»
       const soon = w.draft && !isEditor();
       return '<li class="ws-item' + (w.draft ? ' is-draft' : '') + '" data-id="' + esc(w.id) + '">' +
-        '<button type="button" class="ws-open"' + (soon ? ' aria-disabled="true"' : '') + '><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span>' +
+        '<button type="button" class="ws-open"' + (soon ? ' aria-disabled="true"' : '') + '><span class="ws-nw"><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span>' +
+          [1, 2, 3].map(k => '<span class="ws-ca" data-k="' + k + '" aria-hidden="true" data-t="' + (typed ? esc(w.name) : '') + '"></span>').join('') + '</span>' +
           (soon ? '<span class="soon-tag">скоро</span>' : '<span class="ws-caret" aria-hidden="true"></span>') + '</button>' +
         '<div class="ws-meta">' + (w.draft && isEditor() ? '<span class="draft-tag">черновик · видно только вам</span>' : '') +
           '<span class="ws-live" data-live-for="' + esc(w.id) + '"' + (live[w.id] ? '' : ' hidden') + '>' + liveText(live[w.id]) + '</span>' + esc(meta || ' ') + '</div>' +
@@ -117,13 +118,15 @@
     const slug = $('.ws-slug', scr), names = [...scr.querySelectorAll('.ws-name')];
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const SLUG = 'ИНТ. АРХИВ — НОЧЬ';
-    if (reduce) { slug.textContent = SLUG; names.forEach(n => { n.textContent = n.dataset.text; }); return; }
+    // копии названия для хроматической аберрации повторяют то, что уже напечатано
+    const put = (el, t) => { el.textContent = t; if (el.classList.contains('ws-name')) el.parentElement.querySelectorAll('.ws-ca').forEach(c => { c.dataset.t = t; }); };
+    if (reduce) { slug.textContent = SLUG; names.forEach(n => put(n, n.dataset.text)); return; }
     const seq = [[slug, SLUG]].concat(names.map(n => [n, n.dataset.text]));
     let k = 0, i = 0;
     (function tick() {
       if (k >= seq.length) return;
       const [el, txt] = seq[k];
-      el.textContent = txt.slice(0, ++i);
+      put(el, txt.slice(0, ++i));
       if (i >= txt.length) { k++; i = 0; setTimeout(tick, 140); } else setTimeout(tick, k === 0 ? 34 : 26);
     })();
   }
@@ -147,8 +150,8 @@
       if (!ob) return;
       const r = li.getBoundingClientRect(), c = r.top - top + Math.min(r.height, ob.offsetHeight * 1.6) / 2;
       const d = Math.max(-1.8, Math.min(1.8, (c - mid) / (H * 0.4)));
-      li.style.setProperty('--d', d.toFixed(3));
-      li.style.setProperty('--ad', Math.abs(d).toFixed(3));
+      li._dt = d;
+      if (li._d == null || reduceM()) { li._d = d; li.style.setProperty('--d', d.toFixed(3)); li.style.setProperty('--ad', Math.abs(d).toFixed(3)); }
       if (Math.abs(d) < bd) { bd = Math.abs(d); best = li; }
     });
     if (best !== reelCenter) {
@@ -161,6 +164,101 @@
     }
   }
   const reelKick = () => { if (!reelRaf) reelRaf = requestAnimationFrame(reel); };
+
+  // ── Свет, пыль и стекло ──────────────────────────────────
+  // Один цикл кадров, пока экран открыт: барабан догоняет прокрутку с мягкой инерцией, сцена чуть
+  // уходит за курсором (ближние слои — сильнее, дальние — слабее), в луче проектора плавают пылинки:
+  // мелкие резкие и крупные размытые пятна не в фокусе. У названия в свету — хроматическая
+  // аберрация: три прохода красной и синей копии, раздвинутых от центра экрана, сильнее на рывках
+  // прокрутки и мыши. Только transform/opacity и один холст; при «уменьшить движение» — покой.
+  const dust = $('.ws-dust', scr), dctx = dust.getContext('2d');
+  const sprite = (r, soft) => {
+    const c = document.createElement('canvas'), s2 = Math.ceil(r * 2 + 2);
+    c.width = c.height = s2;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(s2 / 2, s2 / 2, 0, s2 / 2, s2 / 2, r);
+    if (soft) { gr.addColorStop(0, 'rgba(255,236,200,0.45)'); gr.addColorStop(0.7, 'rgba(255,230,190,0.32)'); gr.addColorStop(0.88, 'rgba(255,232,196,0.42)'); gr.addColorStop(1, 'rgba(255,230,190,0)'); }
+    else { gr.addColorStop(0, 'rgba(255,248,232,1)'); gr.addColorStop(0.45, 'rgba(255,240,215,0.75)'); gr.addColorStop(1, 'rgba(255,235,200,0)'); }
+    g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
+    return c;
+  };
+  const SPR = { dot: sprite(3, false), bok: sprite(48, true) };
+  let parts = [], dW = 0, dH = 0, dpr = 1;
+  function dustSize() {
+    dpr = Math.min(devicePixelRatio || 1, 1.5);
+    dW = innerWidth; dH = innerHeight;
+    dust.width = Math.round(dW * dpr); dust.height = Math.round(dH * dpr);
+    const n = Math.round(Math.min(110, dW * dH / 15000));
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    parts = [];
+    for (let i = 0; i < n; i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(0.25, 1), r: rnd(0.6, 1.6), vx: rnd(-0.14, 0.14), vy: rnd(-0.12, 0.05), tw: Math.random() * 6.28, bok: false });
+    for (let i = 0; i < Math.round(n / 7); i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(1.3, 2.6), r: rnd(8, 34), vx: rnd(-0.08, 0.08), vy: rnd(-0.06, 0.03), tw: Math.random() * 6.28, bok: true });
+  }
+  const P = { mx: 0, my: 0, tx: 0, ty: 0, ca: 0.3, lastY: 0, lastMx: 0, lastMy: 0, raf: 0, t: 0 };
+  scr.addEventListener('pointermove', e => {
+    if (e.pointerType === 'touch') return;
+    P.tx = e.clientX / innerWidth * 2 - 1; P.ty = e.clientY / innerHeight * 2 - 1;
+  }, { passive: true });
+  scr.addEventListener('pointerleave', () => { P.tx = 0; P.ty = 0; });
+  const light = () => document.documentElement.dataset.theme === 'light';
+  function frame(ts) {
+    P.raf = 0;
+    if (scr.hidden || document.hidden) return;
+    const dt = Math.min(3, P.t ? (ts - P.t) / 16.7 : 1); P.t = ts;
+    const still = reduceM();
+    P.mx += (P.tx - P.mx) * Math.min(1, 0.06 * dt); P.my += (P.ty - P.my) * Math.min(1, 0.06 * dt);
+    for (const li of list.children) {
+      if (li._dt == null) continue;
+      const nd = still ? li._dt : li._d + (li._dt - li._d) * Math.min(1, 0.2 * dt);
+      if (Math.abs(nd - li._d) > 0.0005 || !li._set) { li._d = nd; li._set = true; li.style.setProperty('--d', nd.toFixed(3)); li.style.setProperty('--ad', Math.abs(nd).toFixed(3)); }
+    }
+    const vy = Math.abs(scr.scrollTop - P.lastY); P.lastY = scr.scrollTop;
+    const vm = Math.hypot(P.mx - P.lastMx, P.my - P.lastMy) * 60; P.lastMx = P.mx; P.lastMy = P.my;
+    const want = still ? 0.3 : Math.min(1.3, 0.3 + vy * 0.04 + vm * 0.45);
+    P.ca += (want - P.ca) * Math.min(1, (want > P.ca ? 0.35 : 0.06) * dt);
+    // переменные — только когда изменились: в покое стиль не пересчитывается
+    const vs = P.mx.toFixed(3) + ' ' + P.my.toFixed(3) + ' ' + P.ca.toFixed(2);
+    if (vs !== P.vs) { P.vs = vs; const [a1, a2, a3] = vs.split(' '); scr.style.setProperty('--mx', a1); scr.style.setProperty('--my', a2); scr.style.setProperty('--ca', a3); }
+    // центр «линзы» — середина экрана в координатах названия в свету
+    const nw = reelCenter && reelCenter.querySelector('.ws-nw');
+    if (nw) { const r = nw.getBoundingClientRect(); nw.style.setProperty('--ox', Math.round(innerWidth / 2 - r.left) + 'px'); nw.style.setProperty('--oy', Math.round(innerHeight / 2 - r.top) + 'px'); }
+    dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dctx.clearRect(0, 0, dW, dH);
+    if (!light()) {
+      dctx.globalCompositeOperation = 'lighter';
+      const mid = dH / 2, beam = dH * 0.36;
+      for (const p of parts) {
+        const sp = p.bok ? 0.6 : 1;
+        if (!still) {
+          p.x += (p.vx + Math.sin(ts / 2400 + p.tw) * 0.05) * dt * sp;
+          p.y += (p.vy + Math.cos(ts / 3100 + p.tw) * 0.04) * dt * sp;
+          if (p.x < -50) p.x += dW + 100; else if (p.x > dW + 50) p.x -= dW + 100;
+          if (p.y < -50) p.y += dH + 100; else if (p.y > dH + 50) p.y -= dH + 100;
+        }
+        // глубина: ближе — сильнее смещение за курсором
+        const px = p.x - P.mx * 28 * p.z, py = p.y - P.my * 20 * p.z;
+        const inBeam = Math.exp(-((py - mid) * (py - mid)) / (2 * beam * beam));
+        if (p.bok) {
+          dctx.globalAlpha = (0.05 + 0.11 * inBeam) * (0.75 + 0.25 * Math.sin(ts / 1700 + p.tw));
+          dctx.drawImage(SPR.bok, px - p.r, py - p.r, p.r * 2, p.r * 2);
+        } else {
+          const a = (0.1 + 0.8 * inBeam) * (0.55 + 0.45 * Math.sin(ts / 520 + p.tw * 3)) * p.z;
+          if (a < 0.03) continue;
+          dctx.globalAlpha = a; const s = p.r * 2.4;
+          dctx.drawImage(SPR.dot, px - s / 2, py - s / 2, s, s);
+        }
+      }
+      dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
+    }
+    if (!still) P.raf = requestAnimationFrame(frame);
+  }
+  const loopStart = () => { if (!P.raf && !scr.hidden && !document.hidden) { P.t = 0; P.raf = requestAnimationFrame(frame); } };
+  dustSize();
+  addEventListener('resize', () => { dustSize(); loopStart(); });
+  document.addEventListener('visibilitychange', loopStart);
+  scr.addEventListener('scroll', loopStart, { passive: true });
+  scr.addEventListener('pointermove', loopStart, { passive: true });
+  new MutationObserver(loopStart).observe(scr, { attributes: true, attributeFilter: ['hidden'] });
+  loopStart();
   if (wantScreen || !IS_HOME) {
     scr.classList.toggle('ws-reel', !reduceM());
     scr.addEventListener('scroll', () => {
