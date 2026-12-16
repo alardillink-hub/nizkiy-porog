@@ -575,7 +575,8 @@
     const st = $('.bd-status', n); st.textContent = STATUS[c.status || 'idea']; st.dataset.v = c.status || 'idea';
     const sc = $('.bd-scene', n), info = c.scene && c.scene.sid ? sceneBySid(c.scene.ep, c.scene.sid) : null;
     sc.dataset.v = info ? 'linked' : c.scene && c.scene.sid ? 'lost' : 'none';
-    const scTxt = info ? 'к тексту · сцена ' + (info.idx + 1) + (info.draft ? ' · скрыта' : '') : c.scene && c.scene.sid ? 'сцена в тексте не найдена' : 'сделать сценой в тексте';
+    const psAll = platesOf(c), psDone = psAll.filter(p => p.done).length;
+    const scTxt = info ? 'к тексту · сцена ' + (info.idx + 1) + (psAll.length ? ' · написано ' + psDone + ' из ' + psAll.length : '') + (info.draft ? ' · скрыта' : '') : c.scene && c.scene.sid ? 'сцена в тексте не найдена' : 'сделать сценой в тексте';
     if (sc.textContent !== scTxt) sc.innerHTML = '<span>' + esc(scTxt) + '</span><span class="bd-scene-i" aria-hidden="true">' + (info ? '↗' : '+') + '</span>';
     // мягкие подсказки: значок, по щелчку — объяснение
     const hints = [];
@@ -646,6 +647,13 @@
     }).join('');
     n.classList.toggle('is-sel', sel.has(p.id));
     n.classList.toggle('is-hit', hits.has(p.id));
+    // галочка «написано» — только у карточки, связанной со сценой: ставится и здесь, и на полях текста
+    const pc = p.card && get(p.card), linked = !!(pc && pc.scene && pc.scene.sid);
+    let dn = $('.bd-pdone', n);
+    if (linked && !dn) { $(':scope > .bd-menu', n).insertAdjacentHTML('beforebegin', '<button type="button" class="bd-pdone" data-a="pdone" aria-label="написано в тексте" title="написано в тексте: отметка видна и на полях сцены"></button>'); dn = $('.bd-pdone', n); }
+    if (!linked && dn) { dn.remove(); dn = null; }
+    if (dn) dn.setAttribute('aria-pressed', String(!!p.done));
+    n.classList.toggle('is-done', linked && !!p.done);
     if (!p.card) {
       n.classList.add('is-free');
       n.style.left = (p.x || 0) + 'px'; n.style.top = (p.y || 0) + 'px';
@@ -1172,7 +1180,8 @@
     if (!ep) { toast('Сначала свяжите рамку с эпизодом: меню рамки → «эпизод»'); return; }
     const s = uid('s');
     const title = c.place || c.title || 'НОВАЯ СЦЕНА';
-    const body = platesOf(c).filter(p => p.k === 'desc' || p.k === 'line').map(plateToHtml).join('') || '<div class="block"><div class="action-line"><br></div></div>';
+    // сцена начинается пустой: набросок — пунктами на полях, текст пишется рядом с ним
+    const body = '<div class="block"><div class="action-line"><br></div></div>';
     const html = '<div class="scene-inner" data-sid="' + s + '" data-draft="1">' + (c.place && c.title ? '<div class="scene-label">' + esc(c.title) + '</div>' : '') + '<h2 class="scene-title">' + esc(title) + '</h2>' + body + '</div>';
     // место: после сцены карточки левее, иначе перед сценой карточки правее, иначе в конец
     const list = epScenes(ep) || [];
@@ -1183,7 +1192,7 @@
     const ok = editScenes(ep, data => { data.splice(at, 0, { title, html }); return true; });
     if (!ok) { toast('Текст этого эпизода ещё не загружен — откройте эпизод и повторите'); return; }
     act(() => patch(c.id, { scene: { ep, sid: s }, status: c.status === 'idea' ? 'writing' : c.status }));
-    toast('Сцена создана в тексте — скрыта от читателей, пока вы её не покажете', () => goText(get(c.id)), 'Открыть');
+    toast('Сцена создана в тексте — скрыта от читателей. Набросок с доски — на полях слева', () => goText(get(c.id)), 'Писать текст');
   }
   function goText(c) {
     if (!c || !c.scene) return;
@@ -1191,7 +1200,7 @@
     if (!info) { toast('Сцена в тексте не найдена: её удалили или перенесли в другой эпизод'); return; }
     close();
     const ep = +c.scene.ep;
-    const go = () => setTimeout(() => showScene(info.idx, 'next'), 60);
+    const go = () => setTimeout(() => { showScene(info.idx, 'next'); setTimeout(() => { markText(); setTimeout(() => omFocusNext(c.id), 120); }, 450); }, 60);
     if (ep !== currentEpisode) {
       $$('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep));
       loadEpisode(ep).then(go);
@@ -1564,7 +1573,7 @@
   // удаление отдельно в конце. Кнопки показывают текущее значение (акт · линия, цвет статуса).
   // Панель — в масштабе экрана, поэтому одинакова при любом отдалении доски.
   const ROMAN = ['I', 'II¹', 'II²', 'III'];
-  const MAKE_D = 'Добавит в эпизод новую сцену из описаний и реплик — скрытую от читателей. Написанные сцены не меняются, карточка остаётся.';
+  const MAKE_D = 'Добавит в эпизод новую пустую сцену, скрытую от читателей; плашки карточки встанут рядом на полях как набросок. Написанные сцены не меняются.';
   const CI = {
     plate: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M8 5.8v4.4M5.8 8h4.4"/></svg>',
     steps: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.2l1 1 1.8-2M2.5 10.2l1 1 1.8-2M7.5 4.5h6M7.5 10.5h6"/></svg>',
@@ -2582,6 +2591,7 @@
     }
     if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
     if (!el) return;
+    if (a === 'pdone' && el.t === 'plate') { act(() => patch(el.id, { done: !el.done })); return; }
     if (a === 'qconv' && el.t === 'plate') { act(() => patch(el.id, { k: 'desc', ask: null })); toast('Ответ стал описанием. Вопрос можно вернуть: Ctrl+Z', () => undo()); return; }
     if (a === 'tagdel') { const nm = b.closest('.bd-tag').dataset.tag; act(() => patch(el.id, { who: (el.who || []).filter(x => x !== nm) })); }
     if (a === 'cmenu') cardMenu(el, b);
@@ -2701,12 +2711,190 @@
 
   // ── В тексте: кнопка «на доску» у сцены и значки ружей ───
   let textT = 0;
+  // ── Набросок в полях текста ──────────────────────────────
+  // Плашки карточки — пунктами слева от текста сцены, как пометки на полях. Пункт стоит напротив
+  // своего абзаца (привязка — по началу абзаца, с запасом по номеру), без привязки — следом за
+  // предыдущим. Галочка «написано», правка пункта идёт на доску, ручкой пункт переносят к другому
+  // абзацу. Слой — поверх текста: в сцену не сохраняется (как значок доски и ружья), читатели его не видят.
+  let omT = 0;
+  const omSave = () => { clearTimeout(omT); omT = setTimeout(() => sync(), 700); };
+  const OM_SKIP = '.bd-sbtn, .bd-gm, .bd-om, .sd-mark, .a-note, .scene-title, .scene-label, .rate-wrap, .bookmark-ribbon, .player, script, style';
+  // абзацы сцены: строки внутри .block и всё, что стоит в сцене само по себе; пустые строки-отбивки не в счёт
+  const omBlocks = inner => [...inner.children].flatMap(el => el.classList.contains('block') ? [...el.children] : [el])
+    .filter(el => !el.matches(OM_SKIP) && !el.classList.contains('np-blank') && (el.textContent.trim() || el.querySelector('img, video, iframe, figure')));
+  const omFp = el => String(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 48);
+  function omResolve(blocks, at) {
+    if (!at || !blocks.length) return null;
+    let best = null, bd = Infinity;
+    blocks.forEach((b, i) => { if (at.t && omFp(b) === at.t && Math.abs(i - (at.i || 0)) < bd) { bd = Math.abs(i - (at.i || 0)); best = b; } });
+    if (best) return best;
+    return at.i != null && blocks[Math.min(at.i, blocks.length - 1)] || null;
+  }
+  const OM_KIND = { desc: 'описание', line: 'реплика', beat: 'бит', gcd: 'цель · конфликт · исход', q: 'вопрос к себе' };
+  function omFields(p) {
+    if (p.k === 'line') return '<span class="bd-on-who">' + esc((p.who || '').toUpperCase() || 'КТО') + '</span>' + omF(p, 'text', 'что говорит');
+    if (p.k === 'gcd') return '<span class="bd-on-row"><i>цель</i>' + omF(p, 'goal', 'чего хочет') + '</span><span class="bd-on-row"><i>конфликт</i>' + omF(p, 'conflict', 'что мешает') + '</span><span class="bd-on-row"><i>исход</i>' + omF(p, 'outcome', 'чем кончится') + '</span>';
+    if (p.k === 'beat') return '<span class="bd-on-lb"' + (p.label ? '' : ' hidden') + '>' + esc(p.label || '') + '</span>' + omF(p, 'text', 'что происходит');
+    if (p.k === 'q') return (p.ask != null ? '<span class="bd-on-ask">' + esc(p.ask) + '</span>' : '') + omF(p, 'text', p.ask != null ? 'ответ' : 'вопрос');
+    return omF(p, 'text', 'что происходит');
+  }
+  const omF = (p, f, ph) => '<span class="bd-on-f" data-of="' + f + '" contenteditable="plaintext-only" spellcheck="true" data-ph="' + esc(ph) + '">' + esc(p[f] || '') + '</span>';
+  function markOutline(inner, card) {
+    const page = inner.parentElement;
+    let om = inner.querySelector(':scope > .bd-om');
+    const ps = card ? platesOf(card) : [];
+    if (!ps.length) { if (om) om.remove(); page.classList.remove('has-om'); return; }
+    if (!om) {
+      inner.insertAdjacentHTML('afterbegin', '<div class="bd-om" contenteditable="false" aria-label="набросок сцены с доски"></div>');
+      om = inner.querySelector(':scope > .bd-om');
+      ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'paste', 'cut', 'compositionstart', 'compositionend'].forEach(t => om.addEventListener(t, e => e.stopPropagation()));
+      new ResizeObserver(() => omLayout(inner)).observe(inner);
+    }
+    om.dataset.card = card.id;
+    const done = ps.filter(p => p.done).length;
+    const head = '<div class="bd-on-head"><span>набросок с доски · <b>' + done + ' из ' + ps.length + '</b></span><button type="button" class="bd-on-board" data-om="board" title="вернуться к карточке на доске">на доску ↗</button></div>';
+    let next = ps.find(p => !p.done);
+    // пункты пересоздаются только при смене состава; текст поля, в котором печатают, не трогаем
+    const sig = ps.map(p => p.id + ':' + (p.k || 'desc') + (p.ask != null ? '?' : '')).join('|');
+    if (om.dataset.sig !== sig) {
+      om.dataset.sig = sig;
+      om.innerHTML = head + ps.map((p, i) => '<div class="bd-on k-' + (p.k || 'desc') + '" data-pid="' + p.id + '">' +
+        '<span class="bd-on-grip" data-om="grip" title="тяните к абзацу, которому соответствует пункт" aria-hidden="true">' + I.grip + '</span>' +
+        '<span class="bd-on-k">' + (i + 1) + ' · ' + esc(OM_KIND[p.k || 'desc']) + '</span>' +
+        '<span class="bd-on-body">' + omFields(p) + '</span>' +
+        '<button type="button" class="bd-on-ck" data-om="done" aria-label="написано" title="отметить: этот пункт уже написан текстом"></button></div>').join('');
+    } else {
+      const h = om.querySelector('.bd-on-head'); if (h && h.outerHTML !== head) h.outerHTML = head;
+      ps.forEach(p => {
+        const n = om.querySelector('[data-pid="' + p.id + '"]');
+        if (!n) return;
+        n.querySelectorAll('[data-of]').forEach(f => { if (document.activeElement !== f && f.textContent !== (p[f.dataset.of] || '')) f.textContent = p[f.dataset.of] || ''; });
+        const who = n.querySelector('.bd-on-who'); if (who) who.textContent = (p.who || '').toUpperCase() || 'КТО';
+        const lb = n.querySelector('.bd-on-lb'); if (lb) { lb.textContent = p.label || ''; lb.hidden = !p.label; }
+        const ask = n.querySelector('.bd-on-ask'); if (ask && ask.textContent !== (p.ask || '')) ask.textContent = p.ask || '';
+      });
+    }
+    ps.forEach(p => { const n = om.querySelector('[data-pid="' + p.id + '"]'); if (!n) return; n.classList.toggle('is-done', !!p.done); n.classList.toggle('is-next', p === next); const ck = n.querySelector('.bd-on-ck'); ck.setAttribute('aria-pressed', String(!!p.done)); });
+    page.classList.add('has-om');
+    omLayout(inner);
+  }
+  function omLayout(inner) {
+    const om = inner.querySelector(':scope > .bd-om'), card = om && get(om.dataset.card);
+    if (!om || !card || !inner.offsetParent) return;
+    const blocks = omBlocks(inner), ir = inner.getBoundingClientRect();
+    const notes = [...inner.querySelectorAll('.a-note .a-note-t')].map(t => { const r = t.getBoundingClientRect(); return [r.top - ir.top, r.bottom - ir.top]; });
+    const head = om.querySelector('.bd-on-head');
+    // набросок начинается под заголовком сцены — выше поля заняты строкой навигации
+    const t0 = blocks.length ? Math.max(0, blocks[0].getBoundingClientRect().top - ir.top) : 0;
+    om.style.top = t0 + 'px';
+    let cur = t0 + (head ? head.offsetHeight + 10 : 0);
+    platesOf(card).forEach(p => {
+      const n = om.querySelector('[data-pid="' + p.id + '"]');
+      if (!n) return;
+      const b = omResolve(blocks, p.at), h = n.offsetHeight;
+      let y = b ? Math.max(b.getBoundingClientRect().top - ir.top, cur) : cur;
+      for (let k = 0; k < 6; k++) { const hit = notes.find(([t, bt]) => y < bt + 6 && y + h > t - 6); if (!hit) break; y = hit[1] + 8; }
+      n.style.top = Math.round(y - t0) + 'px';
+      n.classList.toggle('is-anchored', !!b);
+      cur = y + h + 10;
+    });
+    // наброску нужно место по высоте: запас снизу сцены — псевдоэлементом, в текст не попадает
+    inner.parentElement.style.setProperty('--om-pad', Math.max(0, Math.round(cur - inner.offsetHeight + 24)) + 'px');
+  }
+  // поля пункта → плашка на доске
+  document.addEventListener('input', e => {
+    const f = e.target.closest && e.target.closest('.bd-om [data-of]');
+    if (!f) return;
+    const n = f.closest('[data-pid]'), p = n && get(n.dataset.pid);
+    if (!p) return;
+    patch(p.id, { [f.dataset.of]: f.textContent });
+    changed(); omSave();
+    omLayout(n.closest('.scene-inner'));
+  }, true);
+  document.addEventListener('keydown', e => {
+    const f = e.target.closest && e.target.closest('.bd-om [data-of]');
+    if (!f) return;
+    if (e.key === 'Escape' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); f.blur(); }
+  }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.bd-om [data-om]');
+    if (!b) return;
+    const om = b.closest('.bd-om'), card = get(om.dataset.card);
+    if (b.dataset.om === 'board' && card) { e.preventDefault(); open(card.id); }
+    if (b.dataset.om === 'done') {
+      e.preventDefault();
+      const p = get(b.closest('[data-pid]').dataset.pid);
+      if (p) { act(() => patch(p.id, { done: !p.done })); omSave(); }
+    }
+  }, true);
+  // ручка: перенести пункт к другому абзацу
+  let omDrag = null;
+  document.addEventListener('pointerdown', e => {
+    const g = e.target.closest && e.target.closest('.bd-om [data-om=grip]');
+    if (!g) return;
+    e.preventDefault();
+    const n = g.closest('[data-pid]'), inner = n.closest('.scene-inner');
+    omDrag = { n, inner, y0: e.clientY, top0: parseFloat(n.style.top) || 0 };
+    n.classList.add('is-drag');
+    g.setPointerCapture && g.setPointerCapture(e.pointerId);
+  }, true);
+  document.addEventListener('pointermove', e => {
+    if (!omDrag) return;
+    omDrag.n.style.top = (omDrag.top0 + e.clientY - omDrag.y0) + 'px';
+    const blocks = omBlocks(omDrag.inner);
+    blocks.forEach(b => b.classList.remove('bd-om-target'));
+    const b = blocks.find(x => { const r = x.getBoundingClientRect(); return e.clientY >= r.top - 6 && e.clientY <= r.bottom + 6; });
+    if (b) b.classList.add('bd-om-target');
+    omDrag.target = b || null;
+  }, true);
+  document.addEventListener('pointerup', e => {
+    if (!omDrag) return;
+    const d = omDrag; omDrag = null;
+    d.n.classList.remove('is-drag');
+    const blocks = omBlocks(d.inner);
+    blocks.forEach(b => b.classList.remove('bd-om-target'));
+    const p = get(d.n.dataset.pid), card = p && get(p.card);
+    if (!p || !card) return;
+    if (Math.abs(e.clientY - d.y0) < 4) { omLayout(d.inner); return; }
+    const i = d.target ? blocks.indexOf(d.target) : -1;
+    // плашки на доске встают в том же порядке, что и в тексте
+    act(() => {
+      patch(p.id, { at: i >= 0 ? { t: omFp(d.target), i } : null });
+      const pos = q => { const b = omResolve(blocks, (q.id === p.id ? get(p.id) : q).at); return b ? blocks.indexOf(b) : null; };
+      let last = -1;
+      const keyed = platesOf(get(card.id)).map((q, k) => { const v = pos(q); if (v != null) last = v; return { id: q.id, key: v != null ? v : last + 0.5, k }; });
+      keyed.sort((a, b) => a.key - b.key || a.k - b.k);
+      patch(card.id, { order: keyed.map(x => x.id) });
+    });
+    omSave();
+    toast(i >= 0 ? 'Пункт встал напротив абзаца' : 'Пункт откреплён и идёт по порядку');
+  }, true);
+  // «к тексту»: первый ненаписанный пункт — курсор в конец его абзаца
+  function omFocusNext(cardId) {
+    const om = document.querySelector('.scene-page:not([hidden]) .bd-om[data-card="' + cardId + '"]') || document.querySelector('.bd-om[data-card="' + cardId + '"]');
+    const card = get(cardId);
+    if (!om || !card) return;
+    const inner = om.closest('.scene-inner'), blocks = omBlocks(inner);
+    const p = platesOf(card).find(x => !x.done);
+    const n = p && om.querySelector('[data-pid="' + p.id + '"]');
+    const b = (p && omResolve(blocks, p.at)) || blocks[blocks.length - 1];
+    if (b) {
+      const r = document.createRange(); r.selectNodeContents(b); r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+      const page = inner.closest('[contenteditable=true]'); if (page) page.focus({ preventScroll: true });
+      s.removeAllRanges(); s.addRange(r);
+    }
+    (n || om).scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (n) { n.classList.remove('is-flash'); void n.offsetWidth; n.classList.add('is-flash'); }
+  }
+  addEventListener('resize', () => { $$('#scene-container .scene-page.has-om > .scene-inner').forEach(omLayout); });
+
   function markText() {
     const ed = isEd();
     $$('#scene-container .scene-page > .scene-inner').forEach(inner => {
       const page = inner.parentElement, idx = +page.dataset.idx;
       let btn = inner.querySelector(':scope > .bd-sbtn');
-      if (!ed) { if (btn) btn.remove(); const gm = inner.querySelector(':scope > .bd-gm'); if (gm) gm.remove(); return; }
+      if (!ed) { if (btn) btn.remove(); const gm = inner.querySelector(':scope > .bd-gm'); if (gm) gm.remove(); const om = inner.querySelector(':scope > .bd-om'); if (om) om.remove(); page.classList.remove('has-om'); return; }
       if (!btn) {
         inner.insertAdjacentHTML('afterbegin', '<span class="bd-sbtn" contenteditable="false"><button type="button" class="dc-ico bd-to-b" aria-label="эта сцена на доске" title="на доске · Ctrl+Shift+B">' + I.board + '</button></span>');
         btn = inner.querySelector(':scope > .bd-sbtn');
@@ -2714,6 +2902,7 @@
       // ружья этой сцены
       const s = inner.getAttribute('data-sid');
       const card = s && all('card').find(c => c.scene && c.scene.sid === s);
+      markOutline(inner, card);
       const marks = [];
       if (card) platesOf(card).forEach(p => (p.marks || []).forEach(m => { const g = get(m.g); if (g) marks.push({ g, s: m.s }); }));
       let gm = inner.querySelector(':scope > .bd-gm');

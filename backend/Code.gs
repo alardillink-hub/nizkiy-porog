@@ -2087,6 +2087,7 @@ function boardText_(scope, d) {
     if (p.k === 'gcd') s += ': цель — ' + (p.goal || '…') + '; конфликт — ' + (p.conflict || '…') + '; исход — ' + (p.outcome || '…');
     else if (p.k === 'q' && p.ask != null) s += ': «' + String(p.ask || '').replace(/\n/g, ' / ') + '» — ответ: ' + (String(p.text || '').replace(/\n/g, ' / ') || '…');
     else s += ': ' + String(p.text || '').replace(/\n/g, ' / ');
+    if (p.done) s += ' (написано в тексте)';
     (p.marks || []).forEach(function (m) { const g = by[m.g]; s += '\n' + pad + '  ружьё «' + (g ? g.name : m.g) + '» [' + m.g + ']: ' + (STAGE[m.s] || m.s); });
     return s;
   };
