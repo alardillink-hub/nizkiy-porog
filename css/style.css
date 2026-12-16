@@ -3997,3 +3997,8 @@ html.om-binding #scene-container .scene-inner { cursor: crosshair; }
 .bd-lane-ed { align-self: flex-start; justify-self: start; text-align: left; width: fit-content; font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; margin: 0 -2px; border-radius: 4px; cursor: pointer; text-decoration: underline dotted color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 0.2em; }
 .bd-lane-ed:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .bd-lane-ed:focus-visible { outline: 2px solid var(--accent); }
+/* панель нейросети: разрешение на текст и журнал заходов */
+.bd-ai-chk { display: flex; gap: 0.5rem; align-items: baseline; margin: 0.8rem 0; font-size: 0.8rem; color: var(--text); cursor: pointer; }
+.bd-ai-chk input { accent-color: var(--accent); }
+.bd-ai-h { margin: 1.4rem 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--text); }
+.bd-ai-log { margin: 0 0 0.6rem; padding: 0.6rem 0.7rem; max-height: 14rem; overflow: auto; font: inherit; font-size: 0.72rem; line-height: 1.45; white-space: pre-wrap; color: var(--text-dim); background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 7px; }

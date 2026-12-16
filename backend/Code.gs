@@ -98,6 +98,7 @@ function doGet(e) {
     return json_(listRatings_(scopeOf_(prm.scope)));
   }
   // доска сценария: редактору и нейросети с ключом
+  if (action === 'ai') return aiApi_(prm);
   if (action === 'board') return boardGet_(prm);
   if (action === 'board_versions') return json_(boardVersionList_(prm));
   if (action === 'board_put') {
@@ -1939,8 +1940,8 @@ function boardClean_(e) {
   return x;
 }
 
-function boardSync_(b) {
-  const auth = boardAuth_(b);
+function boardSync_(b, trusted) {
+  const auth = trusted ? { who: 'ai' } : boardAuth_(b);
   if (!auth) return { ok: false, error: 'auth' };
   const scope = scopeOf_(b.scope);
   if (!scopeExists_(scope)) return { ok: false, error: 'no_scope' };
@@ -2064,11 +2065,13 @@ function boardAiOp_(b) {
     return { ok: true, key: k, at: Date.now() };
   }
   if (b.op === 'revoke') { PROPS.deleteProperty('BOARD_AI_HASH'); PROPS.deleteProperty('BOARD_AI_AT'); return { ok: true }; }
-  return { ok: true, on: !!PROPS.getProperty('BOARD_AI_HASH'), at: Number(PROPS.getProperty('BOARD_AI_AT') || 0) };
+  if (b.op === 'text') PROPS.setProperty('BOARD_AI_TEXT', b.on ? '1' : '0');
+  return { ok: true, on: !!PROPS.getProperty('BOARD_AI_HASH'), at: Number(PROPS.getProperty('BOARD_AI_AT') || 0), text: aiTextOk_() };
 }
 
 // ── Доска текстом: для нейросети (и для человека) ──
-function boardText_(scope, d) {
+function boardText_(scope, d, opt) {
+  opt = opt || {};
   const els = [];
   Object.keys(d.els).forEach(function (k) { if (!d.els[k].del) els.push(d.els[k]); });
   const by = {}; els.forEach(function (e) { by[e.id] = e; });
@@ -2108,19 +2111,19 @@ function boardText_(scope, d) {
     if (cd.line) meta.push('линия ' + cd.line);
     if (cd.act) meta.push('акт ' + cd.act);
     out.push('### Сцена «' + (cd.title || 'без названия') + '» [' + cd.id + '] · ' + meta.join(' · '));
-    if (cd.scene && cd.scene.sid) out.push('Связана со сценой текста: эпизод ' + cd.scene.ep + ', sid ' + cd.scene.sid);
+    if (cd.scene && cd.scene.sid) { const sn = opt.sceneN ? opt.sceneN(cd.scene.ep, cd.scene.sid) : 0; out.push('Связана со сценой текста: эпизод ' + cd.scene.ep + (sn ? ', сцена ' + sn : ', sid ' + cd.scene.sid)); }
     platesOf(cd).forEach(function (p) { out.push(plateLine(p, '')); });
   };
-  const frames = of('frame').sort(function (a, b) { return (Number(a.ep) || 999) - (Number(b.ep) || 999) || (a.x || 0) - (b.x || 0); });
+  const frames = of('frame').filter(function (f) { return !opt.ep || String(f.ep) === String(opt.ep); }).sort(function (a, b) { return (Number(a.ep) || 999) - (Number(b.ep) || 999) || (a.x || 0) - (b.x || 0); });
   const cards = of('card');
   frames.forEach(function (f) {
     out.push('');
     out.push('## Рамка «' + (f.title || 'без названия') + '» [' + f.id + ']' + (f.ep ? ' — эпизод ' + f.ep : ''));
     cards.filter(function (c) { return c.frame === f.id; }).sort(function (a, b) { return (a.x || 0) - (b.x || 0); }).forEach(cardBlock);
   });
-  const loose = cards.filter(function (c) { return !c.frame || !by[c.frame]; });
+  const loose = opt.ep ? [] : cards.filter(function (c) { return !c.frame || !by[c.frame]; });
   if (loose.length) { out.push(''); out.push('## Карточки вне рамок'); loose.forEach(cardBlock); }
-  const free = of('plate').filter(function (p) { return !p.card || !by[p.card]; });
+  const free = opt.ep ? [] : of('plate').filter(function (p) { return !p.card || !by[p.card]; });
   if (free.length) { out.push(''); out.push('## Плашки на поле'); free.forEach(function (p) { out.push(plateLine(p, '')); }); }
   const guns = of('gun');
   [['gun', 'Ружья'], ['run', 'Повторы и коллбэки'], ['fact', 'Что знает зритель']].forEach(function (kd) {
@@ -2144,15 +2147,17 @@ function boardText_(scope, d) {
     });
   }
   const links = of('link');
-  if (links.length) {
+  if (links.length && !opt.ep) {
     out.push(''); out.push('## Связи');
     links.forEach(function (l) {
       const kind = l.k === 'scene' ? (SENSE[l.sense] || 'дальше') : (TYPE[l.type] || 'связь');
       out.push('- [' + l.id + '] ' + name(by[l.a]) + (l.k === 'scene' ? ' → ' : ' ~ ') + name(by[l.b]) + ' (' + kind + ')' + (l.label ? ': ' + l.label : ''));
     });
   }
+  if (opt.bare) return out.join('\n');
   out.push('');
   out.push('## Как править доску');
+  out.push('Проще и короче — командами: ?action=ai&ai=КЛЮЧ&do=help (список команд, работает обычными ссылками).');
   out.push('Прочитать в JSON: тот же адрес с format=json. Записать: POST на этот же адрес, тело {"action":"board_sync","ai":КЛЮЧ,"scope":"' + scope + '","els":[…]} или GET ?action=board_put&ai=КЛЮЧ&scope=' + scope + '&els=<JSON-массив, закодированный в URL>.');
   out.push('Каждый элемент — объект с полями id (латиница, цифры, _ -), t (тип) и u (время правки в миллисекундах; более позднее побеждает). Удалить: {"id":…, "del":1, "u":…}. Изменить — прислать элемент целиком с новым u.');
   out.push('Типы: frame {title, ep, x, y, w, h, view: free|acts|lines|chars, acts: [{t: название ряда, h: пояснение}] — свои ряды для вида «акты», если не заданы — Акт 1 / 2а / 2б / 3}; card {title, frame, x, y, w, place, who:[…], from, to, sign: +|-, top0, top1 (кто сверху в начале и в конце — имя из who), status: idea|writing|done, line: A|B|C, act: номер ряда акта с 1, order:[id плашек], scene:{ep, sid} — только для уже существующей сцены текста}; plate {card, k: desc|line|beat|gcd|q, text, who, label, goal, conflict, outcome, ask (вопрос у плашки q, text — ответ), done (написано в тексте), marks:[{g: id ружья, повтора или факта, s: этап}], x, y — для плашки вне карточки}; gun {name, note, kind: gun|run|fact} — ружьё, повтор или факт; этапы: gun — load|remind|fire, run (повтор, коллбэк) — set|call|turn, fact (что знает зритель) — hint|show|hero; char {name, want, need, lie, tics, note, st: up|down|var} — персонаж, name совпадает с именем в who; link {a, b, k: scene|thread, sense: therefore|but|meanwhile|flashback, type: rhyme|contrast|motif|ref|other, label}. Элемент id cfg-lint (t: cfg) — настройки проверки текста, не трогать.');
@@ -2183,4 +2188,557 @@ function lintDoc_(b) {
   } catch (e) {
     return { ok: false, error: 'нет доступа к документу' };
   }
+}
+
+
+/* ───────────── Нейросеть: короткие команды по ссылке ─────────────
+   ?action=ai&ai=КЛЮЧ&do=КОМАНДА&… — всё обычными GET-ссылками, чтобы работало и из чата,
+   где нейросеть может только открывать адреса. Несколько команд за раз: ops=[{"do":…}, …].
+   Ответ — короткий текст. Каждый заход записывается в журнал, do=undo откатывает последний. */
+const AI_HELP = [
+  'Нейросеть на сайте «Низкий порог». Все запросы: GET ?action=ai&ai=КЛЮЧ&scope=РЕДАКЦИЯ&do=КОМАНДА&параметры. scope можно не указывать — основное произведение.',
+  'Значения в адресе кодируйте (encodeURIComponent). Ответ — короткий текст; «ошибка: …» значит ничего не изменилось.',
+  'Несколько команд за раз: &ops=[{"do":"plate","card":"c_1","text":"…"},{"do":"set","id":"c_1","status":"writing"}] — выполняются по порядку, при первой ошибке остальные не выполняются, сделанные остаются.',
+  '',
+  'ЧТЕНИЕ',
+  'do=board [&ep=N] — доска текстом (весь сериал или эпизод N). Id элементов в квадратных скобках.',
+  'do=scenes &ep=N — список сцен эпизода: номер, заголовок, версия текста.',
+  'do=scene &ep=N &n=K — текст сцены K с номерами абзацев и версией (rev). Пустые строки не нумеруются.',
+  '',
+  'ДОСКА',
+  'do=card &frame=ID_РАМКИ &title=… [&after=ID_СЦЕНЫ] [&place &who=имя,имя &status=idea|writing|done &act=номер ряда &line=A|B|C] — новая сцена.',
+  'do=plate &card=ID &text=… [&k=desc|line|beat|q &who (для реплики) &label &after=ID_ПЛАШКИ] — плашка в сцену (в конец или после указанной).',
+  'do=set &id=ID &поле=значение… — изменить поля. Сцена: title place who from to sign(+|-) top0 top1 status act line. Плашка: text k who label goal conflict outcome ask done(1|0) card. Рамка: title acts (JSON [{"t":"Акт 1","h":"…"}]). Ружьё: name note kind. Персонаж: name want need lie tics note st(up|down|var). Пустое значение очищает поле.',
+  'do=gun &name=… [&kind=gun|run|fact &note] — ружьё, повтор или факт. do=mark &plate=ID &gun=ID &s=ЭТАП — отметить этап (gun: load remind fire; run: set call turn; fact: hint show hero). do=unmark &plate &gun.',
+  'do=char &name=… [&want &need &lie &tics &note &st] — персонаж.',
+  'do=link &a=ID &b=ID [&k=scene|thread &sense=therefore|but|meanwhile|flashback &type=rhyme|contrast|motif|ref|other &label] — связь.',
+  'do=del &id=ID — удалить (сцена — вместе с её плашками).',
+  '',
+  'ТЕКСТ СЦЕНЫ (сначала прочитайте сцену: нужна её версия rev)',
+  'do=text_set &ep &n &rev &p=НОМЕР &text=… — заменить абзац. Перенос строки внутри абзаца — \\n.',
+  'do=text_add &ep &n &rev &p=НОМЕР (0 — в начало) &text=… [&as=ремарка|имя|реплика] — вставить абзац после p; без as — как абзац p.',
+  'do=text_del &ep &n &rev &p=НОМЕР — удалить абзац.',
+  'Если сцену успели изменить, ответ «ошибка: версия» — перечитайте её. Форматирование внутри заменённого абзаца (курсив и т. п.) не сохраняется.',
+  '',
+  'ПРОВЕРКА И ОТКАТ',
+  'do=lint &ep &n — проходы по тексту для сцены: нейрошлак, канцелярит, повторы и прочее, с номерами абзацев.',
+  'do=undo — откатить последний заход нейросети (доску и текст). do=log — последние заходы.',
+  '',
+  'ПРАВИЛА: не трогайте элемент cfg-lint. Текст пишите в манере автора, без нейрошлака (см. do=lint).'
+].join('\n');
+
+// текст сценария нейросеть читает и правит, только если автор разрешил (по умолчанию — да)
+function aiTextOk_() { return PROPS.getProperty('BOARD_AI_TEXT') !== '0'; }
+function aiText_(s) { return ContentService.createTextOutput(String(s)).setMimeType(ContentService.MimeType.TEXT); }
+function aiId_(p) { return p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function aiApi_(prm) {
+  const auth = boardAuth_(prm);
+  if (!auth) return aiText_('ошибка: нет доступа — проверьте ключ (ai=…)');
+  const scope = scopeOf_(prm.scope);
+  if (!scopeExists_(scope)) return aiText_('ошибка: нет такой редакции');
+  const cmd = String(prm.do || (prm.ops ? 'ops' : 'help'));
+  if (cmd === 'help') return aiText_(AI_HELP);
+  if (cmd === 'board') return aiText_(boardText_(scope, boardLoad_(scope), { ep: prm.ep, bare: 1, sceneN: aiSceneN_(scope) }) + '\n\n(команды: do=help)');
+  const textCmd = /^(scenes|scene|lint|text_)/.test(cmd) || (prm.ops && /"do"\s*:\s*"text_/.test(prm.ops));
+  if (textCmd && auth.who === 'ai' && !aiTextOk_()) return aiText_('ошибка: автор не разрешил нейросети текст сценария — доступна только доска');
+  if (cmd === 'scenes') return aiText_(aiScenes_(scope, prm.ep));
+  if (cmd === 'scene') return aiText_(aiSceneText_(scope, prm.ep, prm.n));
+  if (cmd === 'lint') return aiText_(aiLint_(scope, prm.ep, prm.n));
+  if (cmd === 'log') return aiText_(aiLogList_(scope));
+  if (cmd === 'undo') return aiText_(aiUndo_(scope, auth));
+  let ops;
+  if (prm.ops) { try { ops = JSON.parse(prm.ops); } catch (e) { return aiText_('ошибка: ops — не JSON'); } if (!Array.isArray(ops)) ops = [ops]; }
+  else ops = [prm];
+  if (ops.length > 60) return aiText_('ошибка: не больше 60 команд за раз');
+  const done = [], entry = { t: Date.now(), board: {}, text: [] };
+  {
+    for (let i = 0; i < ops.length; i++) {
+      const r = aiOp_(scope, ops[i] || {}, entry);
+      if (r.err) { done.push((ops.length > 1 ? (i + 1) + ': ' : '') + 'ошибка: ' + r.err + (i < ops.length - 1 ? ' — остальные команды не выполнены' : '')); break; }
+      done.push((ops.length > 1 ? (i + 1) + ': ' : '') + r.ok);
+    }
+  }
+  if (Object.keys(entry.board).length || entry.text.length) { entry.what = done.join(' | ').slice(0, 300); aiLogPush_(scope, entry); }
+  return aiText_(done.join('\n'));
+}
+
+// ── доска: команды поверх обычной синхронизации (те же проверки и слияние) ──
+function aiBoardWrite_(scope, els, entry) {
+  const d = boardLoad_(scope);
+  els.forEach(function (e) { if (!(e.id in entry.board)) entry.board[e.id] = d.els[e.id] && !d.els[e.id].del ? d.els[e.id] : null; });
+  const now = Date.now();
+  const r = boardSync_({ ai: '', token: '', scope: scope, els: els.map(function (e) { return Object.assign({}, e, { u: now }); }), since: -1 }, true);
+  return r && r.ok;
+}
+const AI_FIELDS = {
+  card: { title: 1, place: 1, who: 'list', from: 1, to: 1, sign: 1, top0: 1, top1: 1, status: 1, act: 'num', line: 1, frame: 1 },
+  plate: { text: 1, k: 1, who: 1, label: 1, goal: 1, conflict: 1, outcome: 1, ask: 1, done: 'bool', card: 1 },
+  frame: { title: 1, acts: 'json', view: 1 },
+  gun: { name: 1, note: 1, kind: 1 },
+  char: { name: 1, want: 1, need: 1, lie: 1, tics: 1, note: 1, st: 1 },
+  link: { label: 1, sense: 1, type: 1 }
+};
+function aiVal_(kind, v) {
+  if (kind === 'list') return String(v || '').split(',').map(function (x) { return x.trim(); }).filter(String);
+  if (kind === 'num') return Number(v) || 0;
+  if (kind === 'bool') return v === '1' || v === 'true' || v === true || v === 1;
+  if (kind === 'json') { try { return JSON.parse(v); } catch (e) { return undefined; } }
+  return String(v == null ? '' : v).replace(/\\n/g, '\n');
+}
+function aiOp_(scope, o, entry) {
+  const c = String(o.do || '');
+  if (/^text_/.test(c)) return aiTextOp_(scope, c, o, entry);
+  const d = boardLoad_(scope), get = function (id) { const e = d.els[String(id || '')]; return e && !e.del ? e : null; };
+  const write = function (els) { return aiBoardWrite_(scope, els, entry); };
+  if (c === 'card') {
+    const f = get(o.frame);
+    if (!f || f.t !== 'frame') return { err: 'нет рамки ' + (o.frame || '(frame=…)') + ' — id рамок есть в do=board' };
+    const cards = Object.keys(d.els).map(function (k) { return d.els[k]; }).filter(function (e) { return !e.del && e.t === 'card' && e.frame === f.id; }).sort(function (a, b) { return (a.x || 0) - (b.x || 0); });
+    const ref = o.after ? get(o.after) : cards[cards.length - 1];
+    const x = ref ? (ref.x || 0) + (ref.w || 264) + 36 : (f.x || 0) + 40, y = ref ? (ref.y || 0) : (f.y || 0) + 90;
+    const shift = o.after && ref ? cards.filter(function (e) { return (e.x || 0) > (ref.x || 0); }).map(function (e) { return Object.assign({}, e, { x: (e.x || 0) + 300 }); }) : [];
+    const card = { id: aiId_('c'), t: 'card', x: Math.round(x), y: Math.round(y), w: 264, frame: f.id, title: String(o.title || ''), status: 'idea', order: [] };
+    Object.keys(AI_FIELDS.card).forEach(function (k) { if (o[k] != null && k !== 'frame') { const v = aiVal_(AI_FIELDS.card[k], o[k]); if (v !== undefined) card[k] = v; } });
+    write(shift.concat([card]));
+    return { ok: 'сцена [' + card.id + '] «' + card.title + '»' };
+  }
+  if (c === 'plate') {
+    const cd = get(o.card);
+    if (!cd || cd.t !== 'card') return { err: 'нет сцены ' + (o.card || '(card=…)') };
+    const k = String(o.k || 'desc');
+    if (!/^(desc|line|beat|gcd|q)$/.test(k)) return { err: 'k: desc, line, beat, gcd или q' };
+    const p = { id: aiId_('p'), t: 'plate', card: cd.id, k: k, text: aiVal_(1, o.text) };
+    ['who', 'label', 'goal', 'conflict', 'outcome', 'ask'].forEach(function (f) { if (o[f] != null) p[f] = aiVal_(1, o[f]); });
+    const order = (cd.order || []).filter(function (id) { return get(id); });
+    const at = o.after ? order.indexOf(String(o.after)) : -1;
+    if (o.after && at < 0) return { err: 'плашки ' + o.after + ' нет в этой сцене' };
+    order.splice(at < 0 ? order.length : at + 1, 0, p.id);
+    write([p, Object.assign({}, cd, { order: order })]);
+    return { ok: 'плашка [' + p.id + '] в сцене «' + (cd.title || '') + '»' };
+  }
+  if (c === 'set') {
+    const e = get(o.id);
+    if (!e) return { err: 'нет элемента ' + (o.id || '(id=…)') };
+    if (e.t === 'cfg') return { err: 'cfg-lint не трогаем' };
+    const F = AI_FIELDS[e.t] || {}, x = Object.assign({}, e), changed = [];
+    Object.keys(o).forEach(function (k) {
+      if (k === 'do' || k === 'id' || k === 'ai' || k === 'scope' || k === 'action' || k === 'ops') return;
+      if (!F[k]) return;
+      const v = aiVal_(F[k], o[k]);
+      if (v === undefined) return;
+      if (v === '' || (Array.isArray(v) && !v.length)) delete x[k]; else x[k] = v;
+      changed.push(k);
+    });
+    if (!changed.length) return { err: 'нечего менять: у ' + e.t + ' есть поля ' + Object.keys(F).join(', ') };
+    const els = [x];
+    if (e.t === 'plate' && changed.indexOf('card') >= 0 && x.card !== e.card) {
+      const from = get(e.card), to = get(x.card);
+      if (!to || to.t !== 'card') return { err: 'нет сцены ' + x.card };
+      if (from) els.push(Object.assign({}, from, { order: (from.order || []).filter(function (id) { return id !== e.id; }) }));
+      els.push(Object.assign({}, to, { order: (to.order || []).filter(function (id) { return id !== e.id; }).concat(e.id) }));
+    }
+    write(els);
+    return { ok: 'изменено: ' + changed.join(', ') };
+  }
+  if (c === 'gun' || c === 'char') {
+    if (!o.name) return { err: 'нужно name=…' };
+    const g = { id: aiId_(c === 'gun' ? 'g' : 'h'), t: c, name: String(o.name) };
+    Object.keys(AI_FIELDS[c]).forEach(function (k) { if (o[k] != null && k !== 'name') g[k] = aiVal_(1, o[k]); });
+    if (c === 'gun' && !/^(gun|run|fact)$/.test(g.kind || 'gun')) return { err: 'kind: gun, run или fact' };
+    write([g]);
+    return { ok: (c === 'gun' ? 'ружьё' : 'персонаж') + ' [' + g.id + '] «' + g.name + '»' };
+  }
+  if (c === 'mark' || c === 'unmark') {
+    const p = get(o.plate), g = get(o.gun);
+    if (!p || p.t !== 'plate') return { err: 'нет плашки ' + (o.plate || '') };
+    if (!g || g.t !== 'gun') return { err: 'нет ружья ' + (o.gun || '') };
+    const ST = { gun: ['load', 'remind', 'fire'], run: ['set', 'call', 'turn'], fact: ['hint', 'show', 'hero'] }[g.kind || 'gun'];
+    let marks = (p.marks || []).filter(function (m) { return m.g !== g.id; });
+    if (c === 'mark') { if (ST.indexOf(o.s) < 0) return { err: 'этап s: ' + ST.join(', ') }; marks.push({ g: g.id, s: o.s }); }
+    write([Object.assign({}, p, { marks: marks })]);
+    return { ok: c === 'mark' ? 'отмечено: ' + o.s : 'отметка снята' };
+  }
+  if (c === 'link') {
+    const a = get(o.a), b = get(o.b);
+    if (!a || !b) return { err: 'нужны существующие a и b' };
+    const l = { id: aiId_('l'), t: 'link', a: a.id, b: b.id, k: o.k === 'thread' ? 'thread' : (o.k || (a.t === 'card' && b.t === 'card' ? 'scene' : 'thread')) };
+    if (o.sense) l.sense = String(o.sense); if (o.type) l.type = String(o.type); if (o.label) l.label = String(o.label);
+    write([l]);
+    return { ok: 'связь [' + l.id + ']' };
+  }
+  if (c === 'del') {
+    const e = get(o.id);
+    if (!e) return { err: 'нет элемента ' + (o.id || '') };
+    if (e.t === 'cfg') return { err: 'cfg-lint не трогаем' };
+    const ids = [e.id];
+    Object.keys(d.els).forEach(function (k) { const x = d.els[k]; if (x.del) return; if (e.t === 'card' && x.t === 'plate' && x.card === e.id) ids.push(k); if (x.t === 'link' && (x.a === e.id || x.b === e.id)) ids.push(k); });
+    const els = ids.map(function (id) { return { id: id, del: 1 }; });
+    if (e.t === 'plate' && get(e.card)) { const cd = get(e.card); els.push(Object.assign({}, cd, { order: (cd.order || []).filter(function (id) { return id !== e.id; }) })); }
+    write(els);
+    return { ok: 'удалено: ' + ids.length };
+  }
+  return { err: 'неизвестная команда «' + c + '» — список: do=help' };
+}
+
+// ── текст сценария: сцены как список абзацев ──
+function aiEp_(store, ep) { const k = String(ep || ''); return /^\d{1,3}$/.test(k) && store.episodes[k] ? store.episodes[k] : null; }
+function aiSceneN_(scope) {
+  let store = null;
+  return function (ep, sid) {
+    store = store || readScope_(scope);
+    const e = aiEp_(store, ep); if (!e) return 0;
+    for (let i = 0; i < e.scenes.length; i++) if (String(e.scenes[i].html).indexOf('data-sid="' + sid + '"') >= 0) return i + 1;
+    return 0;
+  };
+}
+function aiStrip_(h) {
+  return String(h).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/[ \t]+\n/g, '\n').trim();
+}
+function aiEsc_(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br>'); }
+// абзацы сцены: элементы первого уровня внутри каждого <div class="block">
+function aiParas_(html) {
+  const VOID = { br: 1, img: 1, hr: 1, wbr: 1, input: 1, meta: 1, link: 1, source: 1 };
+  const re = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(\/?)>/g, out = [];
+  let m, depth = 0, inBlock = -1, start = -1;
+  while ((m = re.exec(html))) {
+    const close = !!m[1], tag = m[2].toLowerCase(), self = !!m[3] || VOID[tag];
+    if (!close) {
+      if (inBlock >= 0 && depth === inBlock + 1 && start < 0) start = m.index;
+      if (inBlock < 0 && tag === 'div' && /class="[^"]*\bblock\b/.test(m[0])) inBlock = depth;
+      if (!self) depth++;
+      else if (inBlock >= 0 && depth === inBlock + 1 && start === m.index) { out.push({ s: start, e: re.lastIndex }); start = -1; }
+    } else {
+      depth--;
+      if (inBlock >= 0 && depth === inBlock + 1 && start >= 0) { out.push({ s: start, e: re.lastIndex }); start = -1; }
+      else if (inBlock >= 0 && depth === inBlock) inBlock = -1;
+    }
+  }
+  return out.map(function (p) {
+    const h = html.slice(p.s, p.e), open = (h.match(/^<[^>]+>/) || [''])[0], cls = (open.match(/class="([^"]*)"/) || [, ''])[1];
+    return { s: p.s, e: p.e, html: h, open: open, cls: cls, text: aiStrip_(h) };
+  });
+}
+const AI_KIND = { 'action-line': 'ремарка', name: 'имя', 'dialogue-line': 'реплика', plaque: 'табличка', parenthetical: 'ремарка в скобках' };
+function aiKind_(cls) { const k = String(cls).split(/\s+/).filter(function (c) { return AI_KIND[c]; })[0]; return k ? AI_KIND[k] : (cls || 'абзац'); }
+function aiNumbered_(paras) { const out = []; paras.forEach(function (p, i) { if (p.text) out.push({ n: out.length + 1, i: i, p: p }); }); return out; }
+function aiScenes_(scope, ep) {
+  const e = aiEp_(readScope_(scope), ep);
+  if (!e) return 'ошибка: нет эпизода ' + (ep || '(ep=…)');
+  return 'Эпизод ' + ep + (e.name ? ' «' + e.name + '»' : '') + ', версия текста rev=' + e.rev + ', сцен: ' + e.scenes.length + '\n' +
+    e.scenes.map(function (s, i) {
+      const t = aiStrip_((String(s.html).match(/<h2[^>]*>([\s\S]*?)<\/h2>/) || [, ''])[1]), l = aiStrip_((String(s.html).match(/class="scene-label"[^>]*>([\s\S]*?)<\/div>/) || [, ''])[1]);
+      return (i + 1) + '. ' + (l ? '«' + l + '» ' : '') + (t || s.title || '(без заголовка)') + ' — абзацев: ' + aiNumbered_(aiParas_(String(s.html))).length;
+    }).join('\n');
+}
+function aiSceneText_(scope, ep, n) {
+  const e = aiEp_(readScope_(scope), ep), k = Number(n);
+  if (!e) return 'ошибка: нет эпизода ' + (ep || '(ep=…)');
+  const s = e.scenes[k - 1];
+  if (!s) return 'ошибка: в эпизоде ' + ep + ' сцены 1–' + e.scenes.length;
+  const h = String(s.html), t = aiStrip_((h.match(/<h2[^>]*>([\s\S]*?)<\/h2>/) || [, ''])[1]);
+  return 'Эпизод ' + ep + ', сцена ' + k + ' из ' + e.scenes.length + ', rev=' + e.rev + '\n' + (t ? '# ' + t + '\n' : '') +
+    aiNumbered_(aiParas_(h)).map(function (x) { const kd = aiKind_(x.p.cls); return x.n + (kd === 'ремарка' ? '' : ' (' + kd + ')') + ': ' + x.p.text.replace(/\n/g, '\\n'); }).join('\n');
+}
+function aiTextOp_(scope, c, o, entry) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(25000);
+  try { return aiTextOp0_(scope, c, o, entry); } finally { lock.releaseLock(); }
+}
+function aiTextOp0_(scope, c, o, entry) {
+  const store = readScope_(scope), e = aiEp_(store, o.ep), k = Number(o.n);
+  if (!e) return { err: 'нет эпизода ' + (o.ep || '(ep=…)') };
+  if (!e.scenes[k - 1]) return { err: 'в эпизоде ' + o.ep + ' сцены 1–' + e.scenes.length };
+  if (String(o.rev) !== String(e.rev)) return { err: 'версия: текст эпизода сейчас rev=' + e.rev + ' — перечитайте сцену (do=scene)' };
+  const html = String(e.scenes[k - 1].html), list = aiNumbered_(aiParas_(html)), p = Number(o.p);
+  const at = list[p - 1];
+  if (c !== 'text_add' || p > 0) { if (!at) return { err: 'в сцене абзацы 1–' + list.length }; }
+  const text = aiVal_(1, o.text).trim();
+  let out;
+  if (c === 'text_set') {
+    if (!text) return { err: 'пустой text — для удаления есть text_del' };
+    out = html.slice(0, at.p.s) + at.p.open + aiEsc_(text) + '</' + (at.p.open.match(/^<([a-zA-Z0-9]+)/) || [, 'div'])[1] + '>' + html.slice(at.p.e);
+  } else if (c === 'text_add') {
+    if (!text) return { err: 'нужен text' };
+    const AS = { 'ремарка': 'action-line', 'имя': 'name', 'реплика': 'dialogue-line' };
+    const ref = at || list[0];
+    const cls = o.as ? AS[o.as] : (ref ? ref.p.cls : 'action-line');
+    if (!cls) return { err: 'as: ремарка, имя или реплика' };
+    const piece = '<div class="action-line"><br></div><div class="' + cls.replace(/"/g, '') + '">' + aiEsc_(text) + '</div>';
+    if (at) out = html.slice(0, at.p.e) + piece + html.slice(at.p.e);
+    else if (ref) out = html.slice(0, ref.p.s) + '<div class="' + cls + '">' + aiEsc_(text) + '</div><div class="action-line"><br></div>' + html.slice(ref.p.s);
+    else { const bi = html.search(/<div class="block"[^>]*>/); if (bi < 0) return { err: 'в сцене нет текстового блока' }; const bo = html.indexOf('>', bi) + 1; out = html.slice(0, bo) + '<div class="' + cls + '">' + aiEsc_(text) + '</div>' + html.slice(bo); }
+  } else if (c === 'text_del') {
+    const all = aiParas_(html), nx = all[at.i + 1];
+    const end = nx && !nx.text ? nx.e : at.p.e;
+    out = html.slice(0, at.p.s) + html.slice(end);
+  } else return { err: 'команды текста: text_set, text_add, text_del' };
+  out = cleanHtml_(out);
+  entry.text.push({ ep: String(o.ep), n: k, before: html, base: e.rev, rev: e.rev + 1 });
+  e.scenes[k - 1].html = out;
+  e.rev++; e.updatedAt = Date.now();
+  writeScope_(scope, store);
+  // следующая команда в этом же заходе — уже по новой версии
+  entry.text.forEach(function (x) { if (x.ep === String(o.ep)) x.rev = e.rev; });
+  return { ok: (c === 'text_set' ? 'абзац ' + p + ' заменён' : c === 'text_add' ? 'абзац добавлен после ' + p : 'абзац ' + p + ' удалён') + ', теперь rev=' + e.rev };
+}
+
+// ── журнал заходов и откат ──
+function aiLogFile_(scope, create) {
+  const key = 'AI_LOG_' + boardKey_(scope), id = PROPS.getProperty(key);
+  if (id) { try { const f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  if (!create) return null;
+  const f = storeFolder_().createFile(boardName_(scope) + ' — журнал нейросети.json', '[]', 'application/json');
+  PROPS.setProperty(key, f.getId());
+  return f;
+}
+function aiLog_(scope) { const f = aiLogFile_(scope, false); if (!f) return []; try { return JSON.parse(f.getBlob().getDataAsString('UTF-8')) || []; } catch (e) { return []; } }
+function aiLogPush_(scope, entry) {
+  const list = aiLog_(scope);
+  list.push(entry);
+  while (list.length > 30 || (list.length > 1 && JSON.stringify(list).length > 4e6)) list.shift();
+  aiLogFile_(scope, true).setContent(JSON.stringify(list));
+}
+function aiLogList_(scope) {
+  const list = aiLog_(scope).filter(function (x) { return !x.undone; });
+  if (!list.length) return 'журнал пуст';
+  return list.slice(-10).reverse().map(function (x) { return new Date(x.t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC — ' + (x.what || ''); }).join('\n');
+}
+function aiUndo_(scope, auth) {
+  const list = aiLog_(scope);
+  let i = list.length - 1;
+  while (i >= 0 && list[i].undone) i--;
+  if (i < 0) return 'откатывать нечего';
+  const x = list[i], msg = [];
+  {
+    if (x.text && x.text.length) {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+      try {
+      const store = readScope_(scope);
+      const eps = {};
+      x.text.forEach(function (t) { eps[t.ep] = t.rev; });
+      const moved = Object.keys(eps).filter(function (ep) { const e = aiEp_(store, ep); return !e || e.rev !== eps[ep]; });
+      if (moved.length) return 'ошибка: текст эпизода ' + moved.join(', ') + ' правили после нейросети — откатите вручную через «историю»';
+      x.text.slice().reverse().forEach(function (t) { const e = aiEp_(store, t.ep); e.scenes[t.n - 1].html = t.before; });
+      Object.keys(eps).forEach(function (ep) {
+        const e = aiEp_(store, ep); e.rev++; e.updatedAt = Date.now();
+        // предыдущий заход по этому эпизоду снова можно откатить: текст вернулся к его состоянию
+        const base = Math.min.apply(null, x.text.filter(function (t) { return t.ep === ep; }).map(function (t) { return t.base; }));
+        for (let j = i - 1; j >= 0; j--) {
+          if (list[j].undone || !(list[j].text || []).some(function (t) { return t.ep === ep; })) continue;
+          list[j].text.forEach(function (t) { if (t.ep === ep && t.rev === base) t.rev = e.rev; });
+          break;
+        }
+      });
+      writeScope_(scope, store);
+      msg.push('текст: ' + x.text.length + ' правок');
+      } finally { lock.releaseLock(); }
+    }
+    const ids = Object.keys(x.board || {});
+    if (ids.length) {
+      const now = Date.now();
+      boardSync_({ scope: scope, since: -1, els: ids.map(function (id) { const old = x.board[id]; return old ? Object.assign({}, old, { u: now }) : { id: id, del: 1, u: now }; }) }, true);
+      msg.push('доска: ' + ids.length + ' элементов');
+    }
+    x.undone = Date.now();
+    aiLogFile_(scope, true).setContent(JSON.stringify(list));
+  }
+  return 'откачено: «' + String(x.what || '').slice(0, 120) + '» — ' + msg.join(', ');
+}
+
+// ── Проходы по тексту для нейросети: те же правила, что на сайте ──
+function lintCore_(c) {
+  const parseWords = function (list) { return (list || []).map(function (s) { return String(s).trim(); }).filter(Boolean).map(function (s) { const m = s.split(/\s+[—–-]\s+/); return { w: m[0].trim(), h: m.slice(1).join(' — ').trim() }; }).filter(function (x) { return x.w.length >= 2 && x.w.length <= 60; }); };
+  const own = function () { return Array.isArray(c.words) ? parseWords(c.words) : []; };
+  const docWords = function () { return (c.docWords || []).filter(function (x) { return x && x.w; }); };
+  // LINT-CORE-GEN:BEGIN — не править руками: копия из js/lint.js (tools/sync-lint.py)
+  const L = '\\p{L}\\p{N}';
+  const W = src => new RegExp('(?<![' + L + '])(?:' + src + ')(?![' + L + '])', 'giu');
+  const ADJ = '[\\p{L}-]{2,}(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими)';
+  const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? b : c;
+  const all = (t, re, hint) => { const out = []; re.lastIndex = 0; for (const m of t.matchAll(re)) out.push({ s: m.index, e: m.index + m[0].length, h: typeof hint === 'function' ? hint(m) : hint }); return out; };
+  const SLAG = [
+    [W('почти'), '«почти» — штамп: скажите точно или уберите'],
+    [W('ровно'), '«ровно» — штамп-уточнение'],
+    [W('форм(?:а|ы|е|у|ой|ою|ам|ами|ах)'), '«форма» — звучит как нейросеть: назовите, что именно видно'],
+    [W('чуж(?:ой|ого|ому|им|ом|ая|ую|ие|их|ими)\\s+(?:звук|голос)\\p{L}*'), '«чужой звук / голос» — штамп'],
+    [W('(?:пере)?со(?:бир|бра|бер)\\p{L}*'), '«собирать» в смысле «конструировать»? Скажите проще'],
+    [W('сид(?:ит|ят|ел|ела|ели)'), '«сидит» — если не буквально (в нём сидит страх), замените живым глаголом'],
+    [W('замира\\p{L}*|замер(?:ла|ли|ло)?'), '«замирает» — реакция по умолчанию: что персонаж делает на самом деле?'],
+    [W('уход(?:ит|ят)|уш(?:ёл|ла|ли|ло)'), '«уходит» — в прямом ли смысле? (из него уходит напряжение — штамп)'],
+    [W('(?:долго|так и|стоит и|сидит и|молча)\\s+смотр\\p{L}*'), 'пустая пауза-взгляд: замените живым действием'],
+    [W('на\\s+(?:пол\\s?шага|пол\\s?тона|такт)'), '«на полшага / полтона / такт» — штамп-мера']
+  ];
+  const RULES = [
+    // описания
+    { id: 'long', g: 'Описания', name: 'Длинные описания', d: 'абзац описания длиннее 320 знаков — примерно 4 строки',
+      why: 'Зритель видит кадр за секунды; длинный абзац читается как проза и тормозит темп. Делите на кадры: один абзац — одно, что видно.',
+      ex: ['Комната маленькая и тесная, заставлена мебелью, обои старые, на полу ковёр, у окна письменный стол, а на столе стоит монитор…', 'Тесная комната. У окна стол, на нём пузатый монитор.'],
+      find(t, c) { return c.kind === 'desc' && t.length > 320 ? [{ s: 0, e: t.length, h: 'описание на ' + t.length + ' знаков — разбейте на кадры или сократите' }] : []; } },
+    { id: 'nounlist', g: 'Описания', name: '«Предмет. Перечень признаков»', d: 'короткое предложение из одного-двух слов, за ним — предложение из одних прилагательных через запятую',
+      why: 'Механический приём: сначала назвать, потом перечислить. Встройте признак в действие или оставьте один, самый говорящий.',
+      ex: ['Батарея. Чугунная, секционная, горячая.', 'Под окном жарит чугунная батарея — на ней сохнут носки.'],
+      find(t) {
+        const re = new RegExp('(?:^|[.!?…]\\s+)([\\p{Lu}][\\p{L}-]*(?:\\s[\\p{L}-]+)?)(?:\\.{1,3}|…)\\s+(' + ADJ + '(?:,\\s+' + ADJ + ')+)(?=\\s*[.!?…])', 'giu');
+        const out = [];
+        for (const m of t.matchAll(re)) { const s = m.index + m[0].indexOf(m[1]); out.push({ s, e: m.index + m[0].length, h: '«' + m[1] + '» и следом перечень признаков — встройте признак в действие' }); }
+        return out;
+      } },
+    { id: 'epith', g: 'Описания', name: 'Цепочки эпитетов', d: 'три и больше прилагательных подряд через запятую',
+      why: 'Перечень эпитетов размывает картинку: ни один не запоминается. Оставьте один точный или замените действием.',
+      ex: ['Серый, тяжёлый, мокрый снег.', 'Мокрый снег липнет к стеклу.'],
+      find(t) { return all(t, W(ADJ + '(?:,\\s+' + ADJ + ')+(?:,\\s+' + ADJ + '|,?\\s+и\\s+' + ADJ + ')'), 'цепочка эпитетов — оставьте один точный'); } },
+    { id: 'metaphor', g: 'Описания', name: 'Формула «X — это Y»', d: 'метафора через «— это»; отмечается, если в сцене таких две и больше',
+      why: 'Когда каждый образ сведён к «X — это Y», приём становится заметен и однообразен. Меняйте приёмы, длину и степень подробности.',
+      ex: ['Кухня — это штаб. Подъезд — это граница.', 'На кухне Тихон раскладывает карту двора, как на военном совете.'],
+      min: 2,
+      find(t) { return all(t, /[\p{L}»")]\s+[—–-]\s+это\s+[\p{L}]+/giu, 'ещё одно «X — это Y» — смените приём'); } },
+    // реплики
+    { id: 'expo', g: 'Реплики', name: 'Экспозиция в лоб', d: '«как ты знаешь», «помнишь, как…», «ты же мой брат» — в репликах',
+      why: 'Герой сообщает собеседнику то, что тот и так знает, — это говорит автор зрителю. Дайте сведения через конфликт, действие или деталь.',
+      ex: ['— Как ты знаешь, я твой брат и вчера остался без работы.', '— Ты опять в пижаме в два часа дня? — Отстань, я теперь свободный человек.'],
+      find(t, c) { return c.kind !== 'dlg' ? [] : all(t, W('как (?:ты|вы) (?:знаешь|знаете|помнишь|помните)|как (?:тебе|вам) известно|помнишь,? как|ты же (?:мой|моя|мне)|ты ведь (?:знаешь|помнишь)|как мы (?:оба|обе|все) знаем|я же (?:твой|твоя)'), 'собеседник это и так знает — это сообщение зрителю'); } },
+    { id: 'addr', g: 'Реплики', name: 'Обращение по имени', d: 'реплика начинается или кончается именем собеседника; отмечается, если в сцене таких три и больше',
+      why: 'В жизни мы редко зовём по имени того, с кем говорим. Частые обращения звучат как подсказка зрителю, кто есть кто.',
+      ex: ['— Антон, ты где? — Здесь, Глеб.', '— Ты где? — Здесь.'],
+      min: 3,
+      find(t, c) {
+        if (c.kind !== 'dlg' || !c.names || !c.names.size) return [];
+        const out = [], a = t.match(/^\s*[—–-]?\s*([\p{Lu}][\p{L}]+)(?=,)/u), b = t.match(/,\s*([\p{Lu}][\p{L}]+)\s*[.!?…]+\s*$/u);
+        if (a && c.names.has(a[1].toLowerCase())) { const s = t.indexOf(a[1]); out.push({ s, e: s + a[1].length, h: 'обращение «' + a[1] + '» — в живой речи редко' }); }
+        if (b && c.names.has(b[1].toLowerCase())) { const s = t.lastIndexOf(b[1]); out.push({ s, e: s + b[1].length, h: 'обращение «' + b[1] + '» — в живой речи редко' }); }
+        return out;
+      } },
+    { id: 'paren', g: 'Реплики', name: 'Ремарки в скобках', d: 'интонации и паузы в скобках: (сухо), (пауза). Пометки при имени вроде «(ЗА КАДРОМ)» и заглавные пометки не считаются',
+      why: 'Ремарка-интонация подсказывает актёру то, что должно быть слышно из самих слов. Если без неё смысл теряется, перепишите реплику или дайте действие.',
+      ex: ['ГЛЕБ: (сухо) Спасибо.', 'Глеб отворачивается к плите. ГЛЕБ: Спасибо.'],
+      find(t, c) { if (c.kind === 'name') return []; return all(t, /\([^()\n]{1,60}\)/g, 'ремарка в скобках — передайте действием или словами').filter(x => { const v = t.slice(x.s, x.e); return v !== v.toUpperCase(); }); } },
+    // слова
+    { id: 'slag', g: 'Слова', name: 'Нейрошлак', d: 'слова-штампы из шпаргалки, ваши собственные и из документа-шпаргалки',
+      why: 'Эти слова звучат как текст по умолчанию — гладко и ни о чём. Замените конкретным действием или деталью.',
+      ex: ['Он почти улыбается и долго смотрит в окно.', 'Он прячет улыбку в чашку.'],
+      find(t) {
+        const out = [];
+        SLAG.forEach(([re, h]) => out.push(...all(t, re, h)));
+        own().concat(docWords()).forEach(x => out.push(...all(t, W(escRe(x.w)), '«' + x.w + '»' + (x.h ? ' — ' + x.h : ' — из вашей шпаргалки'))));
+        return out.sort((a, b) => a.s - b.s);
+      } },
+    { id: 'amp', g: 'Слова', name: 'Усилители и «вдруг»', d: '«очень», «совсем», «буквально», «просто», «вдруг», «внезапно»…',
+      why: 'Усилитель обещает силу, которой нет в самих словах; «вдруг» сообщает о неожиданности вместо того, чтобы её устроить.',
+      ex: ['Он очень устал и вдруг засыпает.', 'Он засыпает посреди фразы.'],
+      find(t) { return all(t, W('очень|совсем|буквально|просто|вдруг|внезапно|абсолютно|совершенно|невероятно|крайне|ужасно'), m => '«' + m[0].toLowerCase() + '» — уберите или покажите силу делом'); } },
+    { id: 'lazy', g: 'Слова', name: 'Ленивые глаголы', d: '«начинает», «принимается», «пытается», «продолжает»; наречие при слабом глаголе («медленно поворачивается», «тихо говорит»)',
+      why: 'На экране действие либо происходит, либо нет: «начинает делать» — это просто «делает». Наречие при слабом глаголе заменяется точным глаголом.',
+      ex: ['Антон начинает медленно поворачиваться.', 'Антон оборачивается.'],
+      find(t) {
+        return all(t, W('начина(?:ет|ют|л|ла|ли)|приним(?:ается|аются|ался|алась)|пыта(?:ется|ются|лся|лась|лись)|продолжа(?:ет|ют|л|ла)'), m => '«' + m[0].toLowerCase() + '» — пусть просто делает')
+          .concat(all(t, W('(?:тихо|медленно|быстро|громко|осторожно|спокойно|нервно|задумчиво|неуверенно|уверенно|грустно|весело|устало|тяжело)\\s+(?:говор|смотр|ид[её]т|идут|повора[чж]|поверн|произн|ответ|кива|кивн|улыба|улыбн|вздых|вздохн|сад|сел|вста|двига|гляд|оборач|оберн)\\p{L}*'), 'наречие при глаголе — найдите точный глагол')).sort((a, b) => a.s - b.s);
+      } },
+    { id: 'kanc', g: 'Слова', name: 'Канцелярит', d: '«является», «осуществляет», «данный», «в связи с»…; три слова на «-ание / -ение» рядом',
+      why: 'Казённые обороты убивают голос — и в описании, и в реплике (если это не нарочная речь персонажа-чиновника).',
+      ex: ['Данный монитор является старым.', 'Монитор старый — пузатый, ещё с кинескопом.'],
+      find(t) {
+        const out = all(t, W('явля(?:ется|ются|лся|лась)|осуществля\\p{L}*|данн(?:ый|ая|ое|ые|ого|ой|ом|ых|ую)|в связи с|в целях|в рамках|имеет место|производ(?:ит|ят)|в настоящее время|на сегодняшний день|в процессе'), m => '«' + m[0].toLowerCase() + '» — канцелярит');
+        const ws = [...t.matchAll(/[\p{L}]+/gu)], nom = w => /(?:ани|ени)(?:е|я|ю|ем|и|й|ями|ях)$/iu.test(w);
+        for (let i = 0; i < ws.length; i++) {
+          if (!nom(ws[i][0])) continue;
+          const win = ws.slice(i, i + 6).filter(m => nom(m[0]));
+          if (win.length >= 3) { const last = win[win.length - 1]; out.push({ s: ws[i].index, e: last.index + last[0].length, h: 'три отглагольных существительных рядом — перестройте через глагол' }); i = ws.indexOf(last); }
+        }
+        return out.sort((a, b) => a.s - b.s);
+      } },
+    // ритм
+    { id: 'rep', g: 'Ритм', name: 'Одно слово дважды', d: 'одно и то же слово (или однокоренное) дважды в пределах 15 слов одного абзаца',
+      why: 'Невольный повтор слышен и выглядит небрежно. Нарочный повтор — приём; его отметьте «нарочно».',
+      ex: ['Монитор стоит у окна. Монитор гудит.', 'Монитор стоит у окна и гудит.'],
+      find(t) {
+        const out = [], seen = [];
+        let wi = 0;
+        for (const m of t.matchAll(/[\p{L}]+/gu)) {
+          wi++;
+          if (m[0].length < 5) continue;
+          const st = m[0].toLowerCase().replace(/ё/g, 'е').slice(0, 5);
+          const prev = seen.find(x => x.st === st && wi - x.wi <= 15);
+          if (prev) {
+            const gap = wi - prev.wi - 1, same = prev.w.toLowerCase() === m[0].toLowerCase();
+            out.push({ s: m.index, e: m.index + m[0].length, w: st, marks: [[prev.i, prev.i + prev.w.length], [m.index, m.index + m[0].length]],
+              h: (same ? '«' + m[0].toLowerCase() + '» дважды' : '«' + prev.w.toLowerCase() + '» и «' + m[0].toLowerCase() + '» — один корень') + (gap ? ' через ' + gap + ' ' + plural(gap, 'слово', 'слова', 'слов') : ' подряд') + ': замените одно или перестройте фразу' });
+            seen.splice(seen.indexOf(prev), 1);
+          } else seen.push({ st, i: m.index, wi, w: m[0] });
+        }
+        return out;
+      } },
+    { id: 'anaph', g: 'Ритм', name: 'Одинаковые начала', d: 'три предложения подряд начинаются одним словом («Он… Он… Он…») — в описаниях',
+      why: 'Невольная анафора делает ритм деревянным. Объедините действия или начните иначе.',
+      ex: ['Он встаёт. Он идёт к окну. Он открывает форточку.', 'Он встаёт, идёт к окну и распахивает форточку.'],
+      find() { return []; } },
+    { id: 'punct', g: 'Ритм', name: 'Многоточия и восклицания', d: '«!!», «?!» — всегда; многоточия и «!» — если их в сцене больше одного на 60 слов (и не меньше восьми)',
+      why: 'Знаки не добавляют чувства, которого нет в словах; частые многоточия делают речь вялой, восклицания — крикливой.',
+      ex: ['Ну... я не знаю... может быть!!', 'Ну, не знаю. Может быть.'],
+      find(t) {
+        return all(t, /[!?]{2,}|!\.\./g, 'двойной знак — оставьте один').map(x => Object.assign(x, { tag: 'hard' }))
+          .concat(all(t, /\.\.\.|…/g, 'многоточие — их в сцене много').map(x => Object.assign(x, { tag: 'ell' })))
+          .concat(all(t, /(?<![!?])!(?![!?.])/g, 'восклицание — их в сцене много').map(x => Object.assign(x, { tag: 'exc' })));
+      } }
+  ];
+  const RULE = Object.fromEntries(RULES.map(r => [r.id, r]));
+  function scan(text, ids, ctx) {
+    ctx = ctx || { kind: 'desc' };
+    const res = [];
+    RULES.forEach(r => {
+      if (ids && !ids.includes(r.id)) return;
+      r.find(text, ctx).forEach(h => res.push({ rule: r.id, start: h.s, end: h.e, hint: h.h, tag: h.tag, w: h.w || text.slice(h.s, h.e).toLowerCase().replace(/\s+/g, ' ').slice(0, 60), marks: h.marks || [[h.s, h.e]] }));
+    });
+    return res;
+  }
+  // LINT-CORE-GEN:END
+  return { RULES: RULES, RULE: RULE, scan: scan, plural: plural };
+}
+function aiLint_(scope, ep, n) {
+  const e = aiEp_(readScope_(scope), ep), k = Number(n);
+  if (!e) return 'ошибка: нет эпизода ' + (ep || '(ep=…)');
+  const sc = e.scenes[k - 1];
+  if (!sc) return 'ошибка: в эпизоде ' + ep + ' сцены 1–' + e.scenes.length;
+  const d = boardLoad_(scope), cf = (d.els['cfg-lint'] && !d.els['cfg-lint'].del && d.els['cfg-lint']) || {};
+  const core = lintCore_(cf), html = String(sc.html);
+  const sid = (html.match(/data-sid="([^"]+)"/) || [, 'i' + (k - 1)])[1];
+  const norm = function (s) { return String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); };
+  const kindOf = function (cls) { return /\bname\b/.test(cls) ? 'name' : /\bdialogue-line\b/.test(cls) ? 'dlg' : /\baction-line\b/.test(cls) ? 'desc' : 'other'; };
+  const list = aiNumbered_(aiParas_(html));
+  const names = new Set(list.filter(function (x) { return kindOf(x.p.cls) === 'name'; }).map(function (x) { return norm(x.p.text.replace(/\(.*?\)/g, '')).split(' ')[0]; }).filter(Boolean));
+  let hits = [], words = 0, who = '';
+  const starts = [];
+  list.forEach(function (x) {
+    const kind = kindOf(x.p.cls), t = x.p.text;
+    if (kind === 'name') who = norm(t.replace(/\(.*?\)/g, '')); else if (kind === 'desc') who = '';
+    words += (t.match(/[\p{L}]+/gu) || []).length;
+    core.scan(t, null, { kind: kind, names: names }).forEach(function (h) {
+      hits.push(Object.assign(h, { n: x.n, t: t, who: kind === 'dlg' ? who : '', fp: sid + '|' + norm(t.slice(Math.max(0, h.start - 20), h.end + 20)) }));
+    });
+    if (kind === 'desc') { const re = /(?:^|[.!?…]\s+)([\p{L}]+)/gu; let m; while ((m = re.exec(t))) starts.push({ w: norm(m[1]), s: m.index + m[0].length - m[1].length, e: m.index + m[0].length, n: x.n, t: t }); }
+    else starts.push(null);
+  });
+  for (let i = 2; i < starts.length; i++) {
+    const a = starts[i - 2], b = starts[i - 1], c = starts[i];
+    if (!a || !b || !c || a.w !== b.w || b.w !== c.w || a.w.length < 2) continue;
+    hits.push({ rule: 'anaph', start: c.s, end: c.e, hint: 'три предложения подряд начинаются с «' + c.w + '»', w: c.w, n: c.n, t: c.t, fp: sid + '|' + norm(c.t.slice(Math.max(0, c.s - 20), c.e + 20)) });
+    starts[i] = null;
+  }
+  const cnt = function (r, tag) { return hits.filter(function (h) { return h.rule === r && (!tag || h.tag === tag); }).length; };
+  const thr = Math.max(8, Math.round(words / 60));
+  hits = hits.filter(function (h) { const R = core.RULE[h.rule]; if (R && R.min && cnt(h.rule) < R.min) return false; if (h.rule === 'punct' && h.tag !== 'hard' && cnt('punct', h.tag) < thr) return false; return true; });
+  const ign = cf.ignore || [], doneRules = (cf.done || []).filter(function (x) { return String(x).indexOf(sid + ':') === 0; }).map(function (x) { return String(x).slice(sid.length + 1); });
+  hits = hits.filter(function (h) { return !ign.some(function (x) { return x && x.r === h.rule && (x.k === 'p' ? x.fp === h.fp : x.k === 'w' ? x.w === norm(h.w) : x.k === 'c' ? !!h.who && x.who === h.who : x.k === 's' ? x.sid === sid : false); }); });
+  if (!hits.length) return 'Эпизод ' + ep + ', сцена ' + k + ': проходы ничего не нашли.';
+  const out = ['Эпизод ' + ep + ', сцена ' + k + ', rev=' + e.rev + '. Находки по проходам (¶ — номер абзаца, как в do=scene):'];
+  core.RULES.forEach(function (R) {
+    const hs = hits.filter(function (h) { return h.rule === R.id; });
+    if (!hs.length) return;
+    out.push('', '## ' + R.name + ' (' + hs.length + ')' + (doneRules.indexOf(R.id) >= 0 ? ' — автор отметил проход пройденным' : '') + ' — ' + R.why);
+    hs.slice(0, 40).forEach(function (h) { out.push('¶' + h.n + ' «' + h.t.slice(h.start, h.end).slice(0, 80) + '» — ' + h.hint); });
+    if (hs.length > 40) out.push('… и ещё ' + (hs.length - 40));
+  });
+  return out.join('\n');
 }

@@ -6,6 +6,7 @@
 // произведения (на сервере), так что они одни на всех устройствах.
 (function () {
   'use strict';
+  // LINT-CORE:BEGIN — общее с сервером (tools/sync-lint.py)
   const L = '\\p{L}\\p{N}';
   const W = src => new RegExp('(?<![' + L + '])(?:' + src + ')(?![' + L + '])', 'giu');
   const ADJ = '[\\p{L}-]{2,}(?:ый|ий|ой|ая|яя|ое|ее|ые|ие|ую|юю|ого|его|ому|ему|ым|им|ых|их|ыми|ими)';
@@ -24,6 +25,7 @@
     [W('(?:долго|так и|стоит и|сидит и|молча)\\s+смотр\\p{L}*'), 'пустая пауза-взгляд: замените живым действием'],
     [W('на\\s+(?:пол\\s?шага|пол\\s?тона|такт)'), '«на полшага / полтона / такт» — штамп-мера']
   ];
+  // LINT-CORE:END
 
   // ── Где хранится настройка: в доске произведения (общая), до её загрузки — в браузере ──
   const cfg = () => { try { return (window.Board && window.Board.cfg && window.Board.cfg()) || {}; } catch (e) { return {}; } };
@@ -38,6 +40,7 @@
   };
   const docWords = () => (cfg().docWords || []).filter(x => x && x.w);
 
+  // LINT-CORE:BEGIN — правила; этот кусок копируется в backend/Code.gs (tools/sync-lint.py), чтобы нейросеть проверяла текст теми же правилами
   const RULES = [
     // описания
     { id: 'long', g: 'Описания', name: 'Длинные описания', d: 'абзац описания длиннее 320 знаков — примерно 4 строки',
@@ -160,6 +163,7 @@
     });
     return res;
   }
+  // LINT-CORE:END
   const HL = typeof Highlight === 'function' && window.CSS && CSS.highlights;
   const SKIP = '.bd-om, .bd-sbtn, .bd-gm, .sd-mark, .a-note, .dchip, .dc-pop, .rate-wrap, .bookmark-ribbon, script, style, [contenteditable="false"]';
   function textMap(el) {

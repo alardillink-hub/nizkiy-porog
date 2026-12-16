@@ -1823,11 +1823,20 @@
     const r = newKey ? { ok: true, on: true, at: Date.now() } : await apiPost({ action: 'board_ai', token: getToken(), op: 'status' }).catch(() => null);
     const box = $('.bd-ai', side);
     if (!box) return;
-    const url = API_URL + '?action=board&scope=' + encodeURIComponent(SCOPE) + '&ai=';
-    box.innerHTML = '<p class="bd-side-note">Отдельный ключ даёт нейросети читать и править только доски — не текст сценария, не настройки и не пароли. Нейросеть видит доску текстом (сцены, плашки, ружья и повторы, персонажей, связи) и пишет правки по инструкции в конце этого текста.</p>' +
-      (newKey ? '<p class="bd-side-note"><b>Ключ показывается один раз.</b> Скопируйте подсказку и отдайте нейросети.</p><textarea class="bd-ai-txt" readonly rows="6">' + esc('Доска моего сценария «' + (document.title || '') + '». Прочитай её по адресу:\n' + url + newKey + '\nВ конце текста — как вносить правки.') + '</textarea><button type="button" class="bd-pri" data-a="aicopy">скопировать подсказку</button>' :
+    const url = API_URL + '?action=ai&scope=' + encodeURIComponent(SCOPE) + '&ai=';
+    const txt = r && r.ok ? r.text !== false : true;
+    box.innerHTML = '<p class="bd-side-note">Отдельный ключ даёт нейросети работать с доской' + (txt ? ' и текстом сценария' : '') + ' короткими командами по ссылке — так это работает и в обычном чате. Настройки сайта и пароли ей недоступны. Каждый её заход записывается, и его можно откатить.</p>' +
+      (newKey ? '<p class="bd-side-note"><b>Ключ показывается один раз.</b> Скопируйте подсказку и отдайте нейросети.</p><textarea class="bd-ai-txt" readonly rows="6">' + esc('Мой сценарий «' + (document.title || '') + '» на сайте. Открой ссылку — там список команд, дальше работай по нему:\n' + url + newKey + '\nСначала читай (do=board, do=scene), правь короткими командами, после правок текста проверяй do=lint.') + '</textarea><button type="button" class="bd-pri" data-a="aicopy">скопировать подсказку</button>' :
         r && r.ok && r.on ? '<p class="bd-side-note">Ключ выдан ' + esc(new Date(r.at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })) + '. Новый ключ заменит старый.</p>' : '<p class="bd-side-note">Ключа сейчас нет.</p>') +
-      '<div class="bd-ai-a"><button type="button" class="bd-btn" data-a="ainew">' + (r && r.on ? 'выдать новый ключ' : 'выдать ключ') + '</button>' + (r && r.on ? '<button type="button" class="bd-btn bd-danger" data-a="airevoke">отозвать ключ</button>' : '') + '</div>';
+      '<label class="bd-ai-chk"><input type="checkbox" data-a="aitext"' + (txt ? ' checked' : '') + '> нейросеть может читать и править текст сценария</label>' +
+      '<div class="bd-ai-a"><button type="button" class="bd-btn" data-a="ainew">' + (r && r.on ? 'выдать новый ключ' : 'выдать ключ') + '</button>' + (r && r.on ? '<button type="button" class="bd-btn bd-danger" data-a="airevoke">отозвать ключ</button>' : '') + '</div>' +
+      '<h4 class="bd-ai-h">Что делала нейросеть</h4><pre class="bd-ai-log">загружаю…</pre><button type="button" class="bd-btn" data-a="aiundo">откатить последний заход</button>';
+    aiLog();
+  }
+  const aiCall = q => fetch(API_URL + '?action=ai&scope=' + encodeURIComponent(SCOPE) + '&token=' + encodeURIComponent(getToken()) + '&' + q).then(r => r.text()).catch(() => 'нет связи с сервером');
+  async function aiLog(msg) {
+    const t = await aiCall('do=log'), el = $('.bd-ai-log', side);
+    if (el) el.textContent = (msg ? msg + '\n\n' : '') + t;
   }
   function renderHelp() {
     side.innerHTML = sideHead('Как устроена доска') +
@@ -1878,6 +1887,8 @@
     if (a === 'gungo') { const p = get(b.dataset.p); if (p) { centerOn(p.card ? get(p.card) || p : p, Math.max(view.z, 0.85)); select(p.id); } }
     if (a === 'restore') restore(b.dataset.t, b);
     if (a === 'ainew') { b.disabled = true; const r = await apiPost({ action: 'board_ai', token: getToken(), op: 'new' }).catch(() => null); if (r && r.ok) renderAi(r.key); else { b.disabled = false; b.textContent = 'не вышло'; } }
+    if (a === 'aitext') { await apiPost({ action: 'board_ai', token: getToken(), op: 'text', on: b.checked }).catch(() => null); return; }
+    if (a === 'aiundo') { b.disabled = true; const t = await aiCall('do=undo'); b.disabled = false; aiLog(t); if (/^откачено/.test(t)) { sync(); if (/текст/.test(t)) toast('Текст сценария откачен — обновите страницу, если сцена открыта'); } return; }
     if (a === 'airevoke') { await apiPost({ action: 'board_ai', token: getToken(), op: 'revoke' }).catch(() => null); renderAi(); }
     if (a === 'aicopy') { const t = $('.bd-ai-txt', side); try { await navigator.clipboard.writeText(t.value); b.textContent = 'скопировано'; } catch (err) { t.select(); } }
   });
