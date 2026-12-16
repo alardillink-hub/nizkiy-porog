@@ -3752,7 +3752,7 @@ html.booted body > :not(#film-grain) { animation: boot-in 0.45s cubic-bezier(0.1
 @keyframes boot-in { from { opacity: 0; } }
 #title-screen .title-block, #title-screen .enter-block { transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
 /* уход с экрана произведений — весь экран гаснет, а не исчезает разом */
-#works-screen.ws-leaving { opacity: 0; transition-delay: 0.12s; }
+
 @media (prefers-reduced-motion: reduce) {
   #film-grain::before { animation: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.01s; animation-delay: 0s; }
@@ -3859,3 +3859,17 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 /* пункт сам по себе не ловит щелчок: в 3D его плоскость стоит перед утопленными в глубину названиями */
 .ws-reel .ws-item { pointer-events: none; }
 .ws-reel .ws-item > * { pointer-events: auto; }
+
+/* ── Уход с экрана произведений: рост, волна, буквы гаснут, чернота ── */
+#works-screen.ws-leaving .ws-item:not(.ws-chosen) { transition: opacity 0.5s ease; }
+.ws-reel .ws-item.ws-chosen:not(.has-form) > .ws-open { --hs: 1.16; transition: color 0.3s ease, --hs 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+#works-screen.ws-leaving .ws-chosen .ws-ca, #works-screen.ws-leaving .ws-chosen .ws-caret, #works-screen.ws-leaving .ws-chosen .ws-meta { opacity: 0; transition: opacity 0.3s ease; }
+.ws-ch { display: inline-block; animation-name: ws-ch-out; animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1); animation-fill-mode: forwards; }
+@keyframes ws-ch-out { to { opacity: 0; filter: blur(4px); transform: translateY(-0.08em) scale(0.96); } }
+.ws-wave {
+  position: fixed; z-index: 106; pointer-events: none; border-radius: 50%; transform: scale(0); opacity: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 240, 214, 0.22), inset 0 0 60px 6px rgba(255, 230, 190, 0.07), 0 0 50px 4px rgba(255, 230, 190, 0.05);
+}
+.np-black { position: fixed; inset: 0; z-index: 1000; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.42s cubic-bezier(0.4, 0, 0.2, 1); }
+.np-black.is-on { opacity: 1; pointer-events: auto; }
+html[data-theme="light"] .ws-wave { box-shadow: inset 0 0 0 1px rgba(60, 50, 30, 0.18), inset 0 0 60px 6px rgba(60, 50, 30, 0.05); }

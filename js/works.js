@@ -289,17 +289,177 @@
     setTimeout(reelKick, 0); setTimeout(reelKick, 600);
   }
 
+  // ── Переход к произведению ───────────────────────────────
+  // Выбранное название вырастает, от него по экрану расходится волна с преломлением, буквы гаснут
+  // вразнобой, экран уходит в чёрное. Пока идут эффекты, следующая страница уже готовится в фоне
+  // (где браузер умеет — целиком, prerender), и из чёрного проявляется готовый экран: сначала
+  // с сильной аберрацией к краям и не в фокусе, потом резкость наводится.
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  let fxDefs = null;
+  function defs() {
+    if (fxDefs) return fxDefs;
+    const s = document.createElementNS(SVGNS, 'svg');
+    s.setAttribute('width', '0'); s.setAttribute('height', '0'); s.setAttribute('aria-hidden', 'true');
+    s.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;pointer-events:none';
+    document.body.appendChild(s);
+    return (fxDefs = s);
+  }
+  // карта смещений: кольцо (волна) или поле «от центра к краям» (аберрация)
+  function fieldURL(kind) {
+    const N = kind === 'ring' ? 256 : 96, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const x = c.getContext('2d'), im = x.createImageData(N, N), d = im.data;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const u = (i + 0.5) / N * 2 - 1, v = (j + 0.5) / N * 2 - 1, r = Math.hypot(u, v), k = (j * N + i) * 4;
+      let dx = 0, dy = 0;
+      if (kind === 'ring') {
+        // гребень волны у края круга: вперёд по ходу и назад за ним — как линза
+        const w = (r - 0.8) / 0.12, f = r < 1 ? -w * Math.exp(-w * w) * 1.6 : 0;
+        if (r > 0.001) { dx = u / r * f; dy = v / r * f; }
+      } else { const p = Math.pow(Math.min(1, r / 1.2), 1.6); if (r > 0.001) { dx = u / r * p; dy = v / r * p; } }
+      d[k] = 128 + Math.max(-127, Math.min(127, dx * 127)); d[k + 1] = 128 + Math.max(-127, Math.min(127, dy * 127)); d[k + 2] = 128; d[k + 3] = 255;
+    }
+    x.putImageData(im, 0, 0);
+    return c.toDataURL();
+  }
+  const easeOut = t => 1 - Math.pow(1 - t, 3);
+  function tween(ms, fn) {
+    return new Promise(res => {
+      const t0 = performance.now();
+      (function step(now) { const t = Math.min(1, (now - t0) / ms); fn(t); if (t < 1) requestAnimationFrame(step); else res(); })(t0);
+    });
+  }
+  function ripple(cx, cy) {
+    const W = innerWidth, H = innerHeight, R = Math.hypot(Math.max(cx, W - cx), Math.max(cy, H - cy)) * 1.1;
+    const f = document.createElementNS(SVGNS, 'filter');
+    f.id = 'np-ripple';
+    ['x', 'y'].forEach(a => f.setAttribute(a, '0'));
+    f.setAttribute('width', W); f.setAttribute('height', H);
+    f.setAttribute('filterUnits', 'userSpaceOnUse'); f.setAttribute('primitiveUnits', 'userSpaceOnUse'); f.setAttribute('color-interpolation-filters', 'sRGB');
+    f.innerHTML = '<feFlood flood-color="rgb(128,128,128)" result="n"/><feImage preserveAspectRatio="none" result="i"/><feComposite in="i" in2="n" operator="over" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="0" xChannelSelector="R" yChannelSelector="G"/>';
+    defs().appendChild(f);
+    const img = f.querySelector('feImage'), dm = f.querySelector('feDisplacementMap');
+    img.setAttribute('href', fieldURL('ring'));
+    const wave = document.createElement('div');
+    wave.className = 'ws-wave';
+    wave.style.cssText = 'left:' + (cx - R) + 'px;top:' + (cy - R) + 'px;width:' + 2 * R + 'px;height:' + 2 * R + 'px';
+    document.body.appendChild(wave);
+    scr.style.filter = 'url(#np-ripple)';
+    return tween(900, t => {
+      const e = easeOut(t), r = Math.max(2, R * e);
+      img.setAttribute('x', cx - r); img.setAttribute('y', cy - r); img.setAttribute('width', 2 * r); img.setAttribute('height', 2 * r);
+      dm.setAttribute('scale', (70 * (1 - t) * Math.min(1, t * 6)).toFixed(1));
+      wave.style.transform = 'scale(' + e.toFixed(4) + ')'; wave.style.opacity = String((1 - t) * Math.min(1, t * 5));
+    }).then(() => { scr.style.filter = ''; f.remove(); wave.remove(); });
+  }
+  // буквы гаснут вразнобой и с разной скоростью
+  function dissolve(li) {
+    const nm = li && li.querySelector('.ws-name');
+    if (!nm) return Promise.resolve();
+    const txt = nm.textContent;
+    nm.innerHTML = [...txt].map(ch => '<span class="ws-ch" style="animation-delay:' + Math.round(Math.random() * 380) + 'ms;animation-duration:' + Math.round(220 + Math.random() * 360) + 'ms">' + (ch === ' ' ? '&nbsp;' : ch.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))) + '</span>').join('');
+    nm.parentElement.classList.add('is-dissolving');
+    return new Promise(r => setTimeout(r, 760));
+  }
+  let black = null;
+  function toBlack(ms) {
+    black = black || document.createElement('div');
+    black.className = 'np-black';
+    if (!black.isConnected) document.body.appendChild(black);
+    void black.offsetWidth;
+    black.style.transitionDuration = ms + 'ms';
+    black.classList.add('is-on');
+    return new Promise(r => setTimeout(r, ms));
+  }
+  // следующая страница готовится, пока идут эффекты: целиком (prerender), иначе хотя бы документ
+  function prepare(url) {
+    try {
+      if (HTMLScriptElement.supports && HTMLScriptElement.supports('speculationrules')) {
+        const s = document.createElement('script');
+        s.type = 'speculationrules';
+        s.textContent = JSON.stringify({ prerender: [{ source: 'list', urls: [url] }] });
+        document.head.appendChild(s);
+        return;
+      }
+    } catch (e) {}
+    const l = document.createElement('link'); l.rel = 'prefetch'; l.href = url; document.head.appendChild(l);
+  }
+  async function leaveTo(id, li) {
+    const quick = reduceM();
+    const url = new URL(location.pathname + '?w=' + encodeURIComponent(id), location.href).href;
+    const samePage = !IS_HOME && id === SCOPE_WORK;
+    if (!samePage) prepare(url);
+    try { sessionStorage.setItem('np-arrive', '1'); } catch (e) {}
+    if (!quick) {
+      const ob = li && li.querySelector('.ws-open'), r = ob ? ob.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
+      const rip = ripple(r.left + r.width / 2, r.top + r.height / 2);
+      await new Promise(res => setTimeout(res, 260));
+      await dissolve(li);
+      await toBlack(420);
+      await rip;
+    } else await toBlack(120);
+    if (samePage) {
+      leaveScreen();
+      try { sessionStorage.removeItem('np-arrive'); } catch (e) {}
+      requestAnimationFrame(() => { arrive(); black.classList.remove('is-on'); });
+    } else location.href = url;
+  }
+  // вернулись кнопкой «назад» на сохранённую страницу — без следов ухода
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    if (black) black.classList.remove('is-on');
+    scr.classList.remove('ws-leaving'); scr.style.filter = '';
+    scr.querySelectorAll('.ws-chosen').forEach(li => li.classList.remove('ws-chosen'));
+    scr.querySelectorAll('.ws-name').forEach(n => { n.textContent = n.dataset.text; n.parentElement.classList.remove('is-dissolving'); });
+  });
+  // приход: из чёрного — с аберрацией к краям и не в фокусе, потом резкость
+  function arrive() {
+    if (reduceM()) return;
+    const W = innerWidth, H = innerHeight, f = document.createElementNS(SVGNS, 'filter');
+    f.id = 'np-arrive';
+    ['x', 'y'].forEach(a => f.setAttribute(a, '0'));
+    f.setAttribute('width', W); f.setAttribute('height', H);
+    f.setAttribute('filterUnits', 'userSpaceOnUse'); f.setAttribute('primitiveUnits', 'userSpaceOnUse'); f.setAttribute('color-interpolation-filters', 'sRGB');
+    f.innerHTML = '<feImage x="0" y="0" width="' + W + '" height="' + H + '" preserveAspectRatio="none" result="f"/>' +
+      '<feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>' +
+      '<feDisplacementMap in="r" in2="f" scale="0" xChannelSelector="R" yChannelSelector="G" result="r2"/>' +
+      '<feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>' +
+      '<feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b"/>' +
+      '<feDisplacementMap in="b" in2="f" scale="0" xChannelSelector="R" yChannelSelector="G" result="b2"/>' +
+      '<feComposite in="r2" in2="g" operator="arithmetic" k2="1" k3="1" result="rg"/>' +
+      '<feComposite in="rg" in2="b2" operator="arithmetic" k2="1" k3="1" result="rgb"/>' +
+      '<feGaussianBlur in="rgb" stdDeviation="0"/>';
+    defs().appendChild(f);
+    f.querySelector('feImage').setAttribute('href', fieldURL('field'));
+    const [dr, db] = f.querySelectorAll('feDisplacementMap'), bl = f.querySelector('feGaussianBlur');
+    document.body.style.filter = 'url(#np-arrive)';
+    tween(1100, t => {
+      const k = 1 - easeOut(t);
+      dr.setAttribute('scale', (64 * k).toFixed(1)); db.setAttribute('scale', (-64 * k).toFixed(1));
+      bl.setAttribute('stdDeviation', (7 * k * k).toFixed(2));
+    }).then(() => { document.body.style.filter = ''; f.remove(); });
+  }
+  (function () {
+    let flag = null;
+    try { flag = sessionStorage.getItem('np-arrive'); if (flag) sessionStorage.removeItem('np-arrive'); } catch (e) {}
+    if (!flag) return;
+    if (document.prerendering) document.addEventListener('prerenderingchange', () => requestAnimationFrame(arrive), { once: true });
+    else requestAnimationFrame(arrive);
+  })();
+
   // произведение с паролем (кроме «Низкого порога» — у него своя заставка) спрашивает пароль прямо здесь
   function choose(id) {
     const w = findW(id);
     if (!w) return;
     if (needsPass(w)) { openPass(w); return; }
+    startLeave(id);
+  }
+  function startLeave(id) {
+    if (scr.classList.contains('ws-leaving')) return;
     scr.classList.add('ws-leaving');
-    scr.querySelectorAll('.ws-item').forEach(li => li.classList.toggle('ws-chosen', li.dataset.id === id));
-    setTimeout(() => {
-      if (!IS_HOME && id === SCOPE_WORK) { leaveScreen(); return; } // уже на его странице — просто открыть
-      go(id);
-    }, 420);
+    let chosen = null;
+    scr.querySelectorAll('.ws-item').forEach(li => { li.classList.toggle('ws-chosen', li.dataset.id === id); if (li.dataset.id === id) chosen = li; });
+    leaveTo(id, chosen);
   }
   function leaveScreen() {
     scr.hidden = true;
@@ -389,7 +549,7 @@
         const inp = f.querySelector('input[type=password]'); if (inp) { inp.value = ''; inp.focus(); }
         return { ok: false, error: r.error === 'busy' ? 'Слишком много попыток. Подождите десять минут' : 'Пароль не подошёл' };
       }
-      if (!IS_HOME && id === SCOPE_WORK) leaveScreen(); else go(id);
+      setTimeout(() => startLeave(id), 0);
       return { ok: true };
     }
     const access = (f.querySelector('input[name="access"]:checked') || {}).value;
