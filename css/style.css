@@ -3982,3 +3982,18 @@ html.om-binding #scene-container .scene-inner { cursor: crosshair; }
 .bd-tedit:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); }
 .bd-card-h:has(.bd-title:focus) .bd-tedit { opacity: 0; pointer-events: none; }
 @media (hover: none) { .bd-tedit { opacity: 0.6; } }
+/* вкладки боковой панели: помощник, ружья, персонажи, справка — одна дверь */
+.bd-side-tabs { display: flex; gap: 2px; margin: -0.2rem 0 0.6rem; padding: 3px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.bd-side-tabs button { flex: 1; padding: 0.3rem 0.4rem; font: inherit; font-size: 0.72rem; color: var(--text-dim); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.bd-side-tabs button:hover { color: var(--text); }
+.bd-side-tabs button[aria-selected=true] { color: var(--text); background: var(--bd-chrome, var(--bg)); box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.bd-side-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* подсказка жестов у масштаба */
+.bd-zhint { margin: 0 0.4rem 0 0.6rem; font-size: 0.66rem; color: var(--text-dim); white-space: nowrap; }
+@media (max-width: 900px), (hover: none) { .bd-zhint { display: none; } }
+/* режим связи */
+.bd-modehint { position: absolute; top: 4.2rem; left: 50%; translate: -50% 0; z-index: 4; margin: 0; padding: 0.4rem 0.8rem; font-size: 0.75rem; color: var(--text); background: var(--bd-chrome); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.3); pointer-events: none; }
+/* название ряда актов — кнопка правки */
+.bd-lane-ed { align-self: flex-start; justify-self: start; text-align: left; width: fit-content; font: inherit; color: inherit; background: none; border: 0; padding: 0 2px; margin: 0 -2px; border-radius: 4px; cursor: pointer; text-decoration: underline dotted color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 0.2em; }
+.bd-lane-ed:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+.bd-lane-ed:focus-visible { outline: 2px solid var(--accent); }

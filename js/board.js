@@ -35,7 +35,7 @@
   const SI = s0 => SI_[s0] || I[s0] || '';
   const kindOf = g => (g && TR[g.kind] ? g.kind : 'gun');
   let trKind = 'gun';
-  const VIEWS = { free: 'свободно', acts: 'акты', lines: 'линии', chars: 'персонажи' };
+  const VIEWS = { free: 'вручную', acts: 'акты', lines: 'линии', chars: 'персонажи' };
   // у каждого вида своя раскладка: перестановки в рядах не двигают свободную и наоборот
   const VIEW_TIP = {
     free: 'Карточки там, куда вы их положили. Эта раскладка не меняется от перестановок в других видах.',
@@ -237,9 +237,7 @@
         '<button type="button" class="bd-btn bd-ur" data-a="undo" title="отменить последнее действие (Ctrl+Z)" aria-label="отменить" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5h6.7a3.5 3.5 0 0 1 0 7H7"/></svg></button>' +
         '<button type="button" class="bd-btn bd-ur" data-a="redo" title="вернуть отменённое (Ctrl+Y)" aria-label="вернуть" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.2 6.5H6.5a3.5 3.5 0 0 0 0 7H9"/></svg></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
-        '<button type="button" class="bd-btn" data-a="frame" title="рамка эпизода (F)"><span class="bd-t">+ эпизод</span></button>' +
-        '<button type="button" class="bd-btn" data-a="card" title="карточка сцены (N)"><span class="bd-t">+ сцена</span></button>' +
-        '<button type="button" class="bd-btn" data-a="note" title="заметка на поле (T)"><span class="bd-t">+ заметка</span></button>' +
+        '<button type="button" class="bd-btn" data-a="addmenu" aria-haspopup="menu" title="сцена (N), заметка (T), эпизод (F)"><span class="bd-t">+ добавить</span></button>' +
         '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
         '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="ружья Чехова, а ещё повторы и коллбэки, что знает зритель (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
@@ -267,7 +265,8 @@
         '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="copath"><span class="bd-t">пошагово с нуля</span></button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка</span></button></div>' +
       '</div>' +
     '</div>' +
-    '<div class="bd-zoom"><button type="button" class="bd-btn bd-ico" data-a="zout" aria-label="мельче (−)">−</button><button type="button" class="bd-btn bd-zv" data-a="fit" title="вся доска (0)">100%</button><button type="button" class="bd-btn bd-ico" data-a="zin" aria-label="крупнее (+)">+</button></div>' +
+    '<div class="bd-zoom"><button type="button" class="bd-btn bd-ico" data-a="zout" aria-label="мельче (−)">−</button><button type="button" class="bd-btn bd-zv" data-a="fit" title="вся доска (0)">100%</button><button type="button" class="bd-btn bd-ico" data-a="zin" aria-label="крупнее (+)">+</button><span class="bd-zhint">рамка — выделить · Space или средняя кнопка — двигать · Ctrl+колесо — масштаб</span></div>' +
+    '<p class="bd-modehint" role="status" hidden>Связь: щёлкните плашку или сцену, потом вторую · Esc — выйти</p>' +
     '<canvas class="bd-mini" width="200" height="130" aria-label="мини-карта доски"></canvas>' +
     '<aside class="bd-side" hidden></aside>' +
     '<div class="bd-pop" role="dialog" hidden></div>';
@@ -917,7 +916,7 @@
   function layoutLanes(f) {
     const n = nodes.get(f.id), L = lanesOf(f), cs = cardsIn(f.id);
     const lanes = $('.bd-lanes', n);
-    const html = L.list.map(lane => '<div class="bd-lane" data-key="' + esc(lane.key) + '"><div class="bd-lane-head"><span class="bd-lane-t">' + esc(lane.title) + '</span>' + (lane.hint ? '<span class="bd-lane-hint">' + esc(lane.hint) + '</span>' : '') + '</div></div>').join('');
+    const html = L.list.map(lane => '<div class="bd-lane" data-key="' + esc(lane.key) + '"><div class="bd-lane-head">' + (f.view === 'acts' ? '<button type="button" class="bd-lane-t bd-lane-ed" data-a="laneed" data-i="' + (lane.key - 1) + '" title="переименовать, добавить или убрать ряды">' + esc(lane.title) + '</button>' : '<span class="bd-lane-t">' + esc(lane.title) + '</span>') + (lane.hint ? '<span class="bd-lane-hint">' + esc(lane.hint) + '</span>' : '') + '</div></div>').join('');
     if (lanes.dataset.html !== html) { lanes.innerHTML = html; lanes.dataset.html = html; }
     const laneEls = $$('.bd-lane', lanes);
     let y = (f.y || 0) + frameHead(f), maxR = 0;
@@ -1576,7 +1575,7 @@
       });
   }
   // редактор рядов «акты»: название и пояснение каждого, добавить, убрать, переставить
-  function actsEditor(f, el) {
+  function actsEditor(f, el, fi) {
     let list = actsOf(f).map(a => ({ t: a.t, h: a.h }));
     const draw = () => pop(el, '<p class="bd-pop-h">Ряды актов — «' + esc(f.title || 'эпизод') + '»</p>' +
       '<p class="bd-pop-d">Сцена попадает в ряд по номеру. Убрали ряд — его сцены перейдут в последний.</p>' +
@@ -1601,6 +1600,7 @@
       draw();
     }
     draw();
+    if (fi != null) { const inp = popEl.querySelectorAll('.bd-acts-ed [data-k=t]')[fi]; if (inp) { inp.focus(); inp.select(); } }
   }
   function frameMenu(f, el) {
     const eps = epList();
@@ -1698,7 +1698,9 @@
     if (panel === 'help') renderHelp();
   }
   function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach], [data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
-  const sideHead = t => '<header class="bd-side-h"><h3>' + esc(t) + '</h3><button type="button" class="bd-ico" data-a="sideclose" aria-label="закрыть панель">×</button></header>';
+  const SIDE_TABS = { coach: 'помощник', guns: 'ружья', chars: 'персонажи', help: 'справка' };
+  const sideTabs = () => side.dataset.panel in SIDE_TABS ? '<nav class="bd-side-tabs" role="tablist" aria-label="панели доски">' + Object.keys(SIDE_TABS).map(k => '<button type="button" role="tab" data-a="sidetab" data-p="' + k + '" aria-selected="' + (side.dataset.panel === k) + '">' + SIDE_TABS[k] + '</button>').join('') + '</nav>' : '';
+  const sideHead = t => sideTabs() + '<header class="bd-side-h"><h3>' + esc(t) + '</h3><button type="button" class="bd-ico" data-a="sideclose" aria-label="закрыть панель">×</button></header>';
   function updateWarnCount() {
     const n = all('gun').filter(g => gunInfo(g).warn.length).length;
     const b = $('.bd-warn-n', root);
@@ -1864,6 +1866,7 @@
     if (!b) return;
     const a = b.dataset.a;
     if (a === 'sideclose') closeSide();
+    if (a === 'sidetab') { openSide(b.dataset.p); return; }
     if (a === 'gunthreads') { prefs.gunThreads = b.checked; savePrefs(); changed(true); }
     if (a === 'hints') { prefs.hints = b.checked; savePrefs(); changed(true); }
     if (a === 'lintpref') { prefs.lint = b.checked; savePrefs(); lintBoard(); }
@@ -1907,7 +1910,7 @@
     const a = Number(c.act) || 1, ln = c.line || '';
     const h =
       '<button type="button" data-cta="plate" data-tip="добавить плашку">' + CI.plate + '</button>' +
-      (tpl ? '' : '<button type="button" class="bd-ctb-place" data-cta="place" data-tip="место в истории: акт и линия"><span>' + esc(actMark(actsOf(get(c.frame)), actNo(c, actsOf(get(c.frame)).length) - 1)) + '</span><span class="bd-ctb-sep">·</span><span>' + (ln || '—') + '</span></button>') +
+      (tpl ? '' : '<button type="button" class="bd-ctb-place" data-cta="place" data-tip="место в истории: акт и линия"><span>акт ' + esc(actMark(actsOf(get(c.frame)), actNo(c, actsOf(get(c.frame)).length) - 1)) + '</span><span class="bd-ctb-sep">·</span><span>' + (ln ? 'линия ' + ln : 'без линии') + '</span></button>') +
       '<button type="button" class="bd-ctb-st" data-cta="status" data-v="' + (c.status || 'idea') + '" data-tip="статус: ' + STATUS[c.status || 'idea'] + '"><i></i></button>' +
       '<span class="bd-ctb-gap" aria-hidden="true"></span>' +
       (tpl ? '' : '<button type="button" data-cta="steps" data-tip="шаги сцены с подсказками">' + CI.steps + '</button>') +
@@ -2531,7 +2534,7 @@
   // карточка «в полёте» только когда её действительно тянут; простое нажатие места не меняет
   const inFlight = id => !!(drag && drag.moved && dragIds.has(id));
   const pointers = new Map();
-  function setLinkMode(on) { linkMode = on; $('[data-a=linkmode]', root).setAttribute('aria-pressed', String(on)); vp.classList.toggle('is-linking', on); }
+  function setLinkMode(on) { linkMode = on; $('[data-a=linkmode]', root).setAttribute('aria-pressed', String(on)); vp.classList.toggle('is-linking', on); const h = $('.bd-modehint', root); if (h) h.hidden = !on; }
   function hostAt(cx, cy, except) {
     const n = document.elementFromPoint(cx, cy);
     const h = n && n.closest('.bd-plate, .bd-card');
@@ -2910,6 +2913,11 @@
     const t = e.target.closest('.bd-card .bd-title'); if (!t) return;
     e.preventDefault(); const c = get(t.closest('.bd-card').dataset.id); if (c) { select(c.id); cardMenu(c, t, true); }
   });
+  function addAct(a, b) {
+    if (a === 'frame') { const f = act(() => newFrame('', 'Новый эпизод')); centerOn(f, Math.min(view.z, 0.7)); frameMenu(f, b); }
+    if (a === 'card') { const p = center(); const c = act(() => newCard(p.x - CARD_W / 2, p.y)); focusField(c.id, 'title'); }
+    if (a === 'note') { const p = center(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(p.x - 110), y: Math.round(p.y) })); focusField(n.id, 'text'); }
+  }
   function focusField(id, f) { setTimeout(() => { const n = nodes.get(id), el = n && $('[data-f=' + f + ']', n); if (el) { if (el.closest('.bd-meta')) n.classList.add('show-meta'); if (el.matches('.bd-card .bd-title')) editTitle(el); else el.focus(); } }, 50); }
   // клики по кнопкам на доске
   root.addEventListener('click', e => {
@@ -2928,10 +2936,16 @@
     const a = b.dataset.a, host = b.closest('[data-id]'), el = host && get(host.dataset.id);
     const center = () => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); };
     if (a === 'close') close();
-    if (a === 'frame') { const f = act(() => newFrame('', 'Новый эпизод')); centerOn(f, Math.min(view.z, 0.7)); frameMenu(f, b); }
-    if (a === 'card') { const p = center(); const c = act(() => newCard(p.x - CARD_W / 2, p.y)); focusField(c.id, 'title'); }
-    if (a === 'note') { const p = center(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(p.x - 110), y: Math.round(p.y) })); focusField(n.id, 'text'); }
+    if (a === 'addmenu') {
+      pop(b, menu([{ m: 'card', t: 'сцену', d: 'карточка сцены · N' }, { m: 'note', t: 'заметку', d: 'плашка на поле, не в сцене · T' }, { m: 'frame', t: 'эпизод', d: 'рамка для сцен · F' }]), m => {
+        hidePop(); addAct(m.dataset.m, b);
+      });
+      return;
+    }
+    if (a === 'frame' || a === 'card' || a === 'note') { addAct(a, b); return; }
     if (a === 'linkmode') setLinkMode(!linkMode);
+    if (a === 'laneed') { const fr = get(b.closest('[data-id]').dataset.id); if (fr) actsEditor(fr, b, +b.dataset.i); return; }
+    if (a === 'sidetab') { openSide(b.dataset.p); return; }
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
     if (a === 'chars') { if (!side.hidden && side.dataset.panel === 'chars') closeSide(); else openSide('chars'); }
     if (a === 'coach') { if (!side.hidden && side.dataset.panel === 'coach') closeSide(); else openCoach(coach.tab); }
@@ -2994,7 +3008,7 @@
     const at = () => { const w = cursor.on ? { x: cursor.x, y: cursor.y } : (() => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); })(); return w; };
     if (k === 'n' || k === 'т') { e.preventDefault(); const w = at(); const c = act(() => newCard(w.x - CARD_W / 2, w.y - 20)); focusField(c.id, 'title'); }
     else if (k === 't' || k === 'е') { e.preventDefault(); const w = at(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(w.x - 110), y: Math.round(w.y - 20) })); focusField(n.id, 'text'); }
-    else if (k === 'f' || k === 'а') { e.preventDefault(); $('[data-a=frame]', root).click(); }
+    else if (k === 'f' || k === 'а') { e.preventDefault(); addAct('frame', $('[data-a=addmenu]', root)); }
     else if (k === 'l' || k === 'д') setLinkMode(!linkMode);
     else if (k === 'g' || k === 'п') $('[data-a=guns]', root).click();
     else if (k === 'h' || k === 'р') $('[data-a=coach]', root).click();
