@@ -3860,6 +3860,7 @@ html[data-theme="light"] .mu-lb.is-on { background: rgba(240, 236, 228, 0.86); }
 .lint-g { display: flex; flex-direction: column; gap: 2px; }
 .lint-gh { margin: 0.2rem 0 0.1rem; font-size: 0.68rem; color: var(--text-dim); letter-spacing: 0.04em; }
 .lint-done { font-style: normal; color: var(--accent); }
+.lint-det { display: flex; flex-direction: column; gap: 0.7rem; margin: 0.3rem 0 0.6rem 0.4rem; padding-left: 0.7rem; border-left: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
 .lint-why { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.7rem; font-size: 0.76rem; line-height: 1.5; background: rgba(127, 127, 127, 0.08); border-radius: 7px; }
 .lint-why p { margin: 0; }
 .lint-why b { font-weight: 700; }

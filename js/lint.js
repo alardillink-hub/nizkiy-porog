@@ -282,11 +282,12 @@
     let html = '<header class="lint-h"><h3>Проходы по тексту</h3><button type="button" class="lint-x" data-l="close" aria-label="закрыть проходы">×</button></header>' +
       '<div class="lint-scope" role="radiogroup" aria-label="где искать"><button type="button" role="radio" data-l="scope" data-v="scene" aria-checked="' + (scope === 'scene') + '">эта сцена</button><button type="button" role="radio" data-l="scope" data-v="all" aria-checked="' + (scope === 'all') + '">весь эпизод</button></div>';
     if (!rule) html += '<p class="lint-note">Проход — один вид проблем за раз: так правка идёт быстрее и ничего не теряется. Удобный порядок — сверху вниз, от крупного к мелкому.</p>';
-    html += groups.map(g => '<div class="lint-g"><p class="lint-gh">' + esc(g) + '</p><div class="lint-rules" role="radiogroup" aria-label="' + esc(g) + '">' +
+    const head = html, gs = groups.map(g => '<div class="lint-g"><p class="lint-gh">' + esc(g) + '</p><div class="lint-rules" role="radiogroup" aria-label="' + esc(g) + '">' +
       RULES.filter(r => r.g === g).map(r => {
         const n = count(r.id), done = one && isDone(sidOf(one.pg), r.id);
-        return '<button type="button" role="radio" data-l="rule" data-id="' + r.id + '" aria-checked="' + (r.id === rule) + '" title="' + esc(r.d) + '"><span>' + esc(r.name) + (done ? ' <i class="lint-done" title="сцена пройдена этим проходом">✓</i>' : '') + '</span><b>' + n + '</b></button>';
-      }).join('') + '</div></div>').join('');
+        return '<button type="button" role="radio" data-l="rule" data-id="' + r.id + '" aria-checked="' + (r.id === rule) + '" title="' + esc(r.d) + '"><span>' + esc(r.name) + (done ? ' <i class="lint-done" title="сцена пройдена этим проходом">✓</i>' : '') + '</span><b>' + n + '</b></button>' + (r.id === rule ? '\u0001' : '');
+      }).join('') + '</div></div>');
+    html = '';
     if (R) {
       html += '<div class="lint-why"><p><b>Что ищем:</b> ' + esc(R.d) + '.</p><p><b>Почему:</b> ' + esc(R.why) + '</p>' +
         '<p class="lint-ex"><span>было</span>' + esc(R.ex[0]) + '</p><p class="lint-ex is-ok"><span>стало</span>' + esc(R.ex[1]) + '</p></div>';
@@ -316,6 +317,9 @@
         }).join('') + '</ol>';
       }
     }
+    // подробности прохода — сразу под выбранным проходом, а не в конце панели
+    const det = html, gi = R ? groups.indexOf(R.g) : -1;
+    html = head + gs.map((x, i) => i === gi && det ? x.replace('\u0001', '<div class="lint-det">' + det + '</div>') : x.replace('\u0001', '')).join('');
     if (one && one.longest && one.longest.n > 300) html += '<p class="lint-ref">Справка: самая длинная реплика в сцене — ' + esc((one.longest.who || '').toUpperCase() || 'без имени') + ', ' + one.longest.n + ' знаков. Это не замечание: длинный монолог бывает приёмом.</p>';
     const c = cfg(), ign = c.ignore || [];
     html += '<details class="lint-own"' + (showDoc ? ' open' : '') + '><summary>свои слова и шпаргалка</summary>' +
