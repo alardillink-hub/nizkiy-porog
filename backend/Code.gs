@@ -2073,7 +2073,7 @@ function boardText_(scope, d) {
   const by = {}; els.forEach(function (e) { by[e.id] = e; });
   const of = function (t) { return els.filter(function (e) { return e.t === t; }); };
   const STATUS = { idea: 'идея', writing: 'пишется', done: 'готово' };
-  const KIND = { desc: 'описание', line: 'реплика', beat: 'бит', gcd: 'цель — конфликт — исход', q: 'вопрос' };
+  const KIND = { desc: 'описание', line: 'реплика', beat: 'шаг сцены', gcd: 'цель — конфликт — исход', q: 'вопрос' };
   const SENSE = { therefore: 'поэтому', but: 'но', meanwhile: 'тем временем', flashback: 'флешбэк' };
   const TYPE = { rhyme: 'рифма', contrast: 'контраст', motif: 'повтор мотива', ref: 'отсылка', other: 'связь' };
   const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел', set: 'заводка', call: 'повтор', turn: 'переворот', hint: 'намёк', show: 'зритель узнаёт', hero: 'герой узнаёт' };
