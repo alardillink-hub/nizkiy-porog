@@ -3466,3 +3466,38 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 }
 .ws-slug { left: calc(max(0px, (100vw - 72rem) / 2) + max(1.5rem, 9vw)); }
 #site-trail:not(.is-reading) .trail { z-index: 101; }
+
+/* ── Доска издалека: ступени крупности ───────────────────────
+   Размер на доске постоянен внутри ступени (на экране — 11–15 px), поэтому ряды можно разложить
+   заранее, а не на каждый шаг колеса. Видно главное: названия сцен, рядов и эпизодов. */
+.bd-vp[data-lod="1"] { --lod-t: 30px; --lod-lane: 34px; --lod-hint: 24px; --lod-f: 56px; }
+.bd-vp[data-lod="2"] { --lod-t: 42px; --lod-lane: 46px; --lod-hint: 32px; --lod-f: 76px; }
+.bd-vp[data-lod="3"] { --lod-t: 56px; --lod-lane: 64px; --lod-hint: 44px; --lod-f: 104px; }
+.bd-vp.z-far .bd-card .bd-title {
+  font-size: var(--lod-t); line-height: 1.1; letter-spacing: -0.01em;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: normal; word-break: normal; hyphens: auto;
+}
+.bd-vp.z-far .bd-card-h { grid-template-columns: 1fr; padding: 20px 18px; }
+.bd-vp.z-far .bd-card { min-height: 0; border-radius: 10px; }
+.bd-vp.z-far .bd-scene, .bd-vp.z-far .bd-chelp, .bd-vp.z-far .bd-cex, .bd-vp.z-far .bd-whos,
+.bd-vp.z-far .bd-line-tag, .bd-vp.z-far .bd-fnote, .bd-vp.z-far .bd-card-h .bd-menu { display: none; }
+/* сцена, которая уже в тексте, — тонкая черта снизу вместо кнопки */
+.bd-vp.z-far .bd-card.has-scene { box-shadow: inset 0 -6px 0 color-mix(in oklab, var(--bd-accent) 55%, transparent); }
+/* ряды: название крупно, правило — на ближней ступени */
+.bd-vp.z-far .bd-lane-head { max-width: 60rem; gap: 8px; padding: 26px 30px 6px; }
+.bd-vp.z-far .bd-lane-t { font-size: var(--lod-lane); line-height: 1.1; }
+.bd-vp.z-far .bd-lane-hint { font-size: var(--lod-hint); line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bd-vp[data-lod="3"] .bd-lane-hint { display: none; }
+.bd-vp.z-far .bd-ftitle { font-size: var(--lod-f); line-height: 1.05; }
+.bd-vp.z-far .bd-frame-h { padding-bottom: 12px; }
+
+/* метка персонажа: нажал — приподнялась, тянешь — летит над доской */
+.bd-tag { transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms, background-color 140ms; }
+.bd-tag.is-pressed { position: relative; z-index: 2; transform: translateY(-2px) scale(1.08); box-shadow: 0 6px 14px rgba(0, 0, 0, 0.38); background: color-mix(in oklab, var(--tc) 34%, var(--bd-paper)); cursor: grabbing; }
+.bd-tag-ghost { transform-origin: 0 0; transform: scale(calc(var(--gz, 1) * 1.1)) rotate(-3deg); box-shadow: 0 12px 26px rgba(0, 0, 0, 0.45); opacity: 0.96; }
+@media (prefers-reduced-motion: reduce) { .bd-tag { transition: none; } .bd-tag.is-pressed { transform: none; } }
+.bd-vp[data-lod="4"] { --lod-t: 78px; --lod-lane: 88px; --lod-hint: 60px; --lod-f: 140px; }
+.bd-vp[data-lod="4"] .bd-lane-hint { display: none; }
+.bd-vp[data-lod="4"] .bd-card .bd-title { -webkit-line-clamp: 2; }
+#board .bd-vp.z-far .bd-scene, #board .bd-vp.z-far .bd-whos, #board .bd-vp.z-far .bd-chelp, #board .bd-vp.z-far .bd-cex, #board .bd-vp.z-far .bd-line-tag, #board .bd-vp.z-far .bd-card-f { display: none; }

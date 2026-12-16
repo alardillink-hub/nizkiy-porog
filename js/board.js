@@ -260,8 +260,11 @@
   function applyView() {
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.z + ')';
     vp.style.setProperty('--iz', String(1 / view.z));
-    vp.classList.toggle('z-far', view.z < 0.5);
-    vp.classList.toggle('z-veryfar', view.z < 0.26);
+    // издалека — ступени крупности: внутри ступени размеры постоянны, раскладка пересчитывается при смене ступени
+    const lod = view.z >= 0.5 ? 0 : view.z >= 0.36 ? 1 : view.z >= 0.26 ? 2 : view.z >= 0.19 ? 3 : 4;
+    vp.classList.toggle('z-far', lod > 0);
+    vp.classList.toggle('z-veryfar', lod > 2);
+    if (vp.dataset.lod !== String(lod)) { vp.dataset.lod = String(lod); if (nodes.size) requestAnimationFrame(() => render()); }
     $('.bd-zv', root).textContent = Math.round(view.z * 100) + '%';
     clearTimeout(viewT);
     viewT = setTimeout(() => { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 300);
@@ -492,7 +495,7 @@
           '<button type="button" class="bd-ico bd-menu" data-a="fmenu" aria-label="меню рамки">' + I.more + '</button>' +
         '</header><p class="bd-fnote" hidden></p><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
       layer.prepend(n);
-      nodes.set(f.id, n);
+      nodes.set(f.id, n); sizeWatch.observe($('.bd-frame-h', n));
     }
     setText($('[data-f=title]', n), f.title);
     // подпись под названием — только если она что-то добавляет
@@ -532,7 +535,7 @@
         '<button type="button" class="bd-scene" data-a="scene"></button>' +
         '<span class="bd-dot" data-dot title="потяните, чтобы связать" aria-hidden="true"></span>';
       layer.appendChild(n);
-      nodes.set(c.id, n);
+      nodes.set(c.id, n); sizeWatch.observe(n);
     }
     setText($('[data-f=title]', n), c.title);
     setText($('[data-f=place]', n), c.place);
@@ -552,7 +555,7 @@
     // разобранный пример — пока точка каркаса пустая и автор не отказался от подсказок
     const cx = $('.bd-cex', n), exOn = !!c.ex && tpl && prefs.level !== 'pro' && !platesOf(c).some(plateFilled);
     cx.hidden = !exOn; if (exOn && cx.textContent !== 'Пример: ' + c.ex) cx.textContent = 'Пример: ' + c.ex;
-    n.classList.toggle('is-tpl', tpl);
+    n.classList.toggle('is-tpl', tpl); n.classList.toggle('has-scene', !!(c.scene && c.scene.sid));
     // у карточки каркаса пустые сведения о сцене не показываем — только название и что это за точка
     $('.bd-meta', n).hidden = tpl && !c.place && !(c.who && c.who.length) && !c.from && !c.to && !c.sign && !n.contains(document.activeElement);
     $('.bd-shift', n).classList.toggle('is-empty', !c.from && !c.to);
@@ -717,7 +720,7 @@
     // карточки: свободно — по своим координатам; в рамке с дорожками — по дорожкам
     all('card').forEach(c => {
       const f = get(c.frame), n = nodes.get(c.id);
-      if (!f || (f.view || 'free') === 'free' || dragIds.has(c.id)) { n.style.left = (c.x || 0) + 'px'; n.style.top = (c.y || 0) + 'px'; }
+      if (!f || (f.view || 'free') === 'free' || inFlight(c.id)) { n.style.left = (c.x || 0) + 'px'; n.style.top = (c.y || 0) + 'px'; }
     });
     frames.forEach(f => {
       if ((f.view || 'free') !== 'free') { layoutLanes(f); return; }
@@ -754,6 +757,14 @@
     return (h ? h.offsetHeight : FRAME_HEAD) + (note && !note.hidden ? note.offsetHeight : 0);
   }
   // ряды: у каждого — шапка с названием и признаком, по которому туда кладут; карточки — ниже шапки
+  // карточка сменила высоту (догрузился шрифт, развернулся текст) — ряды раскладываются сразу,
+  // а не при следующем щелчке, иначе карточки «прыгают» под рукой
+  let sizeQ = 0;
+  const sizeWatch = new ResizeObserver(() => {
+    if (sizeQ || drag) return;
+    sizeQ = requestAnimationFrame(() => { sizeQ = 0; if (all('frame').some(f => (f.view || 'free') !== 'free')) render(); });
+  });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (nodes.size) render(); });
   const LANE_GAP = 40;
   const lanePos = (c, f) => (c.lx && c.lx[f.view] != null ? c.lx[f.view] : (c.x || 0));
   function layoutLanes(f) {
@@ -772,7 +783,7 @@
       let right = (f.x || 0) + 24 - LANE_GAP;
       inLane.slice().sort((a, b) => lanePos(a, f) - lanePos(b, f)).forEach(c => {
         const cn = nodes.get(c.id);
-        if (dragIds.has(c.id)) return;
+        if (inFlight(c.id)) return;
         const x = Math.round(Math.max(lanePos(c, f), right + LANE_GAP));
         cn.style.left = x + 'px'; cn.style.top = top + 'px';
         right = x + cn.offsetWidth; maxR = Math.max(maxR, right);
@@ -2008,6 +2019,8 @@
   // ── Мышь и пальцы ────────────────────────────────────────
   let drag = null, linkMode = false;
   const dragIds = new Set();
+  // карточка «в полёте» только когда её действительно тянут; простое нажатие места не меняет
+  const inFlight = id => !!(drag && drag.moved && dragIds.has(id));
   const pointers = new Map();
   function setLinkMode(on) { linkMode = on; $('[data-a=linkmode]', root).setAttribute('aria-pressed', String(on)); vp.classList.toggle('is-linking', on); }
   function hostAt(cx, cy, except) {
@@ -2037,7 +2050,7 @@
     }
     if (wk) { const l = get(wk.dataset.id); if (l) { drag = { kind: 'whisk', id: l.id, h: wk.dataset.whisk, start: clone(l), moved: false }; e.preventDefault(); vp.setPointerCapture(e.pointerId); } return; }
     const tg = t.closest('.bd-tag');
-    if (tg && !t.closest('.bd-tag-x')) { drag = { kind: 'tag', name: tg.dataset.tag, from: tg.closest('.bd-card').dataset.id, el: tg, ox: e.clientX, oy: e.clientY, moved: false }; e.preventDefault(); vp.setPointerCapture(e.pointerId); return; }
+    if (tg && !t.closest('.bd-tag-x')) { tg.classList.add('is-pressed'); drag = { kind: 'tag', name: tg.dataset.tag, from: tg.closest('.bd-card').dataset.id, el: tg, ox: e.clientX, oy: e.clientY, moved: false }; e.preventDefault(); vp.setPointerCapture(e.pointerId); return; }
     // поле в шапке карточки или рамки, ещё не в правке: потянули — двигаем карточку, щёлкнули — правим текст
     const hf = t.closest('.bd-card-h [data-f], .bd-meta [data-f], .bd-frame-h [data-f]');
     const pendingField = hf && document.activeElement !== hf ? hf : null;
@@ -2069,7 +2082,7 @@
       if (!sel.has(c.id)) select(c.id, e.shiftKey);
       const ids = [...sel].filter(id => get(id) && (get(id).t === 'card' || (get(id).t === 'plate' && !get(id).card)));
       const b0 = boxOf(c);
-      drag = { kind: 'move', lead: c.id, ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: x.x || 0, y: bb ? bb.y : (x.y || 0), dx0: x.x || 0, dy0: x.y || 0, fr: x.frame || '' }; }) };
+      drag = { kind: 'move', lead: c.id, ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: bb ? bb.x : (x.x || 0), y: bb ? bb.y : (x.y || 0), dx0: x.x || 0, dy0: x.y || 0, fr: x.frame || '' }; }) };
       ids.forEach(id => { dragIds.add(id); const nn = nodes.get(id); if (nn) nn.classList.add('is-lifted'); });
     } else if (host && host.classList.contains('bd-frame') && t.closest('.bd-frame-h')) {
       const f = get(host.dataset.id);
@@ -2123,7 +2136,8 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.ox, e.clientY - drag.oy) < 4) return;
       if (!drag.ghost) {
         const r = drag.el.getBoundingClientRect();
-        drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('bd-ghost', 'bd-tag-ghost');
+        drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.remove('is-pressed'); drag.ghost.classList.add('bd-ghost', 'bd-tag-ghost');
+        drag.ghost.style.setProperty('--gz', String(view.z)); // в масштабе доски, как сама метка
         drag.dx = e.clientX - r.left; drag.dy = e.clientY - r.top;
         root.appendChild(drag.ghost); drag.el.classList.add('is-dragging');
       }
@@ -2143,6 +2157,8 @@
       } else { tagIns.remove(); drag.ins = null; }
       return;
     }
+    // перенос начинается после сдвига на 3 px: дрожь руки при щелчке карточку не двигает
+    if (!drag.moved && drag.kind === 'move' && drag.cx != null && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) < 3) return;
     drag.moved = true;
     if (drag.kind === 'whisk') {
       const l = get(drag.id), a = anchor(l.a), b = anchor(l.b);
@@ -2214,7 +2230,7 @@
     }
     if (d.kind === 'tag') {
       if (d.ghost) d.ghost.remove();
-      d.el.classList.remove('is-dragging');
+      d.el.classList.remove('is-dragging', 'is-pressed');
       tagIns.remove();
       if (!d.moved) return;
       const cn = document.elementFromPoint(e.clientX, e.clientY), cardN = cn && cn.closest('.bd-card');
