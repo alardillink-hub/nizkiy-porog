@@ -3535,3 +3535,13 @@ html[data-theme="light"] .ws-reel .ws-item.is-center .ws-open { color: #1c1a16; 
 @media (prefers-reduced-motion: reduce) { .bd-ctb.is-in { animation: none; } .bd-ctb button[data-tip]::after { transition: none; } }
 #board .bd-pop .bd-seg-wide button[aria-checked="true"] { color: var(--bd-bg, #141210); background: var(--bd-accent); font-weight: 700; }
 #board .bd-card-f .bd-add { white-space: nowrap; }
+
+/* вопрос к себе: вопрос сверху мелко, ответ — обычным текстом */
+.k-q[data-k="q-ask"] .bd-pbody { position: relative; display: grid; gap: 6px; padding-left: 18px; }
+.bd-qmark { position: absolute; left: 0; top: 0; font-size: 0.8rem; font-weight: 700; line-height: 1.4; color: var(--bd-a); }
+.bd-pask { font-size: 0.74rem; line-height: 1.4; color: var(--bd-dim); font-style: italic; }
+.k-q .bd-pans { font-style: normal; color: var(--bd-ink); min-height: 1.4em; border-bottom: 1px dashed color-mix(in srgb, var(--bd-a) 35%, transparent); padding-bottom: 2px; }
+.k-q .bd-pans:focus { border-bottom-color: var(--bd-a); }
+.bd-qconv { justify-self: start; margin-top: 2px; padding: 0; font: inherit; font-size: 0.72rem; color: var(--bd-a); background: none; border: 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.bd-qconv[hidden] { display: none; }
+.bd-qconv:hover { text-decoration-thickness: 2px; }

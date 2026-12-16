@@ -596,17 +596,21 @@
 
   function plateNode(p) {
     let n = nodes.get(p.id);
-    if (!n || n.dataset.k !== (p.k || 'desc')) {
+    // вопрос к себе: сверху вопрос, ниже — поле для ответа (у старых плашек-вопросов только текст)
+    const pk = (p.k || 'desc') + (p.k === 'q' && p.ask != null ? '-ask' : '');
+    if (!n || n.dataset.k !== pk) {
       const old = n;
       n = document.createElement('li');
       n.className = 'bd-plate k-' + (p.k || 'desc');
       n.dataset.id = p.id;
       if (!old) n.dataset.fresh = '1';
-      n.dataset.k = p.k || 'desc';
+      n.dataset.k = pk;
       let body = '';
       if (p.k === 'line') body = field('who', 'ИМЯ', 'bd-pwho') + field('text', 'реплика', 'bd-ptext', 'div');
       else if (p.k === 'gcd') body = '<p class="bd-phelp" hidden></p><div class="bd-gcd"><span class="bd-gl">цель</span>' + field('goal', 'чего хочет', '', 'div') + '<span class="bd-gl">конфликт</span>' + field('conflict', 'что мешает', '', 'div') + '<span class="bd-gl">исход</span>' + field('outcome', 'чем кончается', '', 'div') + '</div>';
       else if (p.k === 'beat') body = field('label', 'бит', 'bd-plabel') + '<p class="bd-phelp" hidden></p>' + field('text', 'что происходит', 'bd-ptext', 'div');
+      else if (p.k === 'q' && p.ask != null) body = '<span class="bd-qmark" aria-hidden="true">?</span>' + field('ask', 'вопрос к себе', 'bd-pask', 'div') + field('text', 'ваш ответ — как получится, хоть пару слов', 'bd-ptext bd-pans', 'div') +
+        '<button type="button" class="bd-qconv" data-a="qconv" hidden title="вопрос исчезнет, ответ станет обычной плашкой сцены">ответ → в описание</button>';
       else body = field('text', p.k === 'q' ? 'вопрос: а что, если…' : 'описание', 'bd-ptext', 'div');
       n.innerHTML = '<span class="bd-grip" data-grip title="перетащить" aria-hidden="true">' + I.grip + '</span>' +
         '<div class="bd-pbody">' + body + '<div class="bd-marks"></div></div>' +
@@ -615,7 +619,8 @@
       if (old) old.replaceWith(n);
       nodes.set(p.id, n);
     }
-    ['text', 'who', 'goal', 'conflict', 'outcome', 'label'].forEach(f => { const el = $('[data-f=' + f + ']', n); if (el) setText(el, p[f]); });
+    ['text', 'who', 'goal', 'conflict', 'outcome', 'label', 'ask'].forEach(f => { const el = $('[data-f=' + f + ']', n); if (el) setText(el, p[f]); });
+    const qc = $('.bd-qconv', n); if (qc) qc.hidden = !String(p.text || '').trim();
     // подсказка шаблона видна, пока плашка пустая; потом — во всплывающей подписи у названия
     const ph = $('.bd-phelp', n);
     if (ph) {
@@ -1890,12 +1895,19 @@
         '<li class="' + (cur < 0 ? 'is-now' : 'is-later') + '"><p class="bd-co-stt"><span>Самопроверка</span></p>' + (cur < 0 ? '<p class="bd-co-std">Каркас пройден: сцены есть, у каждой цель и сдвиг, текст начат. Дальше — проверка вопросами и правка. Подсказки в полях можно убрать: «пишу давно» внизу.</p><button type="button" class="bd-pri" data-a="cotab" data-v="check">открыть проверку</button>' : '') + '</li></ol>';
     return html;
   }
+  const scopeIsCard = () => !!(coach.scope && coach.scope.k === 'scene' && coach.scope.e && !isTplCard(coach.scope.e));
+  // «добавить вопрос» звучало загадочно: кнопка говорит, что будет — ответить там, где пишете
+  function btnLabel(x) {
+    if (x.a.a === 'q') return (x.a.items.length > 1 ? 'ответить на вопросы' : 'ответить') + (scopeIsCard() ? ' в карточке' : ' на доске');
+    if (x.a.a === 'binom') return 'два слова — и ответить' + (scopeIsCard() ? ' в карточке' : ' на доске');
+    return x.btn || 'применить';
+  }
   const solScore = (pid, i) => { const h = prefs.helped[pid + ':' + i]; return h ? (h.y || 0) - (h.n || 0) : 0; };
   const solsOf = p => p.sol.map((x, i) => [x, i]).sort((a, b) => solScore(p.id, b[1]) - solScore(p.id, a[1]));
   function solHtml(p, x, i) {
     const ap = coach.applied && coach.applied.p === p.id && coach.applied.i === i;
     return '<li class="bd-co-sol"><p class="bd-co-st">' + esc(x.t) + '</p>' + (x.who ? '<p class="bd-co-who">' + esc(x.who) + '</p>' : '') + '<p class="bd-co-sd">' + esc(x.d) + '</p>' +
-      '<div class="bd-co-sa"><button type="button" class="bd-btn" data-a="coact" data-p="' + p.id + '" data-i="' + i + '"><span class="bd-t">' + esc(x.btn || 'применить') + '</span></button>' +
+      '<div class="bd-co-sa"><button type="button" class="bd-btn" data-a="coact" data-p="' + p.id + '" data-i="' + i + '"' + (x.a.a === 'q' || x.a.a === 'binom' ? ' title="' + esc('Положит вопрос ' + (scopeIsCard() ? 'в карточку' : 'на доску') + ' с полем для ответа. Готовый ответ превращается в описание сцены.') + '"' : '') + '><span class="bd-t">' + esc(btnLabel(x)) + '</span></button>' +
       (ap ? '<span class="bd-co-fb">помогло?<button type="button" class="bd-link" data-a="cohelp" data-v="y">да</button><button type="button" class="bd-link" data-a="cohelp" data-v="n">нет</button></span>' : '') + '</div></li>';
   }
   function coStuck(s) {
@@ -1910,7 +1922,7 @@
       return '<section class="bd-co-p' + (on ? ' is-open' : '') + '"><button type="button" class="bd-co-pt" data-a="coprob" data-p="' + p.id + '" aria-expanded="' + on + '">' + esc(p.t) + '</button>' +
         (on ? '<div class="bd-co-pb"><p class="bd-co-why">' + esc(p.why) + '</p><ul class="bd-co-sols">' + solsOf(p).map(([x, i]) => solHtml(p, x, i)).join('') + '</ul></div>' : '') + '</section>';
     };
-    return '<p class="bd-side-note">Что мешает? Выберите — появятся способы, которыми с этим справляются мастера. Кнопка у способа делает первый шаг прямо на доске.</p>' +
+    return '<p class="bd-side-note">Что мешает? Выберите — появятся способы, которыми с этим справляются мастера. Кнопка у способа делает первый шаг: «ответить» кладёт ' + (scopeIsCard() ? 'в карточку' : 'на доску') + ' вопрос с полем для ответа — ответ потом одним щелчком становится описанием сцены.</p>' +
       grouped(rel) + (rest.length ? '<p class="bd-pop-h bd-co-more">в другом месте доски: выберите сцену, эпизод или пустое место</p>' + grouped(rest) : '');
   }
   const BOARD_CHK = 'np-board-chk@' + SCOPE;
@@ -1937,7 +1949,7 @@
     const r = vp.getBoundingClientRect(), c0 = toWorld(r.left + r.width / 2, r.top + r.height / 2.4);
     const fb = s.k === 'episode' ? boxOf(s.e) : null;
     const x0 = fb ? fb.x + fb.w + 40 : c0.x - 110, y0 = fb ? fb.y : c0.y;
-    return items.map((t, i) => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: t, x: Math.round(x0), y: Math.round(y0 + i * 110) }));
+    return items.map((t, i) => create({ id: uid('p'), t: 'plate', card: '', k: 'q', ask: t, text: '', x: Math.round(x0), y: Math.round(y0 + i * 150) }));
   }
   function coAct(a, s) {
     const card = s.k === 'scene' ? get(s.e.id) : null;
@@ -1945,10 +1957,12 @@
       const W = CO.words, pick = () => W[Math.floor(Math.random() * W.length)];
       let w1 = pick(), w2 = pick(); while (w2 === w1 && W.length > 1) w2 = pick();
       const items = a.a === 'binom' ? ['А что, если «' + w1 + '» + «' + w2 + '»? Что из этого может случиться с героем?'] : a.items;
-      const made = act(() => card ? items.map(t => newPlate(get(card.id), 'q', { text: t })) : freeNotes(items, s));
+      coach.lastQ = items.length;
+      const made = act(() => card ? items.map(t => newPlate(get(card.id), 'q', { ask: t, text: '' })) : freeNotes(items, s));
       const tgt = card || made[0];
-      setTimeout(() => { centerOn(tgt, Math.max(view.z, 0.85)); const n = nodes.get(made[made.length - 1].id), f = n && $('[data-f=text]', n); if (f) { f.focus(); const rg = document.createRange(); rg.selectNodeContents(f); rg.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); } }, 80);
-      toast(card ? 'Вопрос' + (items.length > 1 ? 'ы' : '') + ' — в карточке. Ответьте прямо в плашке, потом её можно удалить.' : 'Вопрос' + (items.length > 1 ? 'ы' : '') + ' — заметкой на поле. Ответьте прямо в ней.');
+      // курсор — в поле ответа первого вопроса
+      setTimeout(() => { centerOn(tgt, Math.max(view.z, 0.85)); const n = nodes.get(made[0].id), f = n && $('[data-f=text]', n); if (f) f.focus(); }, 80);
+      toast((items.length > 1 ? 'Вопросы — ' : 'Вопрос — ') + (card ? 'в карточке' : 'на доске') + '. Ответьте под вопросом; готовый ответ можно одним щелчком превратить в описание.');
       return true;
     }
     if (a.a === 'gcd') {
@@ -2012,7 +2026,8 @@
       const c = e.card && get(e.card);
       if (c && isTplCard(c)) return null;
       if (['goal', 'conflict', 'outcome'].includes(k)) return k;
-      if (k === 'text') return e.k === 'line' ? 'line' : e.k === 'q' ? 'q' : (e.k || 'desc') === 'desc' ? 'desc' : null;
+      if (k === 'ask') return 'q';
+      if (k === 'text') return e.k === 'line' ? 'line' : e.k === 'q' ? (e.ask != null ? 'qa' : 'q') : (e.k || 'desc') === 'desc' ? 'desc' : null;
     }
     return null;
   }
@@ -2533,6 +2548,7 @@
     }
     if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
     if (!el) return;
+    if (a === 'qconv' && el.t === 'plate') { act(() => patch(el.id, { k: 'desc', ask: null })); toast('Ответ стал описанием. Вопрос можно вернуть: Ctrl+Z', () => undo()); return; }
     if (a === 'tagdel') { const nm = b.closest('.bd-tag').dataset.tag; act(() => patch(el.id, { who: (el.who || []).filter(x => x !== nm) })); }
     if (a === 'cmenu') cardMenu(el, b);
     if (a === 'pmenu') plateMenu(el, b);
