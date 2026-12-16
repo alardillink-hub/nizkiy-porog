@@ -139,6 +139,7 @@ function doPost(e) {
       case 'board_flush':    return json_(boardFlushNow_(b));
       case 'board_restore':  return json_(boardRestore_(b));
       case 'board_ai':       return json_(authed_(b, boardAiOp_));
+      case 'ai':             return aiApi_(b); // те же команды нейросети, но телом запроса — для коннектора
       case 'lint_doc':       return json_(authed_(b, lintDoc_));
       case 'comment':        return json_(addComment_(b));
       case 'rate':           return json_(addRating_(b));
@@ -2218,6 +2219,7 @@ const AI_HELP = [
   'do=text_set &ep &n &rev &p=НОМЕР &text=… — заменить абзац. Перенос строки внутри абзаца — \\n.',
   'do=text_add &ep &n &rev &p=НОМЕР (0 — в начало) &text=… [&as=ремарка|имя|реплика] — вставить абзац после p; без as — как абзац p.',
   'do=text_del &ep &n &rev &p=НОМЕР — удалить абзац.',
+  'do=text_batch &ep &n &rev &edits=[{"do":"text_set","p":3,"text":"…"},{"do":"text_add","p":5,"text":"…"}] — несколько правок сцены за раз; номера абзацев — как при чтении сцены.',
   'Если сцену успели изменить, ответ «ошибка: версия» — перечитайте её. Форматирование внутри заменённого абзаца (курсив и т. п.) не сохраняется.',
   '',
   'ПРОВЕРКА И ОТКАТ',
@@ -2240,7 +2242,7 @@ function aiApi_(prm) {
   const cmd = String(prm.do || (prm.ops ? 'ops' : 'help'));
   if (cmd === 'help') return aiText_(AI_HELP);
   if (cmd === 'board') return aiText_(boardText_(scope, boardLoad_(scope), { ep: prm.ep, bare: 1, sceneN: aiSceneN_(scope) }) + '\n\n(команды: do=help)');
-  const textCmd = /^(scenes|scene|lint|text_)/.test(cmd) || (prm.ops && /"do"\s*:\s*"text_/.test(prm.ops));
+  const textCmd = /^(scenes|scene|lint|text_)/.test(cmd) || (prm.ops && /"do"\s*:\s*"text_/.test(typeof prm.ops === 'string' ? prm.ops : JSON.stringify(prm.ops)));
   if (textCmd && auth.who === 'ai' && !aiTextOk_()) return aiText_('ошибка: автор не разрешил нейросети текст сценария — доступна только доска');
   if (cmd === 'scenes') return aiText_(aiScenes_(scope, prm.ep));
   if (cmd === 'scene') return aiText_(aiSceneText_(scope, prm.ep, prm.n));
@@ -2248,7 +2250,8 @@ function aiApi_(prm) {
   if (cmd === 'log') return aiText_(aiLogList_(scope));
   if (cmd === 'undo') return aiText_(aiUndo_(scope, auth));
   let ops;
-  if (prm.ops) { try { ops = JSON.parse(prm.ops); } catch (e) { return aiText_('ошибка: ops — не JSON'); } if (!Array.isArray(ops)) ops = [ops]; }
+  if (cmd === 'text_batch') return aiText_(aiTextBatch_(scope, prm));
+  if (prm.ops) { if (typeof prm.ops === 'string') { try { ops = JSON.parse(prm.ops); } catch (e) { return aiText_('ошибка: ops — не JSON'); } } else ops = prm.ops; if (!Array.isArray(ops)) ops = [ops]; }
   else ops = [prm];
   if (ops.length > 60) return aiText_('ошибка: не больше 60 команд за раз');
   const done = [], entry = { t: Date.now(), board: {}, text: [] };
@@ -2481,6 +2484,39 @@ function aiTextOp0_(scope, c, o, entry) {
   // следующая команда в этом же заходе — уже по новой версии
   entry.text.forEach(function (x) { if (x.ep === String(o.ep)) x.rev = e.rev; });
   return { ok: (c === 'text_set' ? 'абзац ' + p + ' заменён' : c === 'text_add' ? 'абзац добавлен после ' + p : 'абзац ' + p + ' удалён') + ', теперь rev=' + e.rev };
+}
+
+// несколько правок одной сцены за раз: номера абзацев — как при чтении, применяются с конца
+function aiTextBatch_(scope, prm) {
+  let edits = prm.edits;
+  if (typeof edits === 'string') { try { edits = JSON.parse(edits); } catch (e) { return 'ошибка: edits — не JSON'; } }
+  if (!Array.isArray(edits) || !edits.length) return 'ошибка: нужен список edits';
+  if (edits.length > 80) return 'ошибка: не больше 80 правок за раз';
+  const seen = {};
+  for (let i = 0; i < edits.length; i++) {
+    const x = edits[i] || {};
+    if (!/^text_(set|add|del)$/.test(String(x.do))) return 'ошибка: правка ' + (i + 1) + ': do — text_set, text_add или text_del';
+    if (x.do !== 'text_add') { const k = String(x.p); if (seen[k]) return 'ошибка: абзац ' + k + ' меняется дважды — объедините правки'; seen[k] = 1; }
+  }
+  // с конца сцены к началу, чтобы номера впереди не сдвигались; вставки после одного абзаца — в заданном порядке
+  const order = edits.map(function (x, i) { return { x: x, i: i }; }).sort(function (a, b) {
+    const pa = Number(a.x.p) || 0, pb = Number(b.x.p) || 0;
+    if (pa !== pb) return pb - pa;
+    const da = a.x.do === 'text_add' ? 1 : 0, db = b.x.do === 'text_add' ? 1 : 0;
+    if (da !== db) return da - db; // сначала правка самого абзаца, вставки после него — потом
+    return da ? b.i - a.i : a.i - b.i;
+  });
+  const entry = { t: Date.now(), board: {}, text: [] }, done = [];
+  let rev = String(prm.rev);
+  for (let j = 0; j < order.length; j++) {
+    const o = Object.assign({}, order[j].x, { ep: prm.ep, n: prm.n, rev: rev });
+    const r = aiTextOp_(scope, o.do, o, entry);
+    if (r.err) { done.push('ошибка: ' + r.err + (done.length ? ' — выполненные правки остались (do=undo откатит)' : '')); break; }
+    rev = String(entry.text[entry.text.length - 1].rev);
+    done.push(r.ok.replace(/, теперь rev=\d+$/, ''));
+  }
+  if (entry.text.length) { entry.what = ('сцена ' + prm.n + ' эп. ' + prm.ep + ': ' + done.join('; ')).slice(0, 300); aiLogPush_(scope, entry); }
+  return done.join('\n') + (entry.text.length ? '\nтеперь rev=' + rev : '');
 }
 
 // ── журнал заходов и откат ──
