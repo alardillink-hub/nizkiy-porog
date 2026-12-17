@@ -2388,7 +2388,8 @@ html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-tog
 .mu-year:focus { outline: none; border-bottom-color: var(--accent); color: #eee; }
 .mu-desc { margin: 1.6rem 0 0; max-width: 62ch; font-size: 0.98rem; line-height: 1.7; color: #c3beb3; }
 .mu-desc a { color: var(--mu-acc); text-underline-offset: 3px; }
-.mu-desc[contenteditable="true"] { padding: 0.5rem 0.6rem; margin-left: -0.6rem; border: 1px dashed #3a3a40; border-radius: 4px; min-height: 3.2em; }
+/* поля правки песни — один столбец: рамки по левому краю обложки и текста, внутри одинаковые отступы */
+.mu-desc[contenteditable="true"] { max-width: 44rem; padding: 0.85rem 1.1rem; border: 1px dashed #3a3a40; border-radius: 8px; min-height: 3.2em; }
 .mu-desc[contenteditable="true"]:focus { outline: none; border-color: #6a5f30; }
 .mu-desc[contenteditable="true"]:empty::before { content: attr(data-ph); color: #6b675f; }
 .mu-title[contenteditable]:focus { outline: none; text-decoration: underline dashed #6a5f30; text-underline-offset: 0.12em; }
@@ -2425,7 +2426,7 @@ html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-tog
 .mu-dur { font-size: 0.85rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .mu-row-tools { display: inline-flex; gap: 0.3rem; }
 .mu-tool {
-  padding: 0.25rem 0.1rem; font: inherit; font-size: 0.8rem; color: #8f8a80; background: none; border: 0; cursor: pointer;
+  padding: 0.25rem 0; font: inherit; font-size: 0.8rem; color: #8f8a80; background: none; border: 0; cursor: pointer;
   text-decoration: underline; text-decoration-color: #444; text-underline-offset: 4px;
 }
 .mu-tool:hover, .mu-tool:focus-visible { color: #eee; text-decoration-color: currentColor; outline: none; }
@@ -2472,10 +2473,10 @@ html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-tog
 .mu-embed.is-video iframe { aspect-ratio: 16 / 9; height: auto; }
 .mu-extlink { margin: 2.4rem 0 0; }
 .mu-extlink a { color: var(--mu-acc); font-size: 1.05rem; text-underline-offset: 4px; }
-.mu-nosound { margin: 2.4rem 0 0; color: var(--text-dim); }
-.mu-src { margin: 1.8rem 0 0; padding: 1rem 1.1rem; border: 1px dashed #3a3a40; border-radius: 8px; font-size: 0.85rem; }
+.mu-nosound { margin: 2rem 0 0; color: var(--text-dim); }
+.mu-src { max-width: 44rem; margin: 1.6rem 0 0; padding: 0.95rem 1.1rem 1rem; border: 1px dashed #3a3a40; border-radius: 8px; font-size: 0.85rem; }
 .mu-src-now { margin: 0 0 0.6rem; color: #cfc9bd; }
-.mu-src-btns { display: flex; flex-wrap: wrap; gap: 1.3rem; }
+.mu-src-btns { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1.4rem; }
 .mu-src-hint { margin: 0.7rem 0 0; color: #77736b; font-size: 0.76rem; line-height: 1.5; }
 
 /* текст песни */
