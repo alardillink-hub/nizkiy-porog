@@ -286,7 +286,8 @@
     const lines = [...view.querySelectorAll('.mu-ly-line')];
     lines.forEach(el => { const i = +el.dataset.i; el.classList.toggle('is-lit', i === k); el.classList.toggle('is-past', i < k); });
     const on = lineEl(k);
-    if (on && Date.now() - userScrolled > 4000) glideTo(on);
+    // в редакторе экран за песней не едет: вы правите название, описание или текст, и страница не должна уходить из-под рук
+    if (on && !isEd() && Date.now() - userScrolled > 4000) glideTo(on);
   }
   // плавная докрутка к строке: своя анимация с мягким началом и концом, а не рывок браузера;
   // новая строка во время движения просто сдвигает цель
