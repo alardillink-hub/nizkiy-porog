@@ -834,6 +834,49 @@
     const msg = draft ? 'Альбом «' + a.title + '» снят с публикации — видно только вам' : 'Альбом «' + a.title + '» опубликован — его слышат все';
     if (window.DraftUI) DraftUI.toast(msg, () => { a.draft = !draft; changed(true); }); else toast(msg);
   }
+  // тайминги после правки текста: строки старого и нового текста сопоставляются (одинаковые и похожие —
+  // поправили опечатку, слово), отметки переходят к своим строкам; у новых строк отметки нет
+  function remapSync(oldText, newText, sync) {
+    const A = String(oldText || '').split('\n'), B = String(newText || '').split('\n');
+    if (!Array.isArray(sync)) return { sync: null, kept: 0, lost: 0, fresh: 0 };
+    const norm = x => x.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const grams = x => { const g = new Map(), t = ' ' + norm(x) + ' '; for (let i = 0; i < t.length - 1; i++) { const k = t.slice(i, i + 2); g.set(k, (g.get(k) || 0) + 1); } return g; };
+    const ga = A.map(grams), gb = B.map(grams);
+    const sim = (i, j) => {
+      const a = norm(A[i]), b = norm(B[j]);
+      if (!a || !b) return a === b ? 1 : 0;
+      if (a === b) return 1;
+      let inter = 0, na = 0, nb = 0;
+      ga[i].forEach((v, k) => { na += v; inter += Math.min(v, gb[j].get(k) || 0); }); gb[j].forEach(v => { nb += v; });
+      return 2 * inter / (na + nb);
+    };
+    // выравнивание строк (как сравнение версий): совпавшие и похожие идут в пару, остальные — вставлены или удалены
+    const n = A.length, m = B.length, S = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+      const k = sim(i, j);
+      S[i][j] = Math.max(S[i + 1][j], S[i][j + 1], k >= 0.55 ? S[i + 1][j + 1] + k : -1);
+    }
+    const out = B.map(() => null);
+    let i = 0, j = 0;
+    while (i < n && j < m) {
+      const k = sim(i, j);
+      if (k >= 0.55 && S[i][j] === S[i + 1][j + 1] + k) { out[j] = B[j].trim() ? (sync[i] == null ? null : sync[i]) : null; i++; j++; }
+      else if (S[i + 1][j] >= S[i][j + 1]) i++;
+      else j++;
+    }
+    const had = sync.filter((v, x) => v != null && (A[x] || '').trim()).length, kept = out.filter(v => v != null).length;
+    const fresh = B.filter((x, y) => x.trim() && out[y] == null).length;
+    return { sync: kept ? out : null, kept, lost: had - kept, fresh };
+  }
+  // применить новый текст к песне: тайминги переносятся, о потерях — коротко
+  function setLyrics(t, v, quiet) {
+    if (t.sync) {
+      const r = remapSync(t.lyrics, v, t.sync);
+      t.sync = r.sync;
+      if (!quiet && (r.lost || r.fresh)) toast(r.kept ? 'Тайминги сохранены' + (r.fresh ? '; без отметки строк: ' + r.fresh + ' — их можно расставить заново' : '') + (r.lost ? '; отметок удалённых строк: ' + r.lost : '') : 'Текст изменился целиком — тайминги сброшены, расставьте заново');
+    }
+    t.lyrics = v;
+  }
   // открытый редактор текста песни: { tid, text, start, sel, had } — переживает любую перерисовку страницы
   let lyOpen = null;
   const lyKey = () => 'np-ly-draft@' + W.id;
@@ -845,8 +888,7 @@
     const was = lyOpen; lyOpen = null;
     try { localStorage.removeItem(lyKey()); } catch (e) {}
     if (!f || v === (f.t.lyrics || '')) return false;
-    if (f.t.sync && v.split('\n').length !== (f.t.lyrics || '').split('\n').length) f.t.sync = null;
-    f.t.lyrics = v; changed(false);
+    setLyrics(f.t, v, true); changed(false);
     if (!quiet) toast('Текст песни «' + (f.t.title || '') + '» сохранён');
     return was;
   }
@@ -866,6 +908,7 @@
     if (!host) return;
     if (!keep) lyOpen = { tid: t.id, text: t.lyrics || '', start: t.lyrics || '' };
     host.innerHTML = '<textarea class="mu-ly-input" spellcheck="true" aria-label="текст песни" placeholder="Текст песни. Каждая строка — с новой строки, между куплетами — пустая строка."></textarea>' +
+      (t.sync ? '<p class="mu-ly-note">Тайминги сохранятся: правьте опечатки и слова спокойно. У новых строк отметки не будет — их можно расставить заново.</p>' : '') +
       '<div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok">Готово</button></div>';
     const ta = $('textarea', host);
     ta.value = lyOpen.text;
@@ -899,9 +942,8 @@
       mirror.remove(); lyOpen = null; lyStore();
       const v = ta.value.replace(/\r/g, '').replace(/…/g, '...');
       if (v !== t.lyrics) {
-        // тайминги держатся, пока число строк то же; иначе их надо расставить заново
-        if (t.sync && v.split('\n').length !== (t.lyrics || '').split('\n').length) { t.sync = null; toast('Строк стало другое число — тайминги сброшены, расставьте заново'); }
-        t.lyrics = v; changed(false);
+        // тайминги переходят к своим строкам: опечатки, слова, новые и удалённые строки их не сбрасывают
+        setLyrics(t, v); changed(false);
       }
       renderSong();
     };
