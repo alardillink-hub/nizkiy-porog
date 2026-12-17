@@ -313,13 +313,18 @@
   const lineEl = i => view.querySelector('.mu-ly-line[data-i="' + i + '"]');
   // запись таймингов: песня с начала, пробел (или кнопка) отмечает начало следующей строки
   let recording = null;
-  function startRecord(a, t) {
-    const lines = (t.lyrics || '').split('\n');
-    recording = { t, lines, i: 0, sync: lines.map(() => null) };
+  // from — дорасставить с этой строки: остальные отметки остаются, звук — чуть раньше предыдущей отметки
+  let pickRec = null;
+  function startRecord(a, t, from) {
+    const lines = (t.lyrics || '').split('\n'), part = from != null && Array.isArray(t.sync);
+    pickRec = null;
+    recording = { t, lines, i: part ? from : 0, from: part ? from : 0, part, n: 0, sync: part ? lines.map((l, i) => t.sync[i] == null ? null : t.sync[i]) : lines.map(() => null) };
+    let at = 0;
+    if (part) for (let i = from - 1; i >= 0; i--) if (t.sync[i] != null) { at = Math.max(0, t.sync[i] - 1.5); break; }
     litLine = -1;
     renderSong();
-    if (!playing || playing.t.id !== t.id) play(a, t).then(() => { audio.currentTime = 0; });
-    else { audio.currentTime = 0; audio.play().catch(() => {}); }
+    if (!playing || playing.t.id !== t.id) play(a, t).then(() => { audio.currentTime = at; });
+    else { audio.currentTime = at; audio.play().catch(() => {}); }
     nextRecLine();
   }
   function nextRecLine() {
@@ -329,12 +334,16 @@
     const nx = lineEl(recording.i);
     if (nx) glideTo(nx);
     const hint = $('.mu-rec-hint', view);
-    if (hint) hint.textContent = recording.i < recording.lines.length ? 'Строка ' + (recording.lines.slice(0, recording.i + 1).filter(s => s.trim()).length) + ' из ' + recording.lines.filter(s => s.trim()).length + ': нажмите пробел, когда её начнут петь' : 'Все строки отмечены';
+    if (hint) hint.textContent = recording.i < recording.lines.length ? 'Строка ' + (recording.lines.slice(0, recording.i + 1).filter(s => s.trim()).length) + ' из ' + recording.lines.filter(s => s.trim()).length + ': нажмите пробел, когда её начнут петь' + (recording.part ? '. «Готово» — сохранить отмеченное, остальные отметки останутся как были' : '') : 'Все строки отмечены';
   }
   function stamp() {
     if (!recording) return;
     if (recording.i >= recording.lines.length) { finishRecord(true); return; }
-    recording.sync[recording.i] = Math.max(0, Math.round((audio.currentTime - 0.12) * 100) / 100);
+    let v = Math.max(0, Math.round((audio.currentTime - 0.12) * 100) / 100);
+    // строка не может начаться раньше предыдущей отмеченной
+    for (let j = recording.i - 1; j >= 0; j--) if (recording.sync[j] != null) { v = Math.max(v, Math.round((recording.sync[j] + 0.05) * 100) / 100); break; }
+    recording.sync[recording.i] = v;
+    recording.n++;
     lineEl(recording.i)?.classList.add('is-past');
     recording.i++;
     nextRecLine();
@@ -342,7 +351,13 @@
   }
   function finishRecord(keep) {
     if (!recording) return;
-    if (keep) { recording.t.sync = recording.sync; changed(false); toast('Тайминги сохранены: строки будут загораться в такт'); }
+    if (keep && recording.part && !recording.n) keep = false;
+    if (keep) {
+      // дорасстановка: следующие строки со старыми отметками раньше только что поставленной — их отметки уже неверны
+      if (recording.part) { const last = recording.sync[recording.i - 1]; for (let j = recording.i; j < recording.sync.length; j++) if (recording.sync[j] != null && last != null && recording.sync[j] < last) recording.sync[j] = null; }
+      recording.t.sync = recording.sync; changed(false);
+      toast(recording.part ? 'Тайминги дорасставлены: строк — ' + recording.n + '. Остальные отметки на месте' : 'Тайминги сохранены: строки будут загораться в такт');
+    }
     recording = null;
     renderSong();
   }
@@ -350,6 +365,7 @@
     if (!root || root.hidden) return;
     if (recording && (e.code === 'Space' || e.key === ' ')) { e.preventDefault(); stamp(); return; }
     if (recording && e.key === 'Escape') { e.preventDefault(); finishRecord(false); return; }
+    if (pickRec && e.key === 'Escape') { e.preventDefault(); pickRec = null; renderSong(); return; }
     const typing = e.target.closest && e.target.closest('input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]');
     if (!typing && (e.code === 'Space') && playing) { e.preventDefault(); toggle(playing.a, playing.t); }
   });
@@ -394,6 +410,7 @@
     const m = location.hash.match(/^#\/(a|t)\/([\w-]+)/);
     route = { a: m && m[1] === 'a' ? m[2] : null, t: m && m[1] === 't' ? m[2] : null };
     if (lyOpen && route.t !== lyOpen.tid) lyCommit();
+    if (pickRec && route.t !== pickRec) pickRec = null;
     if (recording && route.t !== recording.t.id) { recording = null; toast('Расстановка таймингов прервана: вы ушли со страницы песни. Отмеченные строки не сохранены.'); }
     litLine = -1;
     // альбом ↔ песня — мягкая смена кадра, а не мгновенная подмена страницы
@@ -618,6 +635,7 @@
     const ed = isEd();
     const lines = (t.lyrics || '').split('\n');
     const synced = !!t.sync && !recording;
+    const picking = ed && pickRec === t.id && !recording && !!t.sync && playable(t);
     const cur = playing && playing.t.id === t.id;
     const emb = t.audio && t.audio.type === 'link' ? embedOf(t.audio.url) : null;
     const idx = a.tracks.indexOf(t);
@@ -651,11 +669,13 @@
         '<section class="mu-lyrics' + (synced ? ' is-synced' : '') + (recording ? ' is-recording' : '') + '" aria-label="Текст песни">' +
           (ed && !recording ? '<div class="mu-ly-tools">' +
             '<button type="button" class="mu-tool" data-do="ly-edit">' + (t.lyrics ? 'править текст' : '+ текст песни') + '</button>' +
-            (t.lyrics && playable(t) ? '<button type="button" class="mu-tool" data-do="rec">' + (t.sync ? 'расставить тайминги заново' : 'расставить тайминги') + '</button>' : '') +
-            (t.sync ? '<button type="button" class="mu-tool" data-do="sync-del">убрать тайминги</button>' : '') + '</div>' : '') +
-          (recording ? '<div class="mu-rec"><p class="mu-rec-hint" role="status"></p><div class="mu-rec-btns"><button type="button" class="mu-rec-stamp" data-do="stamp">строка ↵ <kbd>пробел</kbd></button><button type="button" class="mu-tool" data-do="rec-stop">отмена <kbd>Esc</kbd></button></div></div>' : '') +
+            (t.lyrics && playable(t) && t.sync ? '<button type="button" class="mu-tool mu-tool--strong" data-do="rec-pick" aria-pressed="' + (picking ? 'true' : 'false') + '">' + (picking ? 'не дорасставлять' : 'дорасставить с нужной строки') + '</button>' : '') +
+            (t.lyrics && playable(t) ? '<button type="button" class="mu-tool" data-do="rec">' + (t.sync ? 'расставить все заново' : 'расставить тайминги') + '</button>' : '') +
+            (t.sync ? '<button type="button" class="mu-tool" data-do="sync-del">убрать тайминги</button>' : '') + '</div>' +
+            (picking ? '<p class="mu-pick-hint" role="status">Щёлкните строку, с которой продолжить: песня начнётся чуть раньше неё. Строки без отметки подчёркнуты пунктиром.</p>' : '') : '') +
+          (recording ? '<div class="mu-rec"><p class="mu-rec-hint" role="status"></p><div class="mu-rec-btns"><button type="button" class="mu-rec-stamp" data-do="stamp">строка ↵ <kbd>пробел</kbd></button>' + (recording.part ? '<button type="button" class="mu-tool mu-tool--strong" data-do="rec-done">готово</button>' : '') + '<button type="button" class="mu-tool" data-do="rec-stop">отмена <kbd>Esc</kbd></button></div></div>' : '') +
           '<div class="mu-ly-text">' + (t.lyrics ? lines.map((l, i) => l.trim()
-            ? '<p class="mu-ly-line" data-i="' + i + '"' + (synced && t.sync[i] != null ? ' role="button" tabindex="0" title="перейти к строке"' : '') + '>' + esc(l) + '</p>'
+            ? '<p class="mu-ly-line' + (ed && t.sync && t.sync[i] == null && !recording ? ' no-sync' : '') + (picking ? ' is-pick' : '') + '" data-i="' + i + '"' + (picking ? ' role="button" tabindex="0" title="дорасставить тайминги с этой строки"' : synced && t.sync[i] != null ? ' role="button" tabindex="0" title="перейти к строке"' : '') + '>' + esc(l) + '</p>'
             : '<p class="mu-ly-gap" aria-hidden="true"></p>').join('') : (ed ? '' : '')) + '</div>' +
         '</section>' +
       '</article>';
@@ -796,6 +816,8 @@
     if (d === 'dock-next') { step(1); return; }
     if (d === 'stamp') { stamp(); return; }
     if (d === 'rec-stop') { finishRecord(false); return; }
+    if (d === 'rec-done') { finishRecord(true); return; }
+    if (d === 'rec-pick') { pickRec = pickRec ? null : route.t; renderSong(); return; }
     if (!isEd()) return;
     if (d === 'album-add') {
       // новый альбом — черновик, пока не опубликован
@@ -873,7 +895,7 @@
     if (t.sync) {
       const r = remapSync(t.lyrics, v, t.sync);
       t.sync = r.sync;
-      if (!quiet && (r.lost || r.fresh)) toast(r.kept ? 'Тайминги сохранены' + (r.fresh ? '; без отметки строк: ' + r.fresh + ' — их можно расставить заново' : '') + (r.lost ? '; отметок удалённых строк: ' + r.lost : '') : 'Текст изменился целиком — тайминги сброшены, расставьте заново');
+      if (!quiet && (r.lost || r.fresh)) toast(r.kept ? 'Тайминги сохранены' + (r.fresh ? '; без отметки строк: ' + r.fresh + ' — их можно дорасставить' : '') + (r.lost ? '; отметок удалённых строк: ' + r.lost : '') : 'Текст изменился целиком — тайминги сброшены, расставьте заново');
     }
     t.lyrics = v;
   }
@@ -908,7 +930,7 @@
     if (!host) return;
     if (!keep) lyOpen = { tid: t.id, text: t.lyrics || '', start: t.lyrics || '' };
     host.innerHTML = '<textarea class="mu-ly-input" spellcheck="true" aria-label="текст песни" placeholder="Текст песни. Каждая строка — с новой строки, между куплетами — пустая строка."></textarea>' +
-      (t.sync ? '<p class="mu-ly-note">Тайминги сохранятся: правьте опечатки и слова спокойно. У новых строк отметки не будет — их можно расставить заново.</p>' : '') +
+      (t.sync ? '<p class="mu-ly-note">Тайминги сохранятся: правьте опечатки и слова спокойно. У новых строк отметки не будет — их можно дорасставить.</p>' : '') +
       '<div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok">Готово</button></div>';
     const ta = $('textarea', host);
     ta.value = lyOpen.text;
@@ -1013,6 +1035,8 @@
     });
     // строка текста в такт — перейти к ней
     root.addEventListener('click', e => {
+      const pk = e.target.closest('.mu-ly-line.is-pick');
+      if (pk && !recording) { const f = findTrack(route.t); if (f) startRecord(f.a, f.t, +pk.dataset.i); return; }
       const ln = e.target.closest('.mu-lyrics.is-synced .mu-ly-line');
       if (!ln || recording) return;
       const f = findTrack(route.t); const v = f && f.t.sync && f.t.sync[+ln.dataset.i];

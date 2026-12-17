@@ -4004,3 +4004,8 @@ html.om-binding #scene-container .scene-inner { cursor: crosshair; }
 .bd-ai-h { margin: 1.4rem 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: var(--text); }
 .bd-ai-log { margin: 0 0 0.6rem; padding: 0.6rem 0.7rem; max-height: 14rem; overflow: auto; font: inherit; font-size: 0.72rem; line-height: 1.45; white-space: pre-wrap; color: var(--text-dim); background: color-mix(in srgb, var(--text) 5%, transparent); border-radius: 7px; }
 .mu-ly-note { margin: 0.6rem 0 0; font-size: 0.76rem; line-height: 1.5; color: #8f8a80; }
+/* дорасстановка таймингов: строки без отметки и выбор строки */
+.mu-ly-line.no-sync { text-decoration: underline dashed color-mix(in srgb, var(--mu-acc, var(--accent)) 55%, transparent); text-underline-offset: 0.3em; text-decoration-thickness: 1px; }
+.mu-ly-line.is-pick { cursor: pointer; border-radius: 4px; transition: background-color 0.15s ease, color 0.15s ease; }
+.mu-ly-line.is-pick:hover, .mu-ly-line.is-pick:focus-visible { color: #eee; background: color-mix(in srgb, var(--mu-acc, var(--accent)) 14%, transparent); outline: none; }
+.mu-pick-hint { margin: -0.6rem 0 1.4rem; font-size: 0.78rem; line-height: 1.5; color: #a8a297; }
