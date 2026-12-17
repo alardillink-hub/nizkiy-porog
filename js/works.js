@@ -48,10 +48,12 @@
   const errText = r => r && r.error === 'auth' ? 'Сессия редактора истекла — войдите снова' : (r && r.error) || 'Не получилось';
 
   // титул нового произведения, пока его не оформили: название и вид
+  // заголовок вкладки по виду произведения: у музыки — «музыка», у текста — «сценарий»
+  const workTitle = w => (w ? w.name : 'Произведение') + (w && w.type === 'music' ? ' — музыка' : ' — сценарий');
   function defaultTitle() {
-    if (SCOPE_WORK === 'np') return;
+    if (SCOPE_WORK === 'np' || IS_HOME) return; // на главной в SCOPE — последнее открытое произведение, его имя вкладке не нужно
     const w = curWork();
-    document.title = (w ? w.name : 'Произведение') + ' — сценарий';
+    document.title = workTitle(w);
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem(workKey('np-title-cache')) || 'null'); } catch (e) {}
     if (cached && cached.h1) return;
@@ -568,7 +570,7 @@
     }
     if (kind === 'work-edit') {
       const r = await op({ op: 'work_edit', id: f.dataset.id, name: val('name'), kind: val('kind'), access: f.dataset.id === 'np' ? undefined : access, password: val('wpass') || '' });
-      if (r.ok && f.dataset.id === SCOPE_WORK) document.title = val('name') + ' — сценарий';
+      if (r.ok && f.dataset.id === SCOPE_WORK) document.title = workTitle(Object.assign({}, findW(SCOPE_WORK), { name: val('name') }));
       return r;
     }
     if (kind === 'work-del') {
