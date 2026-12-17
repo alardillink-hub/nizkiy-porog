@@ -115,7 +115,10 @@
     statusEl.dataset.kind = kind || '';
     statusEl.hidden = !isEd();
   }
-  window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+  window.addEventListener('beforeunload', e => {
+    if (lyOpen && lyOpen.text !== lyOpen.start) lyCommit(true); // в модель и в черновик; сохранение уже пошло
+    if (dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
 
   // ── Цвет альбома ─────────────────────────────────────────
   // средний «живой» цвет обложки: тёмные и серые пиксели не считаются
@@ -195,7 +198,10 @@
     const list = playing.a.tracks.filter(playable);
     const i = list.findIndex(x => x.id === playing.t.id);
     const n = list[i + dir];
-    if (n) { play(playing.a, n); if (route.t) go('t', n.id); }
+    // страницу за песней ведём, только если открыта игравшая песня и сейчас ничего не правят:
+    // в редакторе следующая песня играет в плеере внизу, а вы остаётесь там, где работаете
+    const follow = route.t === playing.t.id && !isEd() && !lyOpen && !recording;
+    if (n) { play(playing.a, n); if (follow) go('t', n.id); }
   }
   audio.addEventListener('ended', () => step(1));
   ['play', 'pause', 'loadedmetadata'].forEach(ev => audio.addEventListener(ev, () => {
@@ -387,14 +393,17 @@
   function readRoute() {
     const m = location.hash.match(/^#\/(a|t)\/([\w-]+)/);
     route = { a: m && m[1] === 'a' ? m[2] : null, t: m && m[1] === 't' ? m[2] : null };
-    if (recording && route.t !== recording.t.id) recording = null;
+    if (lyOpen && route.t !== lyOpen.tid) lyCommit();
+    if (recording && route.t !== recording.t.id) { recording = null; toast('Расстановка таймингов прервана: вы ушли со страницы песни. Отмеченные строки не сохранены.'); }
     litLine = -1;
     // альбом ↔ песня — мягкая смена кадра, а не мгновенная подмена страницы
     const key = (route.a || '') + '|' + (route.t || ''), moved = lastRouteKey != null && key !== lastRouteKey;
     lastRouteKey = key;
     const swap = () => {
-      render(); window.scrollTo(0, 0); if (root) root.scrollTop = 0;
-      view.focus({ preventScroll: true });
+      const sy = root ? root.scrollTop : 0;
+      render();
+      // та же страница (перерисовка) — прокрутку и курсор не трогаем; другая — наверх и фокус на неё
+      if (moved) { window.scrollTo(0, 0); if (root) root.scrollTop = 0; view.focus({ preventScroll: true }); } else if (root) root.scrollTop = sy;
       if (focusNew && route.t === focusNew) {
         const el = $('.mu-song .mu-title', view);
         if (el && el.isContentEditable) { el.focus(); const rg = document.createRange(); rg.selectNodeContents(el); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(rg); }
@@ -577,7 +586,29 @@
     '</li>';
   }
 
+  // перерисовка страницы песни (играет следующая, загрузился звук, пришли данные) не теряет правку:
+  // открытый редактор текста открывается снова с набранным, курсор в поле остаётся на месте
   function renderSong() {
+    const ta = lyOpen && $('.mu-ly-input', view), ae = document.activeElement;
+    const keepLy = lyOpen && ta ? { had: ae === ta, sel: [ta.selectionStart, ta.selectionEnd] } : lyOpen ? { had: false } : null;
+    const fld = ae && ae.closest && view.contains(ae) && ae.closest('[data-field]');
+    let caret = null;
+    if (fld) { try { const sl = getSelection(); if (fld.tagName === 'INPUT') caret = [fld.selectionStart, fld.selectionEnd]; else if (sl.rangeCount) { const r = sl.getRangeAt(0), pre = r.cloneRange(); pre.selectNodeContents(fld); pre.setEnd(r.endContainer, r.endOffset); caret = pre.toString().length; } } catch (e) {} }
+    renderSong0();
+    const f = findTrack(route.t);
+    if (lyOpen && f && f.t.id === lyOpen.tid && isEd()) lyricsEditor(f.t, keepLy);
+    if (fld) {
+      const nf = $('[data-field="' + fld.dataset.field + '"]', view);
+      if (nf && nf !== fld) {
+        nf.focus({ preventScroll: true });
+        try {
+          if (nf.tagName === 'INPUT') nf.setSelectionRange(caret[0], caret[1]);
+          else if (caret != null) { const w = document.createTreeWalker(nf, NodeFilter.SHOW_TEXT); let left = caret, n; while ((n = w.nextNode())) { if (left <= n.length) { const r = document.createRange(); r.setStart(n, left); r.collapse(true); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); break; } left -= n.length; } }
+        } catch (e) {}
+      }
+    }
+  }
+  function renderSong0() {
     const f = findTrack(route.t);
     // ссылка на песню при первой загрузке: ждём альбомы, а не сбрасываем адрес
     if (!f && !musicLoaded) { view.innerHTML = '<p class="mu-empty">Загружаю песню…</p>'; return; }
@@ -803,12 +834,42 @@
     const msg = draft ? 'Альбом «' + a.title + '» снят с публикации — видно только вам' : 'Альбом «' + a.title + '» опубликован — его слышат все';
     if (window.DraftUI) DraftUI.toast(msg, () => { a.draft = !draft; changed(true); }); else toast(msg);
   }
-  function lyricsEditor(t) {
+  // открытый редактор текста песни: { tid, text, start, sel, had } — переживает любую перерисовку страницы
+  let lyOpen = null;
+  const lyKey = () => 'np-ly-draft@' + W.id;
+  const lyStore = () => { try { if (lyOpen && lyOpen.text !== lyOpen.start) localStorage.setItem(lyKey(), JSON.stringify({ tid: lyOpen.tid, text: lyOpen.text, start: lyOpen.start })); else localStorage.removeItem(lyKey()); } catch (e) {} };
+  // применить набранное (как «Готово»), без перерисовки — для ухода со страницы, выхода из редактора, закрытия вкладки
+  function lyCommit(quiet) {
+    if (!lyOpen) return false;
+    const f = findTrack(lyOpen.tid), v = String(lyOpen.text || '').replace(/\r/g, '').replace(/…/g, '...');
+    const was = lyOpen; lyOpen = null;
+    try { localStorage.removeItem(lyKey()); } catch (e) {}
+    if (!f || v === (f.t.lyrics || '')) return false;
+    if (f.t.sync && v.split('\n').length !== (f.t.lyrics || '').split('\n').length) f.t.sync = null;
+    f.t.lyrics = v; changed(false);
+    if (!quiet) toast('Текст песни «' + (f.t.title || '') + '» сохранён');
+    return was;
+  }
+  // черновик с прошлого раза (закрыли вкладку, пропала связь) — вернуть в редактор, как только вы в редакторе
+  function lyRestore() {
+    if (!isEd() || lyOpen || !musicLoaded) return;
+    let d = null; try { d = JSON.parse(localStorage.getItem(lyKey()) || 'null'); } catch (e) {}
+    if (!d) return;
+    const f = findTrack(d.tid);
+    if (!f || d.text === (f.t.lyrics || '')) { try { localStorage.removeItem(lyKey()); } catch (e) {} return; }
+    lyOpen = { tid: d.tid, text: d.text, start: f.t.lyrics || '' };
+    toast('Нашёлся несохранённый текст песни «' + (f.t.title || '') + '» — он открыт в редакторе текста' + (route.t === d.tid ? '' : ' на её странице'));
+    if (route.t === d.tid) renderSong();
+  }
+  function lyricsEditor(t, keep) {
     const host = $('.mu-ly-text', view);
+    if (!host) return;
+    if (!keep) lyOpen = { tid: t.id, text: t.lyrics || '', start: t.lyrics || '' };
     host.innerHTML = '<textarea class="mu-ly-input" spellcheck="true" aria-label="текст песни" placeholder="Текст песни. Каждая строка — с новой строки, между куплетами — пустая строка."></textarea>' +
       '<div class="wf-btns"><button type="button" class="wf-cancel">Отмена</button><button type="button" class="wf-ok">Готово</button></div>';
     const ta = $('textarea', host);
-    ta.value = t.lyrics || '';
+    ta.value = lyOpen.text;
+    ta.addEventListener('input', () => { if (lyOpen) { lyOpen.text = ta.value; lyStore(); } });
     // поле растёт под текст. Высоту меряем на невидимой копии: если схлопывать само поле,
     // страница на миг укорачивается и браузер прокручивает её — строка с курсором уходит к нижнему краю
     const mirror = ta.cloneNode(false);
@@ -828,10 +889,14 @@
       if (cy > bottom) root.scrollTop += cy - bottom;
       else if (cy - lh < vr.top + 16) root.scrollTop -= vr.top + 16 - (cy - lh);
     };
-    ta.addEventListener('input', fit); fit(); ta.focus({ preventScroll: true });
-    $('.wf-cancel', host).onclick = () => { mirror.remove(); renderSong(); };
+    ta.addEventListener('input', fit); fit();
+    if (!keep || keep.had) { ta.focus({ preventScroll: true }); if (keep && keep.sel) try { ta.setSelectionRange(keep.sel[0], keep.sel[1]); } catch (e) {} }
+    $('.wf-cancel', host).onclick = () => {
+      if (lyOpen && lyOpen.text !== lyOpen.start && !confirm('Отменить правку текста песни? Набранное пропадёт.')) return;
+      mirror.remove(); lyOpen = null; lyStore(); renderSong();
+    };
     $('.wf-ok', host).onclick = () => {
-      mirror.remove();
+      mirror.remove(); lyOpen = null; lyStore();
       const v = ta.value.replace(/\r/g, '').replace(/…/g, '...');
       if (v !== t.lyrics) {
         // тайминги держатся, пока число строк то же; иначе их надо расставить заново
@@ -972,10 +1037,20 @@
     window.addEventListener('resize', () => drawWave());
     // вход в редактор и выход — поля становятся редактируемыми
     let wasEd = isEd();
-    new MutationObserver(() => { if (isEd() !== wasEd) { wasEd = isEd(); render(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => {
+      if (isEd() === wasEd) return;
+      wasEd = isEd();
+      if (!wasEd) {
+        lyCommit();
+        if (recording) { recording = null; toast('Расстановка таймингов прервана: вы вышли из редактора. Отмеченные строки не сохранены — начните заново, когда вернётесь.'); }
+        if (dirty) { clearTimeout(saveT); save(); }
+      }
+      render();
+      if (wasEd) lyRestore();
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     view.innerHTML = '<p class="mu-empty">Загружаю альбомы…</p>';
     readRoute();
-    load();
+    load().then(lyRestore);
   }
 
   // где человек — для «кто на сайте» и истории
