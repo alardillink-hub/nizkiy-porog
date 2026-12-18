@@ -195,6 +195,32 @@
     for (let i = 0; i < n; i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(0.25, 1), r: rnd(0.6, 1.6), vx: rnd(-0.14, 0.14), vy: rnd(-0.12, 0.05), tw: Math.random() * 6.28, bok: false });
     for (let i = 0; i < Math.round(n / 7); i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(1.3, 2.6), r: rnd(8, 34), vx: rnd(-0.08, 0.08), vy: rnd(-0.06, 0.03), tw: Math.random() * 6.28, bok: true });
   }
+  // вязкость воды: пружина почти без перелёта (k — сила толчка, c — сопротивление)
+  const WATER = { k: 0.0075, c: 0.19 };
+  // прокрутка: S.y — где барабан сейчас, S.to — куда его толкнули; S.v — скорость
+  const S = { y: null, to: null, v: 0, own: false, idleT: 0 };
+  const maxTop = () => Math.max(0, scr.scrollHeight - scr.clientHeight);
+  function push(to) {
+    if (S.y == null) S.y = scr.scrollTop;
+    S.to = Math.max(0, Math.min(maxTop(), to));
+    S.own = true; loopStart();
+  }
+  function centerOf(li) { const ob = li.querySelector('.ws-open') || li, r = li.getBoundingClientRect(), top = scr.getBoundingClientRect().top; return scr.scrollTop + r.top - top + Math.min(r.height, ob.offsetHeight * 1.6) / 2 - scr.clientHeight / 2; }
+  // после колеса — мягко к ближайшему названию (вместо прилипания браузера, которое обрывает движение)
+  function settle() {
+    let best = null, bd = Infinity;
+    [...list.children].forEach(li => { if (!li.querySelector('.ws-open')) return; const d = Math.abs(centerOf(li) - (S.to == null ? scr.scrollTop : S.to)); if (d < bd) { bd = d; best = li; } });
+    if (best) { if (S.y == null || !S.own) { S.y = scr.scrollTop; S.v = 0; } push(centerOf(best)); }
+  }
+  // пальцем прокрутили сами — когда остановились, название мягко доплывает к центру
+  scr.addEventListener('scrollend', () => { if (!S.own && !reduceM() && scr.classList.contains('ws-reel')) settle(); });
+  function swim(dt) {
+    if (!S.own || S.to == null) return;
+    const a = WATER.k * 1.3 * (S.to - S.y) - WATER.c * 1.15 * S.v;
+    S.v += a * dt; S.y += S.v * dt;
+    if (Math.abs(S.to - S.y) < 0.3 && Math.abs(S.v) < 0.05) { S.y = S.to; S.v = 0; S.own = false; }
+    scr.scrollTop = S.y;
+  }
   const P = { mx: 0, my: 0, tx: 0, ty: 0, ca: 0.3, lastY: 0, lastMx: 0, lastMy: 0, raf: 0, t: 0 };
   scr.addEventListener('pointermove', e => {
     if (e.pointerType === 'touch') return;
@@ -210,7 +236,14 @@
     P.mx += (P.tx - P.mx) * Math.min(1, 0.06 * dt); P.my += (P.ty - P.my) * Math.min(1, 0.06 * dt);
     for (const li of list.children) {
       if (li._dt == null) continue;
-      const nd = still ? li._dt : li._d + (li._dt - li._d) * Math.min(1, 0.2 * dt);
+      let nd;
+      if (still) nd = li._dt;
+      else {
+        // как под водой: толчок разгоняет, вязкость гасит — без рывков и без резкой остановки
+        li._v = (li._v || 0) + (WATER.k * (li._dt - li._d) - WATER.c * (li._v || 0)) * dt;
+        nd = li._d + li._v * dt;
+        if (Math.abs(li._dt - nd) < 0.0004 && Math.abs(li._v) < 0.0002) { nd = li._dt; li._v = 0; }
+      }
       if (Math.abs(nd - li._d) > 0.0005 || !li._set) { li._d = nd; li._set = true; li.style.setProperty('--d', nd.toFixed(3)); li.style.setProperty('--ad', Math.abs(nd).toFixed(3)); }
       // под водой: каждое название медленно плавает в своём невидимом прямоугольнике — сдвиг и
       // наклон по трём осям из суммы медленных синусов со своими фазами; наведение, фокус или открытая
@@ -224,6 +257,7 @@
         li.style.transform = 'translate3d(' + (w(0, 0.41, 0.23) * 11 * k).toFixed(2) + 'px,' + (w(1, 0.53, 0.29) * 7 * k).toFixed(2) + 'px,0) rotateX(' + (w(2, 0.37, 0.61) * 5 * k).toFixed(2) + 'deg) rotateY(' + (w(3, 0.31, 0.47) * 7 * k).toFixed(2) + 'deg) rotateZ(' + (w(4, 0.44, 0.27) * 1.6 * k).toFixed(2) + 'deg)';
       }
     }
+    if (!still) swim(dt);
     const vy = Math.abs(scr.scrollTop - P.lastY); P.lastY = scr.scrollTop;
     const vm = Math.hypot(P.mx - P.lastMx, P.my - P.lastMy) * 60; P.lastMx = P.mx; P.lastMy = P.my;
     const want = still ? 0.3 : Math.min(1.3, 0.3 + vy * 0.04 + vm * 0.45);
@@ -268,7 +302,17 @@
   dustSize();
   addEventListener('resize', () => { dustSize(); loopStart(); });
   document.addEventListener('visibilitychange', loopStart);
-  scr.addEventListener('scroll', loopStart, { passive: true });
+  scr.addEventListener('scroll', () => { if (!S.own) { S.y = scr.scrollTop; S.to = S.y; S.v = 0; } loopStart(); }, { passive: true });
+  // колесо: не прыжок на шаг, а толчок — названия плывут и вязнут
+  scr.addEventListener('wheel', e => {
+    if (reduceM() || e.ctrlKey || !scr.classList.contains('ws-reel')) return;
+    if (e.target.closest && e.target.closest('.ws-form, textarea, input, select')) return;
+    e.preventDefault();
+    const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaMode === 2 ? e.deltaY * scr.clientHeight : e.deltaY;
+    if (S.y == null || !S.own) { S.y = scr.scrollTop; S.to = S.y; }
+    push(S.to + dy * 1.1);
+    clearTimeout(S.idleT); S.idleT = setTimeout(settle, 160);
+  }, { passive: false });
   scr.addEventListener('pointermove', loopStart, { passive: true });
   new MutationObserver(loopStart).observe(scr, { attributes: true, attributeFilter: ['hidden'] });
   loopStart();
@@ -283,7 +327,7 @@
     // клавиатура и фокус: выбранное название встаёт в центр
     scr.addEventListener('focusin', e => {
       const li = e.target.closest('.ws-item');
-      if (li && e.target.matches('.ws-open') && !reelSilent) li.scrollIntoView({ block: 'center', behavior: reduceM() ? 'auto' : 'smooth' });
+      if (li && e.target.matches('.ws-open') && !reelSilent) { if (reduceM()) li.scrollIntoView({ block: 'center' }); else { if (S.y == null || !S.own) { S.y = scr.scrollTop; S.v = 0; } push(centerOf(li) - scr.scrollTop + S.y); } }
     });
     // открытая форма (пароль, правка) — этот пункт без поворота, чтобы было удобно вводить
     new MutationObserver(() => { list.querySelectorAll('.ws-item').forEach(li => li.classList.toggle('has-form', !!li.querySelector('.ws-form:not([hidden])'))); reelKick(); })

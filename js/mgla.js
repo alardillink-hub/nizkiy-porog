@@ -85,7 +85,6 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       void main(){ float L=texture2D(uPressure,vL).x, R=texture2D(uPressure,vR).x, T=texture2D(uPressure,vT).x, B=texture2D(uPressure,vB).x; vec2 v=texture2D(uVelocity,vUv).xy - vec2(R-L,T-B); gl_FragColor = vec4(v,0.,1.); }`,
     // показ: чёрная мгла, рваные клубящиеся края, едва заметная фактура дыма и зерно
     display: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect; uniform vec2 res; ${NOISE}
-      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
         vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
@@ -94,8 +93,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float clear = smoothstep(.22, 1.05, c*(.55+.9*d));
         float a = 1. - clear;
         float smoke = .045*smoothstep(.25,.95,d) * (1.-a*a) + .012*d;
-        float g = (h(gl_FragCoord.xy + fract(time)*97.) - .5)*.05;
-        vec3 col = vec3(max(0., smoke + g*a));
+        vec3 col = vec3(smoke); // зерно даёт общий слой сайта: своё здесь давало ползущие полосы
         gl_FragColor = vec4(col*a, a); }`
   };
   function compile(type, src) {

@@ -2203,8 +2203,10 @@ body.editor-mode .nav-arrows { bottom: 4.6rem; }
 /* текст, уезжающий под верхние кнопки, растворяется, а не наползает на них */
 #scene-container::after {
   content: ''; position: absolute; left: 0; right: 14px; top: 0; height: 4.2rem; z-index: 11; pointer-events: none;
-  background: linear-gradient(var(--bg) 68%, transparent);
+  /* верхняя плашка с кнопками — чуть темнее фона страницы */
+  background: linear-gradient(var(--top-shade, color-mix(in srgb, var(--bg) 55%, #000)) 68%, transparent);
 }
+html[data-theme="light"] #scene-container::after { --top-shade: color-mix(in srgb, var(--bg) 93%, #000); }
 /* без мыши кнопки карточек и строк видны сразу */
 @media (hover: none) {
   .fi-act, .rt-go { opacity: 1; }
@@ -3436,9 +3438,9 @@ html.works-open #site-trail, html.music-mode #site-trail { display: none; }
 .mu-album .trail--music, .mu-song-head .trail--music { grid-column: 1 / -1; }
 
 /* ── Главная: барабан названий ───────────────────────────── */
-#works-screen { scroll-snap-type: y proximity; align-items: flex-start; }
+#works-screen { align-items: flex-start; } /* прилипание к центру — своё, вязкое (works.js): браузерное обрывало движение */
 #works-screen .ws-inner { position: relative; z-index: 1; padding-top: 38vh; padding-bottom: 42vh; }
-#works-screen .ws-item { scroll-snap-align: center; }
+
 .ws-slug { position: fixed; top: 1.6rem; left: max(1.5rem, 9vw); z-index: 2; margin: 0 !important; }
 .ws-atmo { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 /* свет проектора на линии центра */
