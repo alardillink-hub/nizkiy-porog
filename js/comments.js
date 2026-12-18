@@ -14,7 +14,11 @@
   const panel = $('comment-panel');
   if (!panel) return;
   const list = $('cm-list'), quoteBox = $('cm-quote'), statusEl = $('cm-status');
-  const LINE_SEL = '.scene-title, .action-line, .dialogue-line, .name, .plaque';
+  const LINE_SEL = '.scene-title, .action-line, .dialogue-line, .name, .plaque, .mu-ly-line';
+  // Где сейчас обсуждают: null — сцены сценария; песня — { ep: 'song:<id>', title, root() → блок текста песни }.
+  // Ветка ко всей песне — сообщение без цитаты (quote пустая).
+  let song = null;
+  const curEp = () => (song ? song.ep : String(currentEpisode));
   const NAME_KEY = 'nizkiy-reader-name';
 
   let items = [];          // сообщения текущего эпизода с сервера
@@ -102,8 +106,12 @@
   }
 
   // ── Ветки ────────────────────────────────────────────────
-  function pages() { return [...document.querySelectorAll('#scene-container .scene-page')]; }
+  function pages() {
+    if (song) { const r = song.root(); return r ? [r] : []; }
+    return [...document.querySelectorAll('#scene-container .scene-page')];
+  }
   function legacyThreads() {
+    if (song) return [];
     return [...document.querySelectorAll('#scene-container .comment-mark')].map(span => {
       const pg = span.closest('.scene-page');
       const ts = span.dataset.ts || '';
@@ -205,7 +213,7 @@
     unwrap();
     threadsMap().forEach((msgs, id) => {
       const root = msgs[0];
-      if (root.legacy) return; // старые ветки уже размечены в тексте
+      if (root.legacy || !root.quote) return; // старые ветки уже размечены в тексте; у ветки ко всей песне места нет
       const page = pageFor(root);
       if (!page) return;
       const r = findRange(page, root.quote, root.line);
@@ -218,6 +226,7 @@
     if (!btn) return;
     const n = threadsMap().size;
     if (n) btn.dataset.count = n; else btn.removeAttribute('data-count');
+    if (song && song.onCount) song.onCount(songThread() ? threadsMap().get(songThread()).length : 0);
   }
 
   // ── Панель ───────────────────────────────────────────────
@@ -227,7 +236,7 @@
     if (!msgs) { close(); return; }
     openThread = id;
     const root = msgs[0];
-    quoteBox.textContent = root.quote ? '«' + root.quote.trim().replace(/\s+/g, ' ') + '»' : '';
+    quoteBox.textContent = root.quote ? '«' + root.quote.trim().replace(/\s+/g, ' ') + '»' : song ? 'Песня «' + song.title + '» целиком' : '';
     list.querySelectorAll('img').forEach(img => window.ImageFx && ImageFx.unmount(img));
     list.innerHTML = '';
     const byId = new Map(msgs.map(m => [m.id, m]));
@@ -325,19 +334,19 @@
   function startThread(range) {
     if (!range || range.collapsed) return;
     const node = range.commonAncestorContainer;
-    const page = (node.nodeType === 3 ? node.parentElement : node).closest('.scene-page');
+    const page = (node.nodeType === 3 ? node.parentElement : node).closest(song ? '.mu-lyrics' : '.scene-page');
     if (!page) return;
-    const scene = pages().indexOf(page);
+    const scene = Math.max(0, pages().indexOf(page));
     const quote = range.toString().trim().slice(0, 600);
     if (!quote) return;
     const lines = [...page.querySelectorAll(LINE_SEL)];
     const sNode = range.startContainer;
     const line = lines.indexOf((sNode.nodeType === 3 ? sNode.parentElement : sNode).closest(LINE_SEL));
-    const sceneTitle = (page.querySelector('.scene-title')?.textContent || '').trim();
+    const sceneTitle = song ? song.title : (page.querySelector('.scene-title')?.textContent || '').trim();
     window.getSelection().removeAllRanges();
     compose(
-      { heading: 'Новое обсуждение', placeholder: 'Что вы думаете об этом месте?', range },
-      html => ({ ep: String(currentEpisode), scene, sceneTitle, quote, line, off: range.startOffset, html }),
+      { heading: 'Новое обсуждение', placeholder: song ? 'Что вы думаете об этих строках?' : 'Что вы думаете об этом месте?', range },
+      html => ({ ep: curEp(), scene, sceneTitle, quote, line, off: range.startOffset, html }),
       item => {
         const r = findRange(page, quote, line);
         if (r) wrap(r, item.id);
@@ -388,7 +397,7 @@
 
   document.addEventListener('click', e => {
     const a = e.target.closest && e.target.closest('.cm-anchor, .comment-mark');
-    if (a && visible && a.closest('#scene-container')) {
+    if (a && visible && a.closest('#scene-container, #music')) {
       if (window.getSelection().toString()) return; // выделяют текст, а не открывают обсуждение
       e.stopPropagation();
       const id = a.classList.contains('cm-anchor') ? a.dataset.thread : 'legacy:' + (a.dataset.ts || '');
@@ -426,5 +435,35 @@
   function reanchor() { if (loadedEp === currentEpisode) anchorAll(); }
   async function refresh() { if (loadedEp != null) { const got = await load(loadedEp); if (got) { items = got; anchorAll(); if (openThread) render(openThread); } } }
 
-  window.Comments = { onEpisode, reanchor, refresh, startThread, setVisible, open: show, close, dateLabel, _items: () => items, _clean: clean };
+  // ── Песни ────────────────────────────────────────────────
+  // Ветка ко всей песне — одна на песню: первое сообщение её начинает, следующие — ответы в ней.
+  function songThread() {
+    for (const [id, msgs] of threadsMap()) if (!msgs[0].quote) return id;
+    return null;
+  }
+  async function onSong(o) {
+    const same = song && o && song.ep === o.ep;
+    song = o || null;
+    if (!song) { items = []; loadedEp = null; close(); return; }
+    // та же песня перерисовалась (заиграла, сменилась строка) — только вернуть подсветку
+    if (same) { anchorAll(); return; }
+    items = []; loadedEp = song.ep; close();
+    anchorAll();
+    const ep = song.ep, got = await load(ep);
+    if (!song || song.ep !== ep) return;
+    if (got) { items = got; anchorAll(); if (openThread) render(openThread); }
+  }
+  // кнопка «обсудить песню»: есть ветка — открыть её, нет — написать первое сообщение
+  function discussSong() {
+    if (!song) return;
+    const id = songThread();
+    if (id) { setVisible(true); show(id); return; }
+    compose(
+      { heading: 'Обсуждение песни', placeholder: 'Что вы думаете о песне?' },
+      html => ({ ep: song.ep, scene: 0, sceneTitle: song.title, quote: '', line: -1, off: 0, html }),
+      item => { syncBadge(); setVisible(true); show(item.id, item.id); }
+    );
+  }
+
+  window.Comments = { onSong, discussSong, onEpisode, reanchor, refresh, startThread, setVisible, open: show, close, dateLabel, _items: () => items, _clean: clean };
 })();

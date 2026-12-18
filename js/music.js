@@ -680,6 +680,8 @@
   function render() {
     if (!root) return;
     status(statusEl.textContent || 'сохранено', statusEl.dataset.kind);
+    document.documentElement.classList.toggle('mu-on-song', !!route.t);
+    if (!route.t && window.Comments && Comments.onSong) Comments.onSong(null);
     if (route.t) renderSong();
     else if (route.a && findAlbum(route.a) && (isEd() || !findAlbum(route.a).draft)) renderAlbum();
     else if (albums.length === 1 && !isEd() && !albums[0].draft) { route.a = albums[0].id; renderAlbum(); }
@@ -881,6 +883,25 @@
       }
     }
   }
+  // обсуждение — у самой песни: песня-ссылка из этого же проекта обсуждается там же, где оригинал
+  const songKey = t => (t.ref && t.ref.w === W.id ? t.ref.t : t.id);
+  const DISCUSS_ICON = '<svg width="14" height="14" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.2h12v7.6H8.2L5 14.6v-2.8H3z"/></svg>';
+  function songCount(n) {
+    const b = $('.mu-discuss', view);
+    if (!b) return;
+    const c = $('.mu-dc-n', b);
+    c.hidden = !n; c.textContent = n ? String(n) : '';
+    b.setAttribute('aria-label', n ? 'обсуждение песни: ' + n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений') : 'обсудить песню');
+  }
+  // текст для «Что это было?»: название и слова песни, без служебного
+  function askData() {
+    const f = route.t && findTrack(route.t);
+    if (!f) return null;
+    const { a, t } = f;
+    const head = 'Песня «' + t.title + '»' + (a.title ? ' из альбома «' + a.title + '»' : '') + (W && W.name ? ' (' + W.name + ')' : '') + '.';
+    const body = t.lyrics ? t.title.toUpperCase() + '\n\n' + t.lyrics.replace(/\n{3,}/g, '\n\n').trim() : '';
+    return { kind: 'song', head, body };
+  }
   function renderSong0() {
     const f = findTrack(route.t);
     // ссылка на песню при первой загрузке: ждём альбомы, а не сбрасываем адрес
@@ -937,7 +958,13 @@
             ? '<p class="mu-ly-line' + (ed && t.sync && t.sync[i] == null && !recording ? ' no-sync' : '') + (picking ? ' is-pick' : '') + '" data-i="' + i + '"' + (picking ? ' role="button" tabindex="0" title="дорасставить тайминги с этой строки"' : synced && t.sync[i] != null ? ' role="button" tabindex="0" title="перейти к строке"' : '') + '>' + esc(l) + '</p>'
             : '<p class="mu-ly-gap" aria-hidden="true"></p>').join('') : (ed ? '' : '')) + '</div>' +
         '</section>' +
+        // под текстом: обсудить с нейросетью и с людьми
+        (!recording ? '<footer class="mu-after">' +
+          (t.lyrics ? '<button type="button" class="np-ask-btn" data-ask="song" aria-haspopup="dialog" aria-expanded="false" data-tip="Обсудить с нейроночкой">Что это было?</button>' : '') +
+          '<button type="button" class="mu-discuss" data-do="discuss" aria-label="обсудить песню">' + DISCUSS_ICON + '<span>обсудить песню</span><span class="mu-dc-n" hidden></span></button>' +
+        '</footer>' : '') +
       '</article>';
+    if (window.Comments && Comments.onSong) Comments.onSong({ ep: 'song:' + songKey(t), title: t.title, root: () => $('.mu-lyrics .mu-ly-text', view), onCount: songCount });
     if (recording) nextRecLine();
     requestAnimationFrame(() => { drawWave(); syncLyrics(); });
   }
@@ -1077,6 +1104,7 @@
     if (d === 'rec-stop') { finishRecord(false); return; }
     if (d === 'rec-done') { finishRecord(true); return; }
     if (d === 'rec-pick') { pickRec = pickRec ? null : route.t; renderSong(); return; }
+    if (d === 'discuss') { if (window.Comments && Comments.discussSong) Comments.discussSong(); return; }
     if (!isEd()) return;
     if (d === 'album-add') {
       // новый альбом — черновик, пока не опубликован
@@ -1507,5 +1535,5 @@
     const label = [W.name, a && a.title, f && f.t.title].filter(Boolean).join(' · ') + (playing && !audio.paused ? ' — слушает «' + playing.t.title + '»' : '');
     return { kind: 'music', work: W.id, label, album: a ? a.id : '', track: f ? f.t.id : '' };
   }
-  window.Music = { start, where, go: (a, t) => (t ? go('t', t) : go(a ? 'a' : '', a || '')) };
+  window.Music = { start, where, askData, go: (a, t) => (t ? go('t', t) : go(a ? 'a' : '', a || '')) };
 })();

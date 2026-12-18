@@ -2301,7 +2301,9 @@ html[data-theme="light"] .pr-pill-text b { filter: brightness(0.7); }
 html.music-mode #main, html.music-mode #title-screen, html.music-mode #menu-toggle, html.music-mode #scenes-toggle,
 html.music-mode .np-dock, html.music-mode .nav-arrows, html.music-mode #undo-bar, html.music-mode #gate,
 html.music-mode #bookmark-btn, html.music-mode #menu, html.music-mode #scenes-panel,
-html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close) { display: none !important; }
+html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close):not(#comments-toggle) { display: none !important; }
+/* комментарии в музыке — только на странице песни */
+html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 #music {
   --mu-acc: #d4af37;
   position: fixed; inset: 0; z-index: 104; overflow-y: auto; overflow-x: hidden;
@@ -4244,3 +4246,65 @@ body.editor-mode .bm-tag { display: none !important; }
 /* подпись кнопки «закладка» стоит там же, где бирка, — пока бирка видна, подпись молчит */
 #bookmark-btn.has-tag .bm-label { opacity: 0 !important; }
 @media (prefers-reduced-motion: reduce) { .bm-tag, .bm-tag.is-on { translate: 0 0; clip-path: none; transition: opacity 0.2s linear; } }
+
+/* ── «Что это было?» (js/ask.js) ── */
+.rate-wrap .np-ask-btn { margin-left: 1.1rem; }
+.np-ask-btn {
+  position: relative; font: inherit; font-size: 0.9rem; letter-spacing: 0.02em; color: var(--np-dim, #9a958c);
+  background: none; border: 0; padding: 10px 4px; cursor: pointer;
+  text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 5px;
+  transition: color 0.15s;
+}
+.np-ask-btn:hover, .np-ask-btn[aria-expanded="true"] { color: var(--accent); text-decoration-style: solid; }
+.np-ask-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+.np-ask-btn[data-tip]::after {
+  content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 2px); translate: -50% 4px;
+  padding: 0.3rem 0.55rem; font-size: 0.72rem; letter-spacing: 0; white-space: nowrap; text-decoration: none;
+  color: #ddd8ce; background: #1b1b1f; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 5px;
+  opacity: 0; pointer-events: none; transition: opacity 0.15s, translate 0.15s;
+}
+@media (hover: hover) { .np-ask-btn:hover:not([aria-expanded="true"])::after { opacity: 1; translate: -50% 0; transition-delay: 0.35s; } }
+body.editor-mode .rate-wrap .np-ask-btn { display: none; }
+
+.ask-pop {
+  position: fixed; z-index: 340; width: 244px; padding: 0.75rem 0.6rem 0.6rem;
+  color: #d6d0c4; background: #17171a; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 10px;
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.4);
+  opacity: 0; translate: 0 6px; transition: opacity 0.18s ease, translate 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ask-pop.is-below { translate: 0 -6px; }
+.ask-pop.is-on { opacity: 1; translate: 0 0; }
+.ask-pop[hidden] { display: none; }
+.ask-h { margin: 0 0.45rem 0.55rem; font-size: 0.74rem; color: #8b867d; }
+.ask-seg { display: flex; gap: 2px; margin: 0 0.2rem 0.5rem; padding: 2px; background: rgba(255, 255, 255, 0.04); border-radius: 7px; }
+.ask-seg button { flex: 1; font: inherit; font-size: 0.76rem; padding: 0.38rem 0.4rem; color: #9a958c; background: none; border: 0; border-radius: 5px; cursor: pointer; }
+.ask-seg button[aria-pressed="true"] { color: #f1ece2; background: rgba(255, 255, 255, 0.08); }
+.ask-seg button:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.ask-list { list-style: none; margin: 0; padding: 0; }
+.ask-list button {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; width: 100%;
+  font: inherit; font-size: 0.88rem; text-align: left; padding: 0.48rem 0.45rem; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer;
+}
+.ask-list button:hover, .ask-list button:focus-visible { color: #fff; background: rgba(255, 255, 255, 0.06); outline: none; }
+.ask-how { font-size: 0.7rem; color: #77726a; font-variant-numeric: tabular-nums; }
+.ask-note { margin: 0.5rem 0.45rem 0.1rem; font-size: 0.7rem; line-height: 1.45; color: #77726a; text-wrap: pretty; }
+html[data-theme="light"] .ask-pop { color: #2b2823; background: #f6f3ec; border-color: rgba(0, 0, 0, 0.1); box-shadow: 0 16px 34px -14px rgba(60, 40, 20, 0.35); }
+html[data-theme="light"] .ask-list button:hover, html[data-theme="light"] .ask-list button:focus-visible { color: #111; background: rgba(0, 0, 0, 0.05); }
+html[data-theme="light"] .ask-seg { background: rgba(0, 0, 0, 0.05); }
+html[data-theme="light"] .ask-seg button[aria-pressed="true"] { color: #111; background: #fff; }
+html[data-theme="light"] .ask-h, html[data-theme="light"] .ask-how, html[data-theme="light"] .ask-note { color: #7a7469; }
+html[data-theme="light"] .np-ask-btn[data-tip]::after { color: #2b2823; background: #f6f3ec; border-color: rgba(0, 0, 0, 0.1); }
+@media (prefers-reduced-motion: reduce) { .ask-pop { transition: opacity 0.12s linear; translate: 0 0 !important; } }
+
+/* под текстом песни: нейросеть и обсуждение */
+.mu-after { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.6rem; margin-top: 2.6rem; padding-top: 1.1rem; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.mu-after .np-ask-btn { padding-left: 0; }
+.mu-discuss { display: inline-flex; align-items: center; gap: 0.45rem; font: inherit; font-size: 0.9rem; color: var(--np-dim, #9a958c); background: none; border: 0; padding: 10px 0; cursor: pointer; transition: color 0.15s; }
+.mu-discuss:hover { color: var(--mu-acc); }
+.mu-discuss:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 3px; border-radius: 3px; }
+.mu-dc-n { min-width: 1.4em; padding: 0.05rem 0.4rem; font-size: 0.72rem; text-align: center; color: #15140f; background: color-mix(in srgb, var(--mu-acc) 80%, #fff); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.mu-dc-n[hidden] { display: none; }
+html[data-theme="light"] .mu-after { border-top-color: rgba(0, 0, 0, 0.1); }
+/* обсуждения и окно письма — поверх страницы музыки */
+html.music-mode #comment-panel, html.music-mode #footnote-editor { z-index: 125; }
+html.music-mode #sel-menu { z-index: 126 !important; }

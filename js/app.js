@@ -1508,6 +1508,7 @@ function renderScenes() {
     page.dataset.idx = idx;
     const rate = `<div class="rate-wrap" contenteditable="false">
         <button type="button" class="rate-btn" data-scene="${idx}">оценить сцену</button>
+        <button type="button" class="np-ask-btn" aria-haspopup="dialog" aria-expanded="false" data-tip="Обсудить с нейроночкой">Что это было?</button>
       </div>`;
     if (scene.draft && !scene.html) {
       // сцена-черновик: читатель видит только её заголовок и «скоро»
@@ -2168,8 +2169,12 @@ document.addEventListener('mouseup', () => {
   if (text.length < 2) return;
   // «коммент» — только к тексту сценария, не к полям ввода и панелям
   const at = sel.getRangeAt(0).commonAncestorContainer;
-  if (!(at.nodeType === 3 ? at.parentElement : at)?.closest?.('#scene-container .scene-page')) { document.getElementById('sel-menu').style.display = 'none'; return; }
+  const atEl = at.nodeType === 3 ? at.parentElement : at;
+  // и к тексту песни (страница песни в музыке)
+  const inSong = !!atEl?.closest?.('#music .mu-lyrics .mu-ly-text');
+  if (!atEl?.closest?.('#scene-container .scene-page') && !inSong) { document.getElementById('sel-menu').style.display = 'none'; return; }
   savedSelection = sel.getRangeAt(0).cloneRange();
+  const cutB = document.querySelector('#sel-menu [data-act="cut"]'); if (cutB) cutB.style.display = inSong ? 'none' : '';
   const rect = savedSelection.getBoundingClientRect();
   const menu = document.getElementById('sel-menu');
   menu.style.display = 'flex';
