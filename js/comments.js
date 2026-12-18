@@ -131,7 +131,7 @@
   function textNodes(root) {
     const out = [];
     const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode: n => n.parentElement.closest('.rate-wrap, .bookmark-ribbon, .sd-mark, .bd-sbtn, .bd-gm, .bd-om, canvas, script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+      acceptNode: n => n.parentElement.closest('.rate-wrap, .bookmark-ribbon, .sd-mark, .bd-sbtn, .bd-gm, .bd-om, .np-song, canvas, script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
     });
     for (let n; (n = w.nextNode());) out.push(n);
     return out;

@@ -800,6 +800,26 @@ document.getElementById('insert-menu')?.addEventListener('click', e => {
   const sel = window.getSelection();
   if (!sel.rangeCount) return;
   pendingInsert = { type: btn.dataset.insert, range: sel.getRangeAt(0).cloneRange(), text: sel.toString() };
+  // песня: сначала каталог песен сайта; файл или ссылка — запасной путь в том же окне
+  if (pendingInsert.type === 'song' && window.NPSong) {
+    const pi = pendingInsert;
+    document.getElementById('insert-menu').style.display = 'none';
+    const openPlaque = () => { pendingInsert = pi; document.getElementById('url-input').value = ''; document.getElementById('url-plaque').style.display = 'block'; document.getElementById('url-input').focus(); };
+    NPSong.pick({ mode: 'song', title: 'Песня в текст', hint: 'Карточка с обложкой, плеером и текстом песни. Правки песни в её альбоме сразу видны и здесь.', alt: { label: 'или вставить файл или ссылку', fn: openPlaque } }).then(v => {
+      if (!v) return;
+      NPSong.share(v.w, v.t);
+      const node = NPSong.node(v.w, v.t);
+      const r = pi.range;
+      // карточка — отдельным абзацем: вставляем после строки с курсором
+      const line = r && r.startContainer && (r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement).closest('.action-line, .dialogue-line, .name, .plaque');
+      if (line && line.parentNode) { const wrap = document.createElement('div'); wrap.className = 'action-line'; wrap.appendChild(node); line.after(wrap); }
+      else if (r) r.insertNode(node);
+      NPSong.hydrate(node.parentNode);
+      if (typeof saveState === 'function') saveState();
+    });
+    pendingInsert = null;
+    return;
+  }
   document.getElementById('url-input').value = '';
   document.getElementById('url-plaque').style.display = 'block';
   document.getElementById('url-input').focus();
@@ -892,7 +912,7 @@ document.getElementById('url-cancel')?.addEventListener('click', () => {
 // чужое оформление; жирный, курсив и зачёркнутый из вставки становятся своими.
 // Эффекты, картинки, видео и проигрыватели не трогаются.
 const NORM_LINE = '.action-line, div.dialogue-line, .name, .scene-title, .scene-label';
-const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, .sd-mark, .bd-sbtn, .bd-gm, .bd-om, ' +
+const NORM_KEEP = 'img, video, iframe, audio, figure, .insert-wrap, .player, .np-song, .fx-stage, .footnote, .technique, .bookmark-ribbon, .rate-wrap, .sd-mark, .bd-sbtn, .bd-gm, .bd-om, ' +
   '[data-scramble], [data-glitch], [data-censor], [data-bloom], [data-amber], [data-shake]';
 const NORM_DROP = /^(font-size|font-family|font-weight|font-style|color|background(-[a-z-]+)?|letter-spacing|text-transform|line-height|text-decoration|text-decoration-line|white-space|word-spacing|font-variant.*|text-align|margin.*|padding.*)$/;
 function normalizeScene(root) {
@@ -1036,6 +1056,7 @@ function pasteToLines(html, text) {
     if (n.nodeType === 3) return esc(n.data.replace(/[\s ]+/g, ' '));
     if (n.nodeType !== 1) return '';
     const tag = n.tagName;
+    if (n.classList.contains('np-song')) return '';
     if (SKIP.test(tag) || n.classList.contains('rate-wrap') || n.classList.contains('bookmark-ribbon') || n.classList.contains('sd-mark') || n.classList.contains('bd-sbtn') || n.classList.contains('bd-gm') || n.classList.contains('bd-om')) return '';
     if (tag === 'BR') return LB;
     if (n.classList.contains('footnote') && n.dataset.note !== undefined) { // сноска с сайта — без «запечённого» вида
@@ -1725,6 +1746,8 @@ function serializeEpisode(ep) {
     return pages.map(page => {
       const clone = page.cloneNode(true);
       clone.querySelectorAll('.rate-wrap, .bookmark-ribbon, .sd-mark, .bd-sbtn, .bd-gm, .bd-om, .local-glitch, canvas').forEach(el => el.remove());
+      // карточка песни хранится адресом песни, остальное сайт рисует сам
+      clone.querySelectorAll('.np-song').forEach(el => { el.innerHTML = ''; el.removeAttribute('data-ready'); el.removeAttribute('style'); });
       // подсветка обсуждений читателей и служебные классы эффектов — не часть текста
       clone.querySelectorAll('.cm-anchor').forEach(el => el.replaceWith(...el.childNodes));
       clone.querySelectorAll('.glx-live, .fx-editing, .cm-has').forEach(el => el.classList.remove('glx-live', 'fx-editing', 'cm-has'));

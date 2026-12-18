@@ -61,6 +61,18 @@
     });
     return list || [];
   }
+  // песня-ссылка ({ id, ref: {w, t} }) получает поля оригинала; _ref — откуда она (для подписи и перехода)
+  function applyRefs(list, refs) {
+    (list || []).forEach(a => (a.tracks || []).forEach(t => {
+      if (!t.ref) return;
+      const src = refs && refs[t.ref.w + '/' + t.ref.t];
+      if (!src) return;
+      if (src.missing) { Object.assign(t, { title: t.title || 'Песня удалена', dur: 0, audio: null, lyrics: '', sync: null, desc: '' }); t._ref = { missing: true }; return; }
+      Object.assign(t, { title: src.title, dur: src.dur, audio: src.audio, lyrics: src.lyrics, sync: src.sync, desc: src.desc });
+      t._ref = { w: src.w, t: src.t, album: src.album.title, work: src.work.name, cover: src.album.cover };
+    }));
+    return list;
+  }
   let musicLoaded = false;
   async function load() {
     const k = getReaderKey(W.id), tok = getToken();
@@ -71,8 +83,8 @@
       const r = await fetch(url).then(x => x.json());
       if (r && r.ok) {
         musicLoaded = true;
-        if (!dirty) { albums = fixAlbums(r.albums); rev = r.rev || 0; }
-        try { localStorage.setItem(cacheKey, JSON.stringify({ albums: r.albums, rev: r.rev })); } catch (e) {}
+        if (!dirty) { albums = fixAlbums(applyRefs(r.albums, r.refs)); rev = r.rev || 0; }
+        try { localStorage.setItem(cacheKey, JSON.stringify({ albums: applyRefs(r.albums, r.refs), rev: r.rev })); } catch (e) {}
         render();
       } else if (r && r.error === 'draft') { location.href = location.pathname; }
       else if (r && r.error === 'key') { setReaderKey('', W.id); location.href = location.pathname; }
@@ -81,12 +93,30 @@
 
   // ── Сохранение (редактор) ────────────────────────────────
   let dirty = false, saveT = 0, saving = false, again = false;
+  function syncLocalRefs() {
+    const by = {};
+    albums.forEach(al => al.tracks.forEach(x => { if (!x.ref) by[x.id] = { t: x, a: al }; }));
+    albums.forEach(al => al.tracks.forEach(x => {
+      if (!x.ref || x.ref.w !== W.id) return;
+      const o = by[x.ref.t];
+      if (!o) { x._ref = { missing: true }; x.audio = null; return; }
+      Object.assign(x, { title: o.t.title, dur: o.t.dur, audio: o.t.audio, lyrics: o.t.lyrics, sync: o.t.sync, desc: o.t.desc });
+      x._ref = { w: W.id, t: o.t.id, album: o.a.title, work: W.name, cover: o.a.cover };
+    }));
+  }
   function changed(rerender) {
+    syncLocalRefs();
     dirty = true;
     status('изменения не сохранены', 'wait');
     clearTimeout(saveT);
     saveT = setTimeout(save, 1200);
     if (rerender) render();
+  }
+  // дождаться сохранения (перед переносом песни в другой проект — сервер должен видеть то же, что и вы)
+  async function flush() {
+    clearTimeout(saveT);
+    for (let i = 0; i < 40 && (dirty || saving); i++) { if (!saving) await save(); else await new Promise(r => setTimeout(r, 250)); }
+    return !dirty;
   }
   async function save() {
     if (saving) { again = true; return; }
@@ -559,6 +589,7 @@
 
   function renderAlbum() {
     const a = findAlbum(route.a);
+    prefetchShelf();
     applyAccent(a);
     const ed = isEd();
     const curA = playing && playing.a.id === a.id;
@@ -577,12 +608,15 @@
           (a.desc || ed ? '<div class="mu-desc"' + (ed ? ' contenteditable="true" data-field="desc" data-ph="Пара слов об альбоме — о чём он, как писался" aria-label="описание альбома"' : '') + '>' + cleanRich(a.desc) + '</div>' : '') +
           '<ol class="mu-tracks">' + a.tracks.map((t, i) => trackRow(a, t, i, ed)).join('') + '</ol>' +
           (ed ? '<div class="mu-album-tools"><button type="button" class="mu-tool mu-tool--strong" data-do="track-add">+ песня</button>' +
+            '<button type="button" class="mu-tool mu-tool--strong" data-do="track-cat">+ песня из каталога</button>' +
             (albums.length > 1 ? '<button type="button" class="mu-tool" data-do="album-left">раньше в дискографии</button>' : '') +
             (a.draft ? '' : '<button type="button" class="mu-tool" data-do="album-hide">снять с публикации</button>') +
             '<button type="button" class="mu-tool mu-danger" data-do="album-del">удалить альбом</button></div><div class="mu-confirm" hidden></div>' : '') +
         '</div>' +
       '</article>';
   }
+  const REF_ICON = '<svg class="mu-ref-i" width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><path d="M5 3H3.5A1.5 1.5 0 0 0 2 4.5v4A1.5 1.5 0 0 0 3.5 10h4A1.5 1.5 0 0 0 9 8.5V7M7 2h3v3M10 2L5.5 6.5" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const MORE_ICON = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="3" cy="7" r="1.2" fill="currentColor"/><circle cx="7" cy="7" r="1.2" fill="currentColor"/><circle cx="11" cy="7" r="1.2" fill="currentColor"/></svg>';
   function trackRow(a, t, i, ed) {
     const cur = playing && playing.t.id === t.id;
     const state = cur ? (loadingId === t.id ? 'is-loading' : audio.paused ? 'is-paused' : 'is-playing') : '';
@@ -595,12 +629,13 @@
         '<svg class="mu-i-pause" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z" fill="currentColor"/></svg>' +
         '<span class="mu-eq" aria-hidden="true"><i></i><i></i><i></i></span>' +
       '</button>' +
-      '<a class="mu-row-title" href="#/t/' + esc(t.id) + '">' + esc(t.title) + (t.audio && t.audio.type === 'link' ? '<span class="mu-ext">' + esc(hostName(t.audio.url)) + '</span>' : '') + (!t.audio ? '<span class="mu-ext">без звука</span>' : '') + '</a>' +
+      '<a class="mu-row-title" href="#/t/' + esc(t.id) + '">' + esc(t.title) + (t._ref && !t._ref.missing && ed ? '<span class="mu-ext mu-refmark" title="та же песня, что в «' + esc(t._ref.album) + '» — правится там">' + REF_ICON + esc(t._ref.album) + '</span>' : t._ref && t._ref.missing ? '<span class="mu-ext">песня удалена</span>' : '') + (t.audio && t.audio.type === 'link' ? '<span class="mu-ext">' + esc(hostName(t.audio.url)) + '</span>' : '') + (!t.audio ? '<span class="mu-ext">без звука</span>' : '') + '</a>' +
       '<span class="mu-dur">' + (t.dur ? fmt(t.dur) : '') + '</span>' +
       (ed ? '<span class="mu-row-tools">' +
         (i > 0 ? '<button type="button" class="mu-tool" data-do="up" aria-label="выше: ' + esc(t.title) + '">↑</button>' : '') +
         (i < a.tracks.length - 1 ? '<button type="button" class="mu-tool" data-do="down" aria-label="ниже: ' + esc(t.title) + '">↓</button>' : '') +
-        '<button type="button" class="mu-tool mu-danger" data-do="track-del" aria-label="удалить: ' + esc(t.title) + '">×</button></span>' : '') +
+        '<button type="button" class="mu-tool mu-more" data-do="tmenu" aria-haspopup="menu" aria-label="ещё: ' + esc(t.title) + '" title="переместить, добавить ещё в альбом">' + MORE_ICON + '</button>' +
+        '<button type="button" class="mu-tool mu-danger" data-do="track-del" aria-label="' + (t.ref ? 'убрать из альбома: ' : 'удалить: ') + esc(t.title) + '">×</button></span>' : '') +
     '</li>';
   }
 
@@ -633,7 +668,7 @@
     if (!f) { route.t = null; render(); return; }
     const { a, t } = f;
     applyAccent(a);
-    const ed = isEd();
+    const ed0 = isEd(), ed = ed0 && !t.ref; // песня-ссылка правится в оригинале
     const lines = (t.lyrics || '').split('\n');
     const synced = !!t.sync && !recording;
     const picking = ed && pickRec === t.id && !recording && !!t.sync && playable(t);
@@ -646,10 +681,13 @@
           trail((albums.length > 1 || ed ? [{ t: W.name, href: '#/' }] : []).concat({ t: a.title, href: '#/a/' + a.id })) +
           '<div class="mu-song-top">' +
             '<div class="mu-sleeve mu-sleeve--small">' + coverHtml(a, 'mu-cover') + '</div>' +
-            '<div><p class="mu-song-n">' + (idx + 1) + ' / ' + a.tracks.length + '</p>' +
+            '<div class="mu-song-hd"><p class="mu-song-n">' + (idx + 1) + ' / ' + a.tracks.length + (ed0 ? '<button type="button" class="mu-tool mu-more" data-do="tmenu" aria-haspopup="menu" aria-label="ещё: переместить, добавить в альбом" title="переместить, добавить ещё в альбом">' + MORE_ICON + '</button>' : '') + '</p>' +
             '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="ttitle" aria-label="название песни"' : '') + '>' + esc(t.title) + '</h1></div>' +
           '</div>' +
         '</header>' +
+        (ed0 && t._ref ? '<div class="mu-refnote">' + (t._ref.missing ? '<p>Оригинал этой песни удалён. Уберите её из альбома или замените другой.</p>' :
+          '<p>' + REF_ICON + 'Это та же песня, что в альбоме «' + esc(t._ref.album) + '»' + (t._ref.w !== W.id ? ' (' + esc(t._ref.work) + ')' : '') + '. Текст, звук и тайминги правятся там — здесь изменения видны сразу.</p>' +
+          '<a class="mu-tool mu-tool--strong" href="' + (t._ref.w === W.id ? '#/t/' + esc(t._ref.t) : '?w=' + encodeURIComponent(t._ref.w) + '#/t/' + encodeURIComponent(t._ref.t)) + '">открыть оригинал</a>') + '</div>' : '') +
         (playable(t) ?
           '<div class="mu-player' + (cur && !audio.paused ? ' is-playing' : '') + (cur && loadingId === t.id ? ' is-loading' : '') + '">' +
             '<button type="button" class="mu-big-play" data-do="song-play" aria-label="' + (cur && !audio.paused ? 'пауза' : 'играть') + '">' +
@@ -841,8 +879,11 @@
       return;
     }
     if ((d === 'up' || d === 'down') && rowT) { const i = a.tracks.indexOf(rowT), j = i + (d === 'up' ? -1 : 1); a.tracks.splice(i, 1); a.tracks.splice(j, 0, rowT); changed(true); return; }
+    if (d === 'tmenu') { const t0 = rowT || tr, a0 = rowT ? a : (findTrack(route.t) || {}).a; if (t0 && a0) trackMenu(el, a0, t0); return; }
+    if (d === 'track-cat' && a) { addFromCatalog(a); return; }
+    if (d === 'track-del' && rowT && rowT.ref) { a.tracks = a.tracks.filter(x => x !== rowT); if (playing && playing.t === rowT) { audio.pause(); playing = null; } changed(true); toast('Убрано из альбома. Оригинал песни на месте'); return; }
     if (d === 'track-del' && rowT) {
-      confirmBox($('.mu-confirm', view), 'Удалить песню «' + rowT.title + '»?', 'Удалить', () => { a.tracks = a.tracks.filter(x => x !== rowT); if (playing && playing.t === rowT) { audio.pause(); playing = null; } changed(true); });
+      confirmBox($('.mu-confirm', view), 'Удалить песню «' + rowT.title + '»?' + (refsTo(rowT).length ? ' Она добавлена ещё в ' + refsTo(rowT).length + ' ' + plural(refsTo(rowT).length, 'место', 'места', 'мест') + ' этого проекта — там её не станет.' : ''), 'Удалить', () => { a.tracks = a.tracks.filter(x => x !== rowT); if (playing && playing.t === rowT) { audio.pause(); playing = null; } changed(true); });
       return;
     }
     if (d === 'link' && tr) { linkBox($('.mu-src .mu-confirm', view), url => { tr.audio = { type: 'link', url }; tr.sync = null; changed(true); }); return; }
@@ -851,6 +892,114 @@
     if (d === 'rec' && tr) { startRecord(a, tr); return; }
     if (d === 'sync-del' && tr) { tr.sync = null; changed(true); return; }
   }
+  // ── Песня в другом месте: перенос, ещё одно место, из каталога ──
+  const refsTo = t => { const out = []; albums.forEach(al => al.tracks.forEach(x => { if (x.ref && x.ref.w === W.id && x.ref.t === t.id) out.push(x); })); return out; };
+  const srcOf = t => t.ref ? { w: t.ref.w, t: t.ref.t } : { w: W.id, t: t.id };
+  let menuEl = null;
+  function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+  function trackMenu(btn, a, t) {
+    closeMenu();
+    const m = document.createElement('div');
+    m.className = 'mu-menu'; m.setAttribute('role', 'menu');
+    const items = [
+      ['move', 'Переместить в…', 'в другой альбом или проект'],
+      ['addto', 'Добавить ещё в…', 'та же песня в ещё одном альбоме'],
+    ];
+    if (t._ref && !t._ref.missing) items.push(['orig', 'Открыть оригинал', '«' + t._ref.album + '»']);
+    m.innerHTML = items.map(x => '<button type="button" role="menuitem" data-m="' + x[0] + '"><span>' + esc(x[1]) + '</span><small>' + esc(x[2]) + '</small></button>').join('');
+    root.appendChild(m);
+    const r = btn.getBoundingClientRect(), mw = m.offsetWidth, mh = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(r.right - mw, innerWidth - mw - 8)) + 'px';
+    m.style.top = (r.bottom + mh + 8 > innerHeight ? r.top - mh - 6 : r.bottom + 6) + 'px';
+    menuEl = m;
+    m.querySelector('button').focus();
+    m.addEventListener('keydown', e => {
+      const bs = [...m.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
+      if (e.key === 'Escape') { e.preventDefault(); closeMenu(); btn.focus(); }
+      if (e.key === 'Tab') closeMenu();
+    });
+    m.addEventListener('click', e => {
+      const b = e.target.closest('[data-m]'); if (!b) return;
+      closeMenu();
+      if (b.dataset.m === 'move') moveTrack(a, t);
+      if (b.dataset.m === 'addto') addTrackTo(a, t);
+      if (b.dataset.m === 'orig') location.href = t._ref.w === W.id ? '#/t/' + t._ref.t : '?w=' + encodeURIComponent(t._ref.w) + '#/t/' + encodeURIComponent(t._ref.t);
+    });
+  }
+  document.addEventListener('pointerdown', e => { if (menuEl && !e.target.closest('.mu-menu') && !e.target.closest('[data-do="tmenu"]')) closeMenu(); }, true);
+  async function moveTrack(a, t, dest) {
+    if (!window.NPSong) return;
+    dest = dest || await NPSong.pick({ mode: 'dest', title: 'Переместить «' + t.title + '»', hint: 'Песня уйдёт отсюда целиком — со звуком, текстом и таймингами. Места, куда она добавлена, и карточки в текстах продолжат её находить.', here: { w: W.id, a: a.id } });
+    if (!dest) return;
+    if (dest.w === W.id) {
+      const to = findAlbum(dest.a); if (!to || to === a) return;
+      a.tracks = a.tracks.filter(x => x !== t); to.tracks.push(t);
+      changed(true); toast('Песня перенесена в «' + to.title + '»');
+      return;
+    }
+    // в другой проект: сначала сохранить своё, потом перенос на сервере
+    toast('Переношу в «' + dest.aname + '»…');
+    if (!(await flush())) { toast('Сначала должны сохраниться правки — попробуйте через минуту'); return; }
+    let r = null;
+    if (t.ref) r = await apiPost({ action: 'music_addref', token: getToken(), to: { w: dest.w, a: dest.a }, ref: t.ref }).catch(() => null);
+    else r = await apiPost({ action: 'music_move', token: getToken(), from: { w: W.id, t: t.id }, to: { w: dest.w, a: dest.a } }).catch(() => null);
+    if (!r || !r.ok) { toast(r && r.error === 'full' ? 'В том альбоме уже 100 песен' : 'Не получилось перенести — проверьте связь'); return; }
+    if (t.ref) { a.tracks = a.tracks.filter(x => x !== t); changed(false); await flush(); }
+    if (playing && playing.t === t) { audio.pause(); playing = null; }
+    NPSong.forget();
+    if (route.t === t.id) go('a', a.id);
+    await load();
+    toast('Песня перенесена в «' + dest.aname + '» (' + dest.wname + ')');
+  }
+  async function addTrackTo(a, t, dest) {
+    if (!window.NPSong) return;
+    dest = dest || await NPSong.pick({ mode: 'dest', title: 'Добавить «' + t.title + '» ещё в…', hint: 'Это будет та же песня: поправите текст или тайминги — изменится везде.', here: { w: W.id, a: a.id } });
+    if (!dest) return;
+    const src = srcOf(t);
+    if (dest.w === W.id) {
+      const to = findAlbum(dest.a); if (!to) return;
+      const x = Object.assign({}, t, { id: uid('t'), ref: src, _ref: t._ref || { w: W.id, t: t.id, album: a.title, work: W.name, cover: a.cover } });
+      delete x.shared;
+      to.tracks.push(x);
+      if (!t.ref) t.shared = true;
+      changed(true); toast('Песня добавлена ещё в «' + to.title + '»');
+      return;
+    }
+    if (!(await flush())) { toast('Сначала должны сохраниться правки — попробуйте через минуту'); return; }
+    const r = await apiPost({ action: 'music_addref', token: getToken(), to: { w: dest.w, a: dest.a }, ref: src }).catch(() => null);
+    toast(r && r.ok ? 'Песня добавлена ещё в «' + dest.aname + '» (' + dest.wname + ')' : 'Не получилось добавить — проверьте связь');
+  }
+  async function addFromCatalog(a) {
+    if (!window.NPSong) return;
+    const v = await NPSong.pick({ mode: 'song', title: 'Песня из каталога в «' + a.title + '»', hint: 'Песня останется в своём альбоме и появится здесь. Правки текста и таймингов будут видны в обоих местах.' });
+    if (!v) return;
+    let s0 = null;
+    try { s0 = await NPSong.song(v.w, v.t); } catch (e) { toast('Песня не загрузилась — попробуйте ещё раз'); return; }
+    const x = { id: uid('t'), ref: { w: s0.w, t: s0.t }, title: s0.title, dur: s0.dur, audio: s0.audio, lyrics: s0.lyrics, sync: s0.sync, desc: s0.desc,
+      _ref: { w: s0.w, t: s0.t, album: s0.album.title, work: s0.work.name, cover: s0.album.cover } };
+    a.tracks.push(x);
+    if (s0.w === W.id) { const f = findTrack(s0.t); if (f) f.t.shared = true; } else NPSong.share(s0.w, s0.t);
+    changed(true); toast('«' + s0.title + '» добавлена в альбом');
+  }
+  // полка альбомов сбоку: тянете песню за ручку — можно бросить её в другой альбом или проект
+  let shelfCat = null;
+  function prefetchShelf() { if (window.NPSong && isEd() && !shelfCat) NPSong.catalog().then(c => { shelfCat = c; }).catch(() => {}); }
+  function openShelf() {
+    const a = findAlbum(route.a); if (!a) return null;
+    const groups = [{ name: W.name, list: albums.filter(x => x !== a).map(x => ({ w: W.id, a: x.id, wname: W.name, aname: x.title, cover: x.cover })) }];
+    (shelfCat || []).forEach(w => { if (w.id !== W.id && w.albums.length) groups.push({ name: w.name, list: w.albums.map(x => ({ w: w.id, a: x.id, wname: w.name, aname: x.title, cover: x.cover })) }); });
+    if (!groups.some(g => g.list.length)) return null;
+    const el = document.createElement('aside');
+    el.className = 'mu-shelf'; el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = '<p class="mu-shelf-h">Бросьте на альбом — песня переедет</p>' + groups.filter(g => g.list.length).map(g => '<div class="mu-shelf-g"><p class="mu-shelf-w">' + esc(g.name) + '</p>' +
+      g.list.map(d => '<div class="mu-shelf-a" data-dest="' + esc(JSON.stringify({ w: d.w, a: d.a, wname: d.wname, aname: d.aname })) + '">' +
+        (d.cover ? '<img src="' + esc(d.cover) + '" alt="">' : '<span class="mu-shelf-cv"></span>') + '<span>' + esc(d.aname) + '</span></div>').join('') + '</div>').join('');
+    root.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('is-on'));
+    return el;
+  }
+  function closeShelf(el) { if (!el) return; el.classList.remove('is-on'); setTimeout(() => el.remove(), reduce() ? 0 : 220); }
   function setAlbumDraft(a, draft) {
     a.draft = draft;
     changed(true);
@@ -1055,10 +1204,18 @@
       sort = { li, ol, rows, y0: e.clientY, from: rows.indexOf(li), to: rows.indexOf(li), h: li.offsetHeight, mids: rows.map(r => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; }) };
       g.setPointerCapture(e.pointerId);
       li.classList.add('is-drag'); ol.classList.add('is-sorting');
+      sort.shelf = openShelf();
     });
     root.addEventListener('pointermove', e => {
       if (!sort) return;
       const dy = e.clientY - sort.y0, S = sort;
+      // над полкой альбомов — строка не переставляется, подсвечивается альбом
+      const over = S.shelf && document.elementFromPoint(e.clientX, e.clientY);
+      const hit = over && over.closest && over.closest('.mu-shelf-a');
+      S.shelf && S.shelf.querySelectorAll('.mu-shelf-a').forEach(x => x.classList.toggle('is-over', x === hit));
+      S.drop = hit || null;
+      S.li.classList.toggle('is-leaving', !!hit);
+      if (hit) { S.rows.forEach(r => { if (r !== S.li) r.style.transform = ''; }); S.to = S.from; S.li.style.transform = 'translateY(' + dy + 'px)'; return; }
       S.li.style.transform = 'translateY(' + dy + 'px)';
       const y = S.mids[S.from] + dy;
       let to = S.from;
@@ -1075,8 +1232,10 @@
       if (!sort) return;
       const S = sort; sort = null;
       S.rows.forEach(r => { r.style.transform = ''; });
-      S.li.classList.remove('is-drag'); S.ol.classList.remove('is-sorting');
+      S.li.classList.remove('is-drag', 'is-leaving'); S.ol.classList.remove('is-sorting');
+      closeShelf(S.shelf);
       const a = findAlbum(route.a);
+      if (S.drop && a) { const t = a.tracks[S.from]; const dest = JSON.parse(S.drop.dataset.dest); if (t) moveTrack(a, t, dest); return; }
       if (!a || S.to === S.from) return;
       const t = a.tracks.splice(S.from, 1)[0];
       a.tracks.splice(S.to, 0, t);

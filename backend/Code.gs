@@ -67,6 +67,14 @@ function doGet(e) {
     if (!isEditor && draftScope_(scopeOf_(prm.scope))) return json_({ ok: false, error: 'draft' });
     if (!accessOk_(workOf_(scopeOf_(prm.scope)), prm.key, prm.token)) return json_({ ok: false, error: 'key' });
   }
+  // песня по ссылке (карточка в тексте, песня в чужом альбоме): если её разрешили слушать по ссылке
+  // (вставили куда-то) или у вас есть доступ к её проекту
+  if (action === 'song') {
+    const f = songFind_(cleanId_(prm.w), cleanId_(prm.t), {});
+    if (!f) return json_({ ok: false, error: 'missing' });
+    if (!f.track.shared && !isEditor && !accessOk_(f.work.id, prm.key, prm.token)) return json_({ ok: false, error: 'key' });
+    return json_({ ok: true, song: songPublic_(f) });
+  }
   if (action === 'music') {
     const w = cleanId_(prm.w);
     if (!isEditor && draftScope_(w + '/x')) return json_({ ok: false, error: 'draft' });
@@ -134,6 +142,10 @@ function doPost(e) {
       case 'export':         return json_(authed_(b, export_));
       case 'catalog':        return json_(authed_(b, catalogOp_));
       case 'music_save':     return json_(authed_(b, saveMusic_));
+      case 'music_catalog':  return json_(authed_(b, musicCatalog_));
+      case 'music_share':    return json_(authed_(b, musicShare_));
+      case 'music_move':     return json_(authed_(b, musicMove_));
+      case 'music_addref':   return json_(authed_(b, musicAddRef_));
       case 'publish':        return json_(authed_(b, publish_));
       case 'board_sync':     return json_(boardSync_(b));
       case 'board_flush':    return json_(boardFlushNow_(b));
@@ -835,12 +847,17 @@ function readMusic_(work, editor) {
     let albums = d.albums || [];
     // черновик альбома читателю — только название и «скоро», без обложки и песен
     if (!editor) albums = albums.map(function (a) { return a.draft ? { id: a.id, title: a.title, year: a.year, draft: true, cover: '', accent: '', desc: '', tracks: [] } : a; });
-    return { ok: true, albums: albums, rev: d.rev || 0, updatedAt: d.updatedAt || 0 };
+    const refs = {}, cache = {};
+    cache[work] = d;
+    albums.forEach(function (a) { (a.tracks || []).forEach(function (t) { if (t.ref) { const k = t.ref.w + '/' + t.ref.t; if (!(k in refs)) { const f = songFind_(t.ref.w, t.ref.t, cache); refs[k] = f ? songPublic_(f) : { missing: true }; } } }); });
+    return { ok: true, albums: albums, rev: d.rev || 0, updatedAt: d.updatedAt || 0, refs: refs };
   } catch (e) { return { ok: true, albums: [], rev: 0 }; }
 }
 function httpsUrl_(u, max) { u = String(u || '').trim(); return /^https:\/\/[^\s"'<>]+$/i.test(u) ? u.slice(0, max || 2000) : ''; }
 function cleanTrack_(t) {
   t = t || {};
+  // ссылка на песню из другого альбома или проекта: хранится только адрес, сама песня — в оригинале
+  if (t.ref && cleanId_(t.ref.w) && cleanId_(t.ref.t)) return { id: cleanId_(t.id) || ('t' + Math.random().toString(36).slice(2, 8)), ref: { w: cleanId_(t.ref.w), t: cleanId_(t.ref.t) } };
   const a = t.audio || {};
   const audio = a.type === 'file' && /^[\w-]{10,80}$/.test(String(a.id || '')) ? { type: 'file', id: String(a.id), name: plain_(a.name, 120) }
     : a.type === 'link' && httpsUrl_(a.url) ? { type: 'link', url: httpsUrl_(a.url) } : null;
@@ -848,7 +865,8 @@ function cleanTrack_(t) {
   // пустые строки и неотмеченные — null (Number(null) дал бы 0, и такие строки «загорались» бы с первой секунды)
   const sync = Array.isArray(t.sync) ? t.sync.slice(0, 2000).map(function (x) { if (x == null || x === '') return null; const n = Number(x); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : null; }) : null;
   return { id: cleanId_(t.id) || ('t' + Math.random().toString(36).slice(2, 8)), title: plain_(t.title, 160) || 'Без названия', dur: Number(t.dur) > 0 ? Math.round(Number(t.dur)) : 0,
-    audio: audio, desc: cleanHtml_(String(t.desc || '').slice(0, 60000)), lyrics: lyrics, sync: sync && sync.some(function (x) { return x != null; }) ? sync : null };
+    audio: audio, desc: cleanHtml_(String(t.desc || '').slice(0, 60000)), lyrics: lyrics, sync: sync && sync.some(function (x) { return x != null; }) ? sync : null,
+    shared: !!t.shared };
 }
 function cleanAlbum_(a) {
   a = a || {};
@@ -866,6 +884,9 @@ function saveMusic_(b) {
     const cur = readMusic_(work, true);
     if (b.baseRev != null && Number(b.baseRev) !== Number(cur.rev || 0) && !b.force) return { ok: false, conflict: true, rev: cur.rev };
     const albums = (Array.isArray(b.albums) ? b.albums : []).slice(0, 60).map(cleanAlbum_);
+    const wasShared = {};
+    (cur.albums || []).forEach(function (a) { (a.tracks || []).forEach(function (t) { if (t.shared) wasShared[t.id] = 1; }); });
+    albums.forEach(function (a) { a.tracks.forEach(function (t) { if (!t.ref && wasShared[t.id]) t.shared = true; }); });
     const data = { albums: albums, rev: (cur.rev || 0) + 1, updatedAt: Date.now() };
     const txt = JSON.stringify(data);
     if (txt.length > 4e6) return { ok: false, error: 'too_big' };
@@ -2793,4 +2814,119 @@ function aiLint_(scope, ep, n) {
     if (hs.length > 40) out.push('… и ещё ' + (hs.length - 40));
   });
   return out.join('\n');
+}
+
+
+// ── Песни между альбомами и проектами ─────────────────────
+function musicData_(work, cache) {
+  if (!work || work === '__cat') return null;
+  if (cache && cache[work]) return cache[work];
+  const f = musicFileOf_(work);
+  if (!f) return null;
+  let d; try { d = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } catch (e) { d = { albums: [], rev: 0 }; }
+  if (!Array.isArray(d.albums)) d.albums = [];
+  if (cache) cache[work] = d;
+  return d;
+}
+function musicWorks_() { return readCatalog_().works.filter(function (w) { return w.type === 'music' && w.file; }); }
+// песня по адресу {проект, песня}; переехала в другой проект — ищем по всем; ссылка на ссылку — до оригинала
+function songFind_(w, t, cache, depth) {
+  if (!t) return null;
+  depth = depth || 0;
+  cache = cache || {};
+  const cat = cache.__cat || (cache.__cat = musicWorks_()), order = [w].concat(cat.map(function (x) { return x.id; }).filter(function (id) { return id !== w; }));
+  for (let i = 0; i < order.length; i++) {
+    const d = order[i] && musicData_(order[i], cache);
+    if (!d) continue;
+    for (let j = 0; j < d.albums.length; j++) {
+      const tr = (d.albums[j].tracks || []).filter(function (x) { return x.id === t; })[0];
+      if (!tr) continue;
+      if (tr.ref) return depth < 3 ? songFind_(tr.ref.w, tr.ref.t, cache, depth + 1) : null;
+      const wk = cat.filter(function (x) { return x.id === order[i]; })[0] || {};
+      return { work: { id: order[i], name: wk.name || '' }, album: d.albums[j], track: tr };
+    }
+  }
+  return null;
+}
+function songPublic_(f) {
+  const t = f.track, a = f.album;
+  return { w: f.work.id, t: t.id, title: t.title, dur: t.dur || 0, audio: t.audio || null, lyrics: t.lyrics || '', sync: t.sync || null, desc: t.desc || '',
+    album: { id: a.id, title: a.title, cover: a.cover || '', accent: a.accent || '', year: a.year || '', draft: !!a.draft }, work: f.work };
+}
+// каталог для окна выбора: все музыкальные проекты, их альбомы и песни (коротко)
+function musicCatalog_() {
+  const cache = {};
+  return { ok: true, works: musicWorks_().map(function (w) {
+    const d = musicData_(w.id, cache) || { albums: [] };
+    return { id: w.id, name: w.name, draft: !!w.draft, albums: d.albums.map(function (a) {
+      return { id: a.id, title: a.title, year: a.year || '', cover: a.cover || '', accent: a.accent || '', draft: !!a.draft, tracks: (a.tracks || []).map(function (t) {
+        if (t.ref) { const f = songFind_(t.ref.w, t.ref.t, cache); return { id: t.id, ref: t.ref, title: f ? f.track.title : 'песня удалена', dur: f ? f.track.dur || 0 : 0 }; }
+        return { id: t.id, title: t.title, dur: t.dur || 0, audio: !!t.audio, lyrics: !!t.lyrics, sync: !!t.sync };
+      }) };
+    }) };
+  }) };
+}
+function musicWrite_(work, d, bump) {
+  const f = musicFileOf_(work);
+  if (bump) { d.rev = (d.rev || 0) + 1; d.updatedAt = Date.now(); }
+  f.setContent(JSON.stringify(d));
+  return d.rev || 0;
+}
+// «можно слушать по ссылке» — без смены версии, чтобы открытая страница альбома не получила конфликт
+function musicShare_(b) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const f = songFind_(cleanId_(b.w), cleanId_(b.t), {});
+    if (!f) return { ok: false, error: 'missing' };
+    if (!f.track.shared) {
+      const d = musicData_(f.work.id, {});
+      d.albums.forEach(function (a) { (a.tracks || []).forEach(function (t) { if (t.id === f.track.id) t.shared = true; }); });
+      musicWrite_(f.work.id, d, false);
+    }
+    return { ok: true, song: songPublic_(f) };
+  } finally { lock.releaseLock(); }
+}
+// перенос песни в альбом другого проекта (внутри проекта переносит сама страница)
+function musicMove_(b) {
+  const from = b.from || {}, to = b.to || {};
+  const fw = cleanId_(from.w), tid = cleanId_(from.t), tw = cleanId_(to.w), ta = cleanId_(to.a);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cache = {}, src = musicData_(fw, cache), dst = musicData_(tw, cache);
+    if (!src || !dst) return { ok: false, error: 'no_work' };
+    const al = dst.albums.filter(function (a) { return a.id === ta; })[0];
+    if (!al) return { ok: false, error: 'no_album' };
+    let tr = null;
+    src.albums.forEach(function (a) { const i = (a.tracks || []).findIndex(function (t) { return t.id === tid; }); if (i >= 0 && !tr) tr = a.tracks.splice(i, 1)[0]; });
+    if (!tr) return { ok: false, error: 'missing' };
+    if ((al.tracks || []).length >= 100) return { ok: false, error: 'full' };
+    al.tracks = al.tracks || [];
+    const at = Number(to.i);
+    al.tracks.splice(isFinite(at) && at >= 0 ? Math.min(at, al.tracks.length) : al.tracks.length, 0, tr);
+    const revs = {};
+    revs[fw] = musicWrite_(fw, src, true);
+    if (tw !== fw) revs[tw] = musicWrite_(tw, dst, true);
+    return { ok: true, revs: revs, track: tr.id };
+  } finally { lock.releaseLock(); }
+}
+// ещё одно место для песни: ссылка в альбоме (любого проекта); оригинал можно слушать по ссылке
+function musicAddRef_(b) {
+  const to = b.to || {}, ref = b.ref || {};
+  const tw = cleanId_(to.w), ta = cleanId_(to.a), rw = cleanId_(ref.w), rt = cleanId_(ref.t);
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const cache = {}, f = songFind_(rw, rt, cache), dst = musicData_(tw, cache);
+    if (!f) return { ok: false, error: 'missing' };
+    if (!dst) return { ok: false, error: 'no_work' };
+    const al = dst.albums.filter(function (a) { return a.id === ta; })[0];
+    if (!al) return { ok: false, error: 'no_album' };
+    al.tracks = al.tracks || [];
+    if (al.tracks.length >= 100) return { ok: false, error: 'full' };
+    const id = 't' + Math.random().toString(36).slice(2, 8);
+    al.tracks.push({ id: id, ref: { w: f.work.id, t: f.track.id } });
+    const revs = {};
+    if (!f.track.shared) { const sd = musicData_(f.work.id, cache); sd.albums.forEach(function (a) { (a.tracks || []).forEach(function (t) { if (t.id === f.track.id) t.shared = true; }); }); if (f.work.id !== tw) musicWrite_(f.work.id, sd, false); }
+    revs[tw] = musicWrite_(tw, dst, true);
+    return { ok: true, revs: revs, id: id };
+  } finally { lock.releaseLock(); }
 }

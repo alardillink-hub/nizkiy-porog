@@ -592,6 +592,8 @@ function prepareDriveAudio(root) {
     }
   });
   if (drivePrefetch) (root || document).querySelectorAll('.player').forEach(p => { if (p.querySelector('audio[data-drive]')) drivePrefetch.observe(p); });
+  // карточки песен из каталога
+  if (window.NPSong) NPSong.hydrate(root);
 }
 const driveAudioFallback = prepareDriveAudio; // старое имя
 
