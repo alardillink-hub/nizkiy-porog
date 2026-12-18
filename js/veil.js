@@ -12,7 +12,7 @@
   const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
   // ── Холст с дымом (или простой слой, если дым нельзя) ──
-  let el = null, gl = null, P = null, U = {}, v = 1, t0 = performance.now();
+  let el = null, gl = null, P = null, U = {}, v = 1, t0 = performance.now(), opening = false;
   function makeGL() {
     if (reduce || light) return false;
     const c = document.createElement('canvas');
@@ -69,7 +69,8 @@ void main(){
       }
     } else el.style.opacity = String(v);
     // пока дым закрывает больше половины экрана — щелчки сквозь него не проходят
-    el.style.pointerEvents = v > 0.5 ? 'auto' : 'none';
+    // когда экран открывается, он уже готов — мышь работает сразу; держит только уходящий экран
+    el.style.pointerEvents = v > 0.5 && !opening ? 'auto' : 'none';
     el.style.visibility = v > 0.001 ? '' : 'hidden';
   }
   if (!makeGL()) { el = document.createElement('div'); el.style.background = light ? 'var(--bg, #e6e4df)' : '#050506'; }
@@ -145,10 +146,12 @@ void main(){
   function reveal() {
     if (revealed && v < 0.001) return Promise.resolve();
     revealed = true; readyRes();
-    return to(0, T.reveal);
+    opening = true;
+    return to(0, T.reveal).then(() => { opening = false; });
   }
   function cover() {
     cancelAnimationFrame(idle);
+    opening = false;
     if (el.nextSibling) document.body.appendChild(el); // поверх всего, что открыли после
 
     return to(1, T.cover).then(() => { breathe(); });

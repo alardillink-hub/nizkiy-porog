@@ -392,7 +392,7 @@
       ' L' + R.reverse().map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' L') + ' Z';
   }
 
-  function clearRibbons() { document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove()); }
+  function clearRibbons() { document.querySelectorAll('.bookmark-ribbon').forEach(r => r.remove()); dropTag(); tip = null; }
 
   function drawRibbons(mark) {
     clearRibbons();
@@ -417,7 +417,13 @@
       ribbon.style.top = (-offset) + 'px';
       ribbon.addEventListener('dblclick', (e) => { e.stopPropagation(); clearRibbons(); setMark(null); });
       inner.appendChild(ribbon);
-      if (idx === bmIdx) clothPhysics(ribbon, h);
+      if (idx === bmIdx) {
+        clothPhysics(ribbon, h);
+        tip = { ribbon, inner, h };
+        // мышь у конца ленточки — ярлычок выглядывает снова
+        ribbon.addEventListener('pointermove', e => { if (e.pointerType !== 'touch' && e.clientY > ribbon.getBoundingClientRect().bottom - 90) showTag(0); });
+        ribbon.addEventListener('pointerleave', () => { if (tag && tag.classList.contains('is-on') && !tagHeld) hideTag(1400); });
+      }
     });
   }
 
@@ -432,9 +438,60 @@
     drawRibbons(mark);
     btn.classList.add('is-done');
     setTimeout(() => btn.classList.remove('is-done'), 900);
-    const plaque = document.getElementById('shortcut-plaque');
-    if (plaque) plaque.style.display = 'block';
+    showTag(7000);
   }
+
+  // ── Ярлычок у ленточки ────────────────────────────────────
+  // Маленькая бирка выглядывает из-за конца ленточки (слева, на нитке) и предлагает файл-ярлык
+  // к этому месту. Едет вместе с текстом; через несколько секунд сама уходит обратно за ленточку
+  // (пока на неё навели или в ней фокус — ждёт). Достать снова — навести на конец ленточки.
+  // Слева нет места (узкий экран) — встаёт справа от ленточки, поверх поля.
+  const I_TAG = '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 1.8v7.1M4.2 6.3 7 9.1l2.8-2.8M2.2 10.2v1.6c0 .4.3.7.7.7h8.2c.4 0 .7-.3.7-.7v-1.6"/></svg>';
+  const I_OK = '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 7.4 5.6 10.2 11.4 3.8"/></svg>';
+  let tip = null, tag = null, tagT = 0, tagHeld = false;
+  function dropTag() { clearTimeout(tagT); if (tag) tag.remove(); tag = null; tagHeld = false; btn.classList.remove('has-tag'); }
+  function buildTag() {
+    tag = document.createElement('div');
+    tag.className = 'bm-tag';
+    tag.contentEditable = 'false';
+    tag.setAttribute('role', 'group'); tag.setAttribute('aria-label', 'ярлык к закладке');
+    tag.innerHTML = '<button type="button" class="bm-tag-go" title="Файл-ссылка на компьютер: откроете его — и читаете с этого места">' + I_TAG + '<span>ярлык сюда</span></button>' +
+      '<button type="button" class="bm-tag-x" aria-label="не нужно" title="не нужно">×</button>';
+    tag.addEventListener('pointerenter', () => { tagHeld = true; clearTimeout(tagT); });
+    tag.addEventListener('pointerleave', () => { tagHeld = false; hideTag(2200); });
+    tag.addEventListener('focusin', () => { tagHeld = true; clearTimeout(tagT); });
+    tag.addEventListener('focusout', e => { if (!tag.contains(e.relatedTarget)) { tagHeld = false; hideTag(2200); } });
+    // щелчки по бирке — не по тексту и не по ленточке (двойной щелчок по ленточке её снимает)
+    ['mousedown', 'click', 'dblclick'].forEach(t => tag.addEventListener(t, e => e.stopPropagation()));
+    tag.querySelector('.bm-tag-x').addEventListener('click', () => hideTag(0));
+    tag.querySelector('.bm-tag-go').addEventListener('click', makeShortcut);
+    tag.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); hideTag(0); btn.focus({ preventScroll: true }); } });
+  }
+  function placeTag() {
+    const t = parseFloat(tip.ribbon.style.top) || 0;
+    tag.style.top = (t + tip.h - tag.offsetHeight / 2 + 2) + 'px';
+    // хватает ли поля слева: ленточка на -56px от текста, бирке нужна её ширина и нитка
+    const rr = tip.ribbon.getBoundingClientRect();
+    tag.classList.toggle('is-right', rr.left - tag.offsetWidth - 16 < 6);
+  }
+  function showTag(ms) {
+    if (!tip || !tip.ribbon.isConnected || document.body.classList.contains('editor-mode')) return;
+    if (!tag) buildTag();
+    if (tag.parentNode !== tip.inner) tip.inner.appendChild(tag);
+    if (tag.classList.contains('is-done')) return; // только что сохранили — пусть договорит
+    placeTag();
+    clearTimeout(tagT);
+    requestAnimationFrame(() => { if (tag) { tag.classList.add('is-on'); btn.classList.add('has-tag'); } });
+    if (ms && !tagHeld) tagT = setTimeout(() => hideTag(0), ms);
+  }
+  function hideTag(ms) {
+    clearTimeout(tagT);
+    if (!tag) return;
+    const go = () => { if (tag && !tagHeld) tag.classList.remove('is-on'); };
+    if (ms) tagT = setTimeout(() => { go(); if (tag && !tag.classList.contains('is-on')) btn.classList.remove('has-tag'); }, ms);
+    else { tagHeld = false; tag.classList.remove('is-on'); btn.classList.remove('has-tag'); }
+  }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && tag && tag.classList.contains('is-on')) hideTag(0); });
   btn.addEventListener('click', () => {
     if (btn.classList.contains('is-touch') || !active) { bookmarkAt(window.innerHeight * 0.38, true); return; }
     const h = btn.offsetHeight || 33;
@@ -470,10 +527,8 @@
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
   }
-  document.getElementById('shortcut-yes')?.addEventListener('click', () => {
+  function makeShortcut() {
     const m = getMark();
-    const plaque = document.getElementById('shortcut-plaque');
-    if (plaque) plaque.style.display = 'none';
     if (!m) return;
     const url = markUrl(m);
     const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -484,10 +539,20 @@
       download('Низкий порог — дочитать.url', '[InternetShortcut]\r\nURL=' + url + '\r\n');
     }
     if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
-  });
-  document.getElementById('shortcut-no')?.addEventListener('click', () => {
-    document.getElementById('shortcut-plaque').style.display = 'none';
-  });
+    // бирка коротко подтверждает и уходит за ленточку
+    if (tag) {
+      const b = tag.querySelector('.bm-tag-go');
+      tag.classList.add('is-done');
+      b.innerHTML = I_OK + '<span>сохранено</span>';
+      b.title = 'Ярлык скачан, ссылка скопирована';
+      clearTimeout(tagT);
+      tagT = setTimeout(() => {
+        if (!tag) return;
+        tagHeld = false; tag.classList.remove('is-on');
+        setTimeout(() => { if (!tag) return; tag.classList.remove('is-done'); b.innerHTML = I_TAG + '<span>ярлык сюда</span>'; b.title = 'Файл-ссылка на компьютер: откроете его — и читаете с этого места'; }, 400);
+      }, 2200);
+    }
+  }
 
   // ── Возврат к закладке ────────────────────────────────────
   function fromHash() {

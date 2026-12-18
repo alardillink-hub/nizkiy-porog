@@ -678,7 +678,6 @@ html[data-theme="light"] [contenteditable="true"] {
 html[data-theme="light"] #pass-plaque,
 html[data-theme="light"] #url-plaque,
 html[data-theme="light"] #confirm-plaque,
-html[data-theme="light"] #shortcut-plaque,
 html[data-theme="light"] #rate-plaque {
   background: #f4f2ec;
   color: #1a1a18;
@@ -4206,3 +4205,42 @@ html.mgla-on .scene-page { background: transparent; }
 div#np-veil { transition: none; }
 html.np-veil::before { content: ''; position: fixed; inset: 0; z-index: 1000; background: #050506; }
 html.np-veil[data-theme="light"]::before { background: var(--bg); }
+
+/* ── Ярлычок у ленточки закладки (js/bookmark.js) ── */
+.bm-tag {
+  position: absolute; z-index: 21; right: calc(100% + 72px); top: 0;
+  display: flex; align-items: stretch; height: 30px;
+  font-size: 0.76rem; line-height: 1; white-space: nowrap; user-select: none;
+  color: #d4cec2; background: #17171a; border: 1px solid rgba(255, 255, 255, 0.09); border-radius: 6px;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.7), 0 1px 3px rgba(0, 0, 0, 0.4);
+  opacity: 0; translate: 14px 0; clip-path: inset(-12px -24px -12px 100% round 6px); pointer-events: none;
+  transition: opacity 0.22s ease, translate 0.24s cubic-bezier(0.4, 0, 1, 1), clip-path 0.24s cubic-bezier(0.4, 0, 1, 1);
+}
+/* нитка к ленточке */
+.bm-tag::after {
+  content: ''; position: absolute; top: 50%; left: 100%; width: 16px; height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), rgba(192, 57, 43, 0.55));
+}
+.bm-tag.is-right { right: auto; left: -28px; translate: -14px 0; clip-path: inset(-12px 100% -12px -24px round 6px); }
+.bm-tag.is-right::after { left: auto; right: 100%; width: 10px; background: linear-gradient(90deg, rgba(192, 57, 43, 0.55), rgba(255, 255, 255, 0.16)); }
+.bm-tag.is-on {
+  opacity: 1; translate: 0 0; clip-path: inset(-12px -24px -12px -24px round 6px); pointer-events: auto;
+  transition: opacity 0.3s ease, translate 0.5s cubic-bezier(0.16, 1, 0.3, 1), clip-path 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.bm-tag button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; display: inline-flex; align-items: center; }
+.bm-tag-go { gap: 0.45rem; padding: 0 0.6rem 0 0.65rem; border-radius: 5px 0 0 5px; }
+.bm-tag-go svg { color: #e07a6e; flex: none; }
+.bm-tag-x { width: 26px; justify-content: center; font-size: 0.95rem; color: #85807a; border-left: 1px solid rgba(255, 255, 255, 0.07) !important; border-radius: 0 5px 5px 0; }
+.bm-tag-go:hover, .bm-tag-go:focus-visible { color: #f2ede3; background: rgba(255, 255, 255, 0.04); }
+.bm-tag-x:hover, .bm-tag-x:focus-visible { color: #e8e3d9; background: rgba(255, 255, 255, 0.04); }
+.bm-tag button:focus-visible { outline: 1px solid #e07a6e; outline-offset: -2px; }
+.bm-tag.is-done .bm-tag-go svg { color: #8fbf8a; }
+html[data-theme="light"] .bm-tag { color: #2b2823; background: #f6f3ec; border-color: rgba(0, 0, 0, 0.1); box-shadow: 0 6px 16px -8px rgba(60, 40, 20, 0.35); }
+html[data-theme="light"] .bm-tag-go svg { color: #b0352a; }
+html[data-theme="light"] .bm-tag-x { color: #8a8478; border-left-color: rgba(0, 0, 0, 0.08) !important; }
+html[data-theme="light"] .bm-tag-go:hover, html[data-theme="light"] .bm-tag-x:hover { background: rgba(0, 0, 0, 0.04); color: #141412; }
+html[data-theme="light"] .bm-tag.is-done .bm-tag-go svg { color: #4f8a49; }
+body.editor-mode .bm-tag { display: none !important; }
+/* подпись кнопки «закладка» стоит там же, где бирка, — пока бирка видна, подпись молчит */
+#bookmark-btn.has-tag .bm-label { opacity: 0 !important; }
+@media (prefers-reduced-motion: reduce) { .bm-tag, .bm-tag.is-on { translate: 0 0; clip-path: none; transition: opacity 0.2s linear; } }
