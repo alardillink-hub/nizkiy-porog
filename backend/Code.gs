@@ -846,7 +846,7 @@ function readMusic_(work, editor) {
     const d = JSON.parse(f.getBlob().getDataAsString('UTF-8'));
     let albums = d.albums || [];
     // черновик альбома читателю — только название и «скоро», без обложки и песен
-    if (!editor) albums = albums.map(function (a) { return a.draft ? { id: a.id, title: a.title, year: a.year, draft: true, cover: '', accent: '', desc: '', tracks: [] } : a; });
+    if (!editor) albums = albums.map(function (a) { return a.draft ? { id: a.id, title: a.title, year: a.year, draft: true, cover: '', accent: '', desc: '', note: '', tracks: [] } : a; });
     const refs = {}, cache = {};
     cache[work] = d;
     albums.forEach(function (a) { (a.tracks || []).forEach(function (t) { if (t.ref) { const k = t.ref.w + '/' + t.ref.t; if (!(k in refs)) { const f = songFind_(t.ref.w, t.ref.t, cache); refs[k] = f ? songPublic_(f) : { missing: true }; } } }); });
@@ -872,7 +872,7 @@ function cleanAlbum_(a) {
   a = a || {};
   return { id: cleanId_(a.id) || ('a' + Math.random().toString(36).slice(2, 8)), title: plain_(a.title, 160) || 'Без названия',
     year: plain_(a.year, 12), cover: httpsUrl_(a.cover), accent: /^#[0-9a-f]{6}$/i.test(String(a.accent || '')) ? String(a.accent) : '',
-    draft: !!a.draft, desc: cleanHtml_(String(a.desc || '').slice(0, 60000)), tracks: (Array.isArray(a.tracks) ? a.tracks : []).slice(0, 100).map(cleanTrack_) };
+    draft: !!a.draft, desc: cleanHtml_(String(a.desc || '').slice(0, 60000)), note: cleanHtml_(String(a.note || '').slice(0, 60000)), tracks: (Array.isArray(a.tracks) ? a.tracks : []).slice(0, 100).map(cleanTrack_) };
 }
 function saveMusic_(b) {
   const work = cleanId_(b.work);

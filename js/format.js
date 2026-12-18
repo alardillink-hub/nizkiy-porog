@@ -19,6 +19,8 @@
   };
   const ALL_INLINE = 'b, strong, i, em, s, strike, del, span.dialogue-line, u, font';
   const RICH_HOSTS = '#fn-editor, #comment-input';
+  // текст к обложке альбома (js/music.js): строки и эффекты те же, что в сценарии
+  const NOTE_HOST = '.mu-lb-note';
 
   // ── Выделение через маркеры: переживает любые перестройки DOM ──
   function placeMarkers(range) {
@@ -52,7 +54,7 @@
     if (!el) return null;
     // самая внешняя строка внутри блока сцены
     let line = el.closest(LINE_SEL);
-    while (line && line.parentElement && line.parentElement.closest(LINE_SEL) && !line.parentElement.matches('.block, .scene-inner')) {
+    while (line && line.parentElement && line.parentElement.closest(LINE_SEL) && !line.parentElement.matches('.block, .scene-inner, ' + NOTE_HOST)) {
       line = line.parentElement.closest(LINE_SEL);
     }
     if (line && line.matches('span.dialogue-line, span.plaque')) line = line.parentElement.closest(LINE_SEL);
@@ -140,12 +142,12 @@
     while (guard++ < 300) {
       const range = rangeFrom(m);
       const hit = [...document.querySelectorAll(selector)].find(el =>
-        el.closest('#scene-container, #title-screen, #gate, ' + RICH_HOSTS) && (!test || test(el)) && range.intersectsNode(el));
+        el.closest('#scene-container, #title-screen, #gate, ' + NOTE_HOST + ', ' + RICH_HOSTS) && (!test || test(el)) && range.intersectsNode(el));
       if (!hit) return;
       splitOut(hit, m);
     }
   }
-  const isInlinePlaque = (el) => !el.parentElement.matches('.block, .scene-inner');
+  const isInlinePlaque = (el) => !el.parentElement.matches('.block, .scene-inner, ' + NOTE_HOST);
   // Заголовок самой сцены — по нему строится список сцен, его кнопки строк не трогают.
   function isSceneHeading(line) {
     const inner = line.closest('.scene-inner');
@@ -222,7 +224,7 @@
     if (!sel.rangeCount || sel.isCollapsed) return false;
     let range = sel.getRangeAt(0);
     const host = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
-    if (!host || !host.closest('#scene-container, #title-screen, #gate, ' + RICH_HOSTS)) return false;
+    if (!host || !host.closest('#scene-container, #title-screen, #gate, ' + NOTE_HOST + ', ' + RICH_HOSTS)) return false;
 
     const lines = linesIn(range);
     const whole = coversLines(range, lines);

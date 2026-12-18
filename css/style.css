@@ -3847,12 +3847,53 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 
 /* ── Обложка крупно ─────────────────────────────────────────── */
 .mu-stage .mu-3d:has(img.mu-cover) { cursor: zoom-in; }
-.mu-lb { position: fixed; inset: 0; z-index: 150; background: rgba(6, 6, 8, 0); transition: background-color 0.36s cubic-bezier(0.16, 1, 0.3, 1); cursor: zoom-out; }
-.mu-lb.is-on { background: rgba(6, 6, 8, 0.82); }
-.mu-lb img { position: fixed; transform-origin: 0 0; object-fit: contain; border-radius: 4px; box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 8px 24px rgba(0, 0, 0, 0.4); will-change: transform; }
-.mu-lb-x { position: fixed; top: 1.1rem; right: 1.2rem; width: 40px; height: 40px; font: inherit; font-size: 1.4rem; color: #d8d3c8; background: rgba(20, 20, 22, 0.6); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 50%; cursor: pointer; opacity: 0; transition: opacity 0.3s ease 0.15s; }
+/* обложка крупно: двойник маленькой, вырастает из её места (js/music.js, openCover) */
+.mu-lb { --p: 0; position: fixed; inset: 0; z-index: 150; cursor: zoom-out; background: rgba(6, 6, 8, calc(0.9 * var(--p))); }
+.mu-lb-fly { position: fixed; transform-origin: 0 0; will-change: transform; }
+.mu-lb-persp { width: 100%; height: 100%; perspective-origin: 50% 42%; }
+.mu-lb-sleeve { --k: 1; width: 100%; }
+/* глубина, тени и кромка — в масштабе обложки, чтобы сжатый двойник был неотличим от маленькой */
+.mu-lb-sleeve.mu-3d > .mu-cover {
+  transform: translateZ(calc(36px * var(--k)));
+  border-radius: calc(3px * var(--k));
+  box-shadow:
+    0 calc(1px * var(--k)) 0 rgba(255, 255, 255, 0.07) inset,
+    calc(var(--ryn, 0) * -1.6px * var(--k)) calc((24px + var(--rxn, 0) * 1.6px + var(--g, 0) * 14px) * var(--k)) calc((46px + var(--g, 0) * 26px) * var(--k)) calc(-14px * var(--k)) rgba(0, 0, 0, calc(0.78 + var(--g, 0) * 0.12)),
+    calc(var(--ryn, 0) * -0.5px * var(--k)) calc((7px + var(--rxn, 0) * 0.5px) * var(--k)) calc(16px * var(--k)) rgba(0, 0, 0, 0.35);
+}
+.mu-lb-sleeve.mu-3d > .mu-disc { transform: translateZ(calc(-14px * var(--k))); transition: none; }
+.mu-lb-sleeve > .mu-glare { transform: translateZ(calc(37px * var(--k))); border-radius: calc(3px * var(--k)); }
+.mu-lb-x { position: fixed; top: 5rem; right: 1.4rem; width: 40px; height: 40px; font: inherit; font-size: 1.4rem; color: #d8d3c8; background: rgba(20, 20, 22, 0.6); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 50%; cursor: pointer; opacity: 0; transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
 .mu-lb.is-on .mu-lb-x { opacity: 1; }
-.mu-lb-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mu-lb-x:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 2px; }
+/* маленькая, пока крупная открыта: спрятана, пластинка уже в конверте — потом выезжает сама */
+.mu-stage.is-lifted .mu-3d { visibility: hidden; }
+.mu-stage.is-lifted .mu-disc { translate: 0 0 !important; transition: none !important; }
+
+/* текст к обложке: всплывает, когда обложка почти выросла */
+.mu-lb-note {
+  position: fixed; translate: 0 calc(-50% + 14px); opacity: 0; overflow-y: auto; overscroll-behavior: contain;
+  font-size: 1.02rem; line-height: 1.7; color: #cdc7ba; cursor: auto;
+  scrollbar-width: thin; scrollbar-color: #3a3a3f transparent;
+  transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1), translate 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+.mu-lb-note.is-below { translate: 0 14px; }
+.mu-lb.is-on .mu-lb-note { opacity: 1; translate: 0 -50%; pointer-events: auto; }
+.mu-lb.is-on .mu-lb-note.is-below { translate: 0 0; }
+.mu-lb.is-closing .mu-lb-note { transition-duration: 0.22s; }
+.mu-lb-note > * + * { margin-top: 0.55em; }
+.mu-lb-note .action-line { color: inherit; }
+.mu-lb-note .dialogue-line { color: var(--mu-acc); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.mu-lb-note .name { color: var(--mu-acc); font-weight: 600; letter-spacing: 0.05em; }
+.mu-lb-note .scene-title { font-size: 1.5rem; line-height: 1.25; margin: 0 0 0.9rem; padding-bottom: 0.6rem; color: #f2ede2; letter-spacing: 0.02em; border-bottom: 1px solid rgba(255, 255, 255, 0.12); text-wrap: balance; }
+.mu-lb-note .plaque { margin: 0.8rem 0; padding: 0.7rem 0.9rem; }
+.mu-lb-note a { color: var(--mu-acc); text-underline-offset: 3px; }
+.mu-lb-note[contenteditable="true"] { padding: 0.9rem 1.1rem; margin-left: -1.1rem; border: 1px dashed rgba(255, 255, 255, 0.14); border-radius: 8px; outline: none; caret-color: var(--mu-acc); }
+.mu-lb-note[contenteditable="true"]:focus { border-color: color-mix(in srgb, var(--mu-acc) 55%, transparent); }
+.mu-lb-note[contenteditable="true"]:not(:focus):has(> .action-line:only-child > br:only-child)::before { content: attr(data-ph); position: absolute; color: #77726a; pointer-events: none; }
+.mu-lb-note::selection, .mu-lb-note *::selection { background: color-mix(in srgb, var(--mu-acc) 45%, transparent); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .mu-lb-note { transition: opacity 0.2s linear; } }
 html[data-theme="light"] .mu-lb.is-on { background: rgba(240, 236, 228, 0.86); }
 
 

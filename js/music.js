@@ -407,39 +407,245 @@
     if (location.hash !== h) location.hash = h; else readRoute();
   }
   let lastRouteKey = null;
+  // ── Обложка крупно ───────────────────────────────────────
+  // Пластинка уезжает в конверт, а сама обложка вырастает из своего места: тот же наклон, блик, тень,
+  // та же пластинка внутри, вокруг расходится волна. Крупная тоже поворачивается за курсором и чуть
+  // дышит. Всё движение — пружины с вязким затуханием, как под водой: ни рывка на старте, ни резкой
+  // остановки; закрытие посреди полёта разворачивает её плавно, с той же скорости.
+  // Технически это двойник, нарисованный сразу в крупном размере (чёткий), который сначала сжат до
+  // маленькой обложки; глубина и перспектива у него в том же масштабе, поэтому на старте он неотличим.
+  // Справа — текст к обложке (о группе, кто работал над альбомом): правится той же панелью, что сценарий.
+  const NOTE_CLS = /^(action-line|dialogue-line|plaque|scene-title|name|fx-(scramble|glitch|censor|bloom|amber|shake))$/;
+  const NOTE_TAGS = { DIV: 1, H2: 1, SPAN: 1, B: 1, STRONG: 1, I: 1, EM: 1, S: 1, STRIKE: 1, DEL: 1, BR: 1, A: 1 };
+  function cleanNote(html) {
+    const box = document.createElement('div');
+    box.innerHTML = String(html || '');
+    // «рандомизация» могла подменить буквы на миг — сохраняем настоящие
+    box.querySelectorAll('[data-orig]').forEach(n => { n.textContent = n.dataset.orig; });
+    box.querySelectorAll('canvas, script, style, iframe, object, embed, svg, img, video, audio').forEach(n => n.remove());
+    (function walk(el) {
+      [...el.childNodes].forEach(n => {
+        if (n.nodeType === 8) { n.remove(); return; }
+        if (n.nodeType !== 1) return;
+        walk(n);
+        if (!NOTE_TAGS[n.tagName]) { n.replaceWith(...n.childNodes); return; }
+        [...n.attributes].forEach(at => {
+          const k = at.name.toLowerCase();
+          if (k === 'class') { const c = at.value.split(/\s+/).filter(x => NOTE_CLS.test(x)).join(' '); if (c) n.setAttribute('class', c); else n.removeAttribute('class'); return; }
+          if (k === 'href' && n.tagName === 'A' && /^https?:\/\//i.test(at.value)) return;
+          if (/^data-[a-z][a-z0-9-]*$/.test(k) && !/^data-(orig|sel-a|sel-b)$/.test(k) && /^[\w,.\-]{0,40}$/.test(at.value)) return;
+          n.removeAttribute(at.name);
+        });
+        if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; }
+      });
+    })(box);
+    // строка текста — всегда блок: голый текст наверху становится обычной строкой
+    let line = null;
+    [...box.childNodes].forEach(n => {
+      const block = n.nodeType === 1 && /^(DIV|H2)$/.test(n.tagName);
+      if (block) { line = null; if (!n.className) n.className = 'action-line'; return; }
+      if (n.nodeType === 3 && !n.data.trim() && !line) { n.remove(); return; }
+      if (!line) { line = document.createElement('div'); line.className = 'action-line'; n.before(line); }
+      line.appendChild(n);
+    });
+    const html2 = box.innerHTML.trim();
+    return box.textContent.replace(/[\s\u200b]+/g, '') ? html2 : '';
+  }
   let lb = null;
   function openCover(img) {
     if (lb) return;
-    const r0 = img.getBoundingClientRect(), ar = img.naturalWidth / img.naturalHeight;
-    let w = Math.min(innerWidth * 0.88, innerHeight * 0.86 * ar, Math.max(img.naturalWidth, r0.width * 1.5));
-    const h = w / ar, x = (innerWidth - w) / 2, y = (innerHeight - h) / 2;
+    const a = findAlbum(route.a);
+    if (!a) return;
+    const ed = isEd(), still = reduce();
+    let sl0 = img.closest('.mu-3d'), st0 = img.closest('.mu-stage');
+    const showNote = ed || !!a.note;
+    // где маленькая обложка стоит в раскладке (без наклона)
+    const home = () => { const r = st0.getBoundingClientRect(); return { x: r.left, y: r.top, w: sl0.offsetWidth || r.width }; };
+    let h0 = home();
+    const disc0 = sl0.querySelector('.mu-disc'), dcs = disc0 ? getComputedStyle(disc0) : null;
+    const dtr = dcs ? String(dcs.translate || '0').split(' ')[0] : '0';
+    const discPx = /%$/.test(dtr) ? parseFloat(dtr) / 100 * disc0.offsetWidth : parseFloat(dtr) || 0;
+    const discRot = dcs && dcs.rotate && dcs.rotate !== 'none' ? dcs.rotate : '';
+
     const ov = document.createElement('div');
-    ov.className = 'mu-lb'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', img.alt || 'обложка');
-    ov.innerHTML = '<img alt="' + esc(img.alt || '') + '" src="' + esc(img.currentSrc || img.src) + '"><button type="button" class="mu-lb-x" aria-label="закрыть обложку">×</button>';
-    const big = ov.querySelector('img');
-    big.style.cssText = 'left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px';
-    document.body.appendChild(ov);
-    const back = document.activeElement, from = () => { const r = img.getBoundingClientRect(); return 'translate(' + (r.left - x) + 'px,' + (r.top - y) + 'px) scale(' + (r.width / w) + ',' + (r.height / h) + ')'; };
-    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    img.style.visibility = 'hidden';
-    big.animate([{ transform: from() }, { transform: 'none' }], { duration: reduce ? 1 : 460, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
-    requestAnimationFrame(() => ov.classList.add('is-on'));
-    if (window.NPFx) window.NPFx.ripple(r0, root);
-    lb = { ov, close() {
-      if (!lb) return; lb = null;
-      ov.classList.remove('is-on');
-      const an = big.animate([{ transform: 'none' }, { transform: from() }], { duration: reduce ? 1 : 340, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' });
-      an.finished.then(() => { img.style.visibility = ''; ov.remove(); if (back && back.focus) back.focus({ preventScroll: true }); });
-      document.removeEventListener('keydown', key, true);
-    } };
-    const key = e => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); lb && lb.close(); } };
+    ov.className = 'mu-lb' + (showNote ? ' has-note' : '');
+    ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', img.alt || 'обложка');
+    ov.innerHTML =
+      '<div class="mu-lb-fly"><div class="mu-lb-persp"><div class="mu-sleeve mu-sleeve--big mu-3d mu-lb-sleeve">' +
+        '<img class="mu-cover" alt="' + esc(img.alt || '') + '" src="' + esc(img.currentSrc || img.src) + '"><span class="mu-glare" aria-hidden="true"></span><span class="mu-disc" aria-hidden="true"></span>' +
+      '</div></div></div>' +
+      (showNote ? '<div class="mu-lb-note"' + (ed ? ' contenteditable="true" spellcheck="true" data-ph="О группе, кто играл, кто рисовал обложку…" aria-label="текст к обложке"' : '') + '></div>' : '') +
+      '<button type="button" class="mu-lb-x" aria-label="закрыть обложку">×</button>';
+    const fly = $('.mu-lb-fly', ov), persp = $('.mu-lb-persp', ov), sl = $('.mu-lb-sleeve', ov), disc = $('.mu-disc', sl), note = $('.mu-lb-note', ov);
+    if (discRot) disc.style.rotate = discRot;
+    if (note) {
+      note.innerHTML = a.note ? cleanNote(a.note) : '<div class="action-line"><br></div>';
+    }
+
+    // куда встаёт: с текстом — левее центра, текст справа; без текста — в центр
+    let G = null;
+    function place() {
+      const vw = innerWidth, vh = innerHeight, narrow = vw < 760;
+      let W, X, Y;
+      const cap = Math.max(img.naturalWidth || 0, h0.w * 1.6);
+      if (showNote && !narrow) {
+        const tw = Math.min(400, Math.max(250, vw * 0.27)), gap = Math.min(80, Math.max(32, vw * 0.045));
+        W = Math.min(vh * 0.8, vw - tw - gap - 96, cap);
+        X = (vw - (W + gap + tw)) / 2; Y = (vh - W) / 2;
+        Object.assign(note.style, { left: X + W + gap + 'px', top: vh / 2 + 'px', width: tw + 'px', maxHeight: W + 'px', bottom: '' });
+        note.classList.remove('is-below');
+      } else if (showNote) {
+        W = Math.min(vw - 40, vh * 0.5, cap); X = (vw - W) / 2; Y = Math.max(20, vh * 0.05);
+        Object.assign(note.style, { left: '20px', top: Y + W + 28 + 'px', width: vw - 40 + 'px', maxHeight: '', bottom: '20px' });
+        note.classList.add('is-below');
+      } else {
+        W = Math.min(vw * 0.88, vh * 0.86, cap); X = (vw - W) / 2; Y = (vh - W) / 2;
+      }
+      G = { W, X, Y, K: W / h0.w };
+      Object.assign(fly.style, { left: X + 'px', top: Y + 'px', width: W + 'px', height: W + 'px' });
+      // глубина и перспектива — в масштабе обложки: сжатый двойник выглядит как маленькая
+      sl.style.setProperty('--k', G.K.toFixed(4));
+      persp.style.perspective = (1050 * G.K).toFixed(0) + 'px';
+    }
+    place();
+
+    // пружины: p — путь от маленькой к крупной, остальное — наклон, приближение, блик, пластинка
+    const sp = (x) => ({ x, v: 0 });
+    const S = { p: sp(still ? 1 : 0), rx: sp(tilt.rx), ry: sp(tilt.ry), s: sp(tilt.s), g: sp(tilt.g), gx: sp(tilt.gx), gy: sp(tilt.gy), d: sp(discPx) };
+    const K = { p: [0.016, 1], rx: [0.009, 0.8], ry: [0.009, 0.8], s: [0.012, 0.9], g: [0.02, 1], gx: [0.02, 1], gy: [0.02, 1], d: [0.03, 1] };
+    const ptr = { x: 0, y: 0, has: false };
+    let open = true, raf = 0, last = 0, t0 = performance.now(), noteOn = false;
+    const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+    function targets(t) {
+      if (!open) return { p: 0, rx: tilt.rx, ry: tilt.ry, s: tilt.s, g: tilt.g, gx: tilt.gx, gy: tilt.gy, d: 0 };
+      const T = { p: 1, rx: 0, ry: 0, s: 1, g: 0.15, gx: 50, gy: 30, d: 0 };
+      if (still) return T;
+      if (ptr.has && fine) {
+        const cx = G.X + G.W / 2, cy = G.Y + G.W / 2, half = G.W / 2;
+        const over = Math.abs(ptr.x - cx) <= half && Math.abs(ptr.y - cy) <= half;
+        if (over) {
+          const nx = clamp1((ptr.x - cx) / half), ny = clamp1((ptr.y - cy) / half);
+          Object.assign(T, { ry: nx * 6, rx: -ny * 6, g: 0.85, gx: 50 + nx * 45, gy: 50 + ny * 45 });
+        } else {
+          const nx = clamp1((ptr.x - cx) / innerWidth * 2), ny = clamp1((ptr.y - cy) / innerHeight * 2);
+          Object.assign(T, { ry: nx * 2.4, rx: -ny * 2.4, g: 0.25, gx: 50 + nx * 30, gy: 30 + ny * 30 });
+        }
+      }
+      // дыхание: медленный дрейф, как у предмета в толще воды
+      const u = (t - t0) / 1000;
+      T.rx += Math.sin(u * 0.71) * 0.9 + Math.sin(u * 0.29 + 1.3) * 0.5;
+      T.ry += Math.sin(u * 0.53 + 0.6) * 1.2 + Math.sin(u * 0.23 + 2.1) * 0.6;
+      return T;
+    }
+    function paint() {
+      const p = S.p.x, sc = h0.w / G.W + (1 - h0.w / G.W) * p;
+      const tx = (h0.x - G.X) * (1 - p), ty = (h0.y - G.Y) * (1 - p);
+      fly.style.transform = 'translate(' + tx.toFixed(2) + 'px,' + ty.toFixed(2) + 'px) scale(' + sc.toFixed(5) + ')';
+      const st = sl.style;
+      st.setProperty('--rx', S.rx.x.toFixed(3) + 'deg'); st.setProperty('--ry', S.ry.x.toFixed(3) + 'deg');
+      st.setProperty('--rxn', S.rx.x.toFixed(3)); st.setProperty('--ryn', S.ry.x.toFixed(3));
+      st.setProperty('--s', S.s.x.toFixed(4)); st.setProperty('--g', Math.max(0, S.g.x).toFixed(3));
+      st.setProperty('--gx', S.gx.x.toFixed(1) + '%'); st.setProperty('--gy', S.gy.x.toFixed(1) + '%');
+      disc.style.translate = Math.max(0, S.d.x).toFixed(2) + 'px 0';
+      disc.style.opacity = S.d.x < 0.5 && p > 0.5 ? '0' : '';
+      ov.style.setProperty('--p', Math.max(0, Math.min(1, p)).toFixed(4));
+      const nOn = open && p > 0.55;
+      if (nOn !== noteOn) { noteOn = nOn; ov.classList.toggle('is-on', nOn); }
+    }
+    function frame(t) {
+      raf = 0;
+      const dt = last ? Math.min(3, (t - last) / 16.667) : 1; last = t;
+      const T = targets(t);
+      let moving = false;
+      for (const k in S) {
+        const o = S[k], [kk, z] = K[k];
+        o.v += (kk * (T[k] - o.x) - 2 * Math.sqrt(kk) * z * o.v) * dt;
+        o.x += o.v * dt;
+        if (Math.abs(T[k] - o.x) > 0.002 || Math.abs(o.v) > 0.002) moving = true; else { o.x = T[k]; o.v = 0; }
+      }
+      paint();
+      if (!open && S.p.x <= 0.003 && Math.abs(S.p.v) < 0.003) { done(); return; }
+      // открытая обложка дышит всё время; без дыхания (уменьшить движение) цикл засыпает
+      if (moving || (open && !still)) raf = requestAnimationFrame(frame);
+    }
+    const kick = () => { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } };
+
+    // маленькая обложка прячется: дальше это она же, только крупно
+    const hideHome = () => { st0.classList.add('is-lifted'); };
+    hideHome();
+    document.body.classList.add('mu-lb-open');
+    root.appendChild(ov);
+    if (note && window.rehydrateEffects) try { rehydrateEffects(); } catch (e) {}
+    paint();
+    kick();
+    if (window.NPFx && !still) window.NPFx.ripple({ left: h0.x, top: h0.y, width: h0.w, height: h0.w }, view);
+
+    const onMove = e => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.has = true; kick(); };
+    const onResize = () => { h0 = home(); place(); paint(); kick(); };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('resize', onResize);
+    const back0 = document.activeElement;
+    function done() {
+      cancelAnimationFrame(raf); raf = 0;
+      if (note) note.querySelectorAll('[data-glitch], .fx-glitch').forEach(el => window.dropLocalGlitch && window.dropLocalGlitch(el));
+      ov.remove();
+      st0.classList.remove('is-lifted');
+      if (back0 && back0.isConnected && back0.focus) back0.focus({ preventScroll: true });
+    }
+    lb = {
+      ov,
+      // страница перерисовалась (заиграла песня, пришли данные) — прячем новую маленькую обложку
+      rebind() {
+        const s2 = $('.mu-stage', view), l2 = s2 && $('.mu-3d', s2);
+        if (!s2 || !l2) return;
+        st0.classList.remove('is-lifted'); st0 = s2; sl0 = l2;
+        if (open) hideHome(); else st0.classList.add('is-lifted');
+        h0 = home(); place();
+      },
+      close(now) {
+        if (!lb) return;
+        lb = null; open = false;
+        document.body.classList.remove('mu-lb-open');
+        document.removeEventListener('keydown', key, true);
+        window.removeEventListener('resize', onResize);
+        document.removeEventListener('pointermove', onMove);
+        if (typeof window.closeFxPanel === 'function') try { window.closeFxPanel(); } catch (e) {}
+        const tb = document.getElementById('toolbar'); if (tb) tb.style.display = 'none';
+        if (note && document.activeElement && note.contains(document.activeElement)) document.activeElement.blur();
+        h0 = home();
+        // маленькая сейчас наклонена туда же, куда смотрит курсор — двойник приходит в тот же наклон
+        if (now || still) { done(); return; }
+        ov.classList.add('is-closing');
+        kick();
+      }
+    };
+    const key = e => {
+      if (e.key === 'Escape') {
+        const fx = document.getElementById('fx-panel');
+        if (fx && !fx.hidden) return; // сначала закрываются настройки эффекта
+        e.preventDefault(); e.stopPropagation(); lb && lb.close(); return;
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && !(e.target.closest && e.target.closest('.mu-lb-note'))) { e.preventDefault(); e.stopPropagation(); lb && lb.close(); }
+    };
     document.addEventListener('keydown', key, true);
-    ov.addEventListener('click', () => lb && lb.close());
-    ov.querySelector('.mu-lb-x').focus({ preventScroll: true });
+    ov.addEventListener('click', e => { if (e.target.closest('.mu-lb-note')) return; lb && lb.close(); });
+    // колесо над затемнением не листает страницу под ним; текст справа листается сам
+    ov.addEventListener('wheel', e => { if (!(e.target.closest && e.target.closest('.mu-lb-note'))) e.preventDefault(); }, { passive: false });
+    if (note && ed) {
+      note.addEventListener('input', () => { a.note = cleanNote(note.innerHTML); changed(false); });
+      note.addEventListener('paste', e => {
+        e.preventDefault();
+        const t = (e.clipboardData || window.clipboardData).getData('text/plain');
+        document.execCommand('insertText', false, t);
+      });
+      note.addEventListener('focusout', () => { if (!note.textContent.replace(/[\s\u200b]+/g, '') && !note.querySelector('.action-line')) note.innerHTML = '<div class="action-line"><br></div>'; });
+    }
+    $('.mu-lb-x', ov).focus({ preventScroll: true });
   }
   function readRoute() {
     const m = location.hash.match(/^#\/(a|t)\/([\w-]+)/);
     route = { a: m && m[1] === 'a' ? m[2] : null, t: m && m[1] === 't' ? m[2] : null };
+    if (lb) lb.close(true);
     if (lyOpen && route.t !== lyOpen.tid) lyCommit();
     if (pickRec && route.t !== pickRec) pickRec = null;
     if (recording && route.t !== recording.t.id) { recording = null; toast('Расстановка таймингов прервана: вы ушли со страницы песни. Отмеченные строки не сохранены.'); }
@@ -476,6 +682,7 @@
     else renderHome();
     updateDock();
     initTilt();
+    if (lb) lb.rebind();
   }
 
   // ── Обложка в объёме ─────────────────────────────────────
@@ -496,14 +703,23 @@
     st.setProperty('--s', tilt.s.toFixed(4)); st.setProperty('--gx', tilt.gx.toFixed(1) + '%'); st.setProperty('--gy', tilt.gy.toFixed(1) + '%'); st.setProperty('--g', tilt.g.toFixed(3));
     bg.style.translate = tilt.bx.toFixed(1) + 'px ' + tilt.by.toFixed(1) + 'px';
   }
-  function tiltStep() {
+  // пружина с вязким затуханием (как у крупной обложки): разгон плавный, остановка без щелчка
+  const tiltV = {}, TILT_K = { s: [0.03, 0.9], bx: [0.008, 1], by: [0.008, 1] };
+  let tiltLast = 0;
+  function tiltStep(t) {
+    const dt = tiltLast ? Math.min(3, (t - tiltLast) / 16.667) : 1; tiltLast = t;
     let moving = false;
     for (const k in tilt) {
-      const d = tiltTo[k] - tilt[k];
-      if (Math.abs(d) < 0.002) tilt[k] = tiltTo[k]; else { tilt[k] += d * (k === 's' ? 0.11 : k === 'bx' || k === 'by' ? 0.05 : 0.09); moving = true; }
+      const [kk, z] = TILT_K[k] || [0.022, 0.85];
+      let v = tiltV[k] || 0;
+      v += (kk * (tiltTo[k] - tilt[k]) - 2 * Math.sqrt(kk) * z * v) * dt;
+      tilt[k] += v * dt;
+      if (Math.abs(tiltTo[k] - tilt[k]) < 0.002 && Math.abs(v) < 0.002) { tilt[k] = tiltTo[k]; v = 0; } else moving = true;
+      tiltV[k] = v;
     }
     tiltPaint();
     tiltRaf = moving ? requestAnimationFrame(tiltStep) : 0;
+    if (!tiltRaf) tiltLast = 0;
   }
   const tiltKick = () => { if (!tiltRaf) tiltRaf = requestAnimationFrame(tiltStep); };
   function tiltMove(e) {

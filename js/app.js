@@ -289,6 +289,12 @@ function applyFormat(cmd) {
   // сноска и комментарий: только жирный/курсив/зачёркнутый, без истории сцены
   const anchor = sel.getRangeAt(0).commonAncestorContainer;
   const richHost = (anchor.nodeType === 3 ? anchor.parentElement : anchor)?.closest?.('#fn-editor, #comment-input');
+  // текст к обложке альбома: свои строки и сохранение (музыка), без истории сцены
+  const noteHost = (anchor.nodeType === 3 ? anchor.parentElement : anchor)?.closest?.('.mu-lb-note');
+  if (noteHost) {
+    if (window.Format && Format.apply(cmd)) { noteHost.dispatchEvent(new Event('input', { bubbles: true })); refreshToolbarState(); }
+    return;
+  }
   if (richHost) {
     if (window.Format && Format.apply(cmd)) {
       richHost.dispatchEvent(new Event('input', { bubbles: true }));
@@ -654,6 +660,9 @@ function placeToolbar(anchorRect) {
   const s0 = window.getSelection();
   const inGate = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#gate');
   if (inGate) tb.querySelectorAll('[data-cmd="dialogue"], [data-cmd="footnote"], [data-cmd="scene-title"], [data-cmd="scene-label"], [data-cmd="plaque"]').forEach(el => { el.style.display = 'none'; });
+  // у обложки альбома нет сносок и названий сцен
+  const inNote = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('.mu-lb-note');
+  if (inNote) tb.querySelectorAll('[data-cmd="footnote"], [data-cmd="scene-label"]').forEach(el => { el.style.display = 'none'; });
   // в сносках и комментариях — только обычный, жирный, курсив, зачёркнутый
   const inRich = s0 && s0.rangeCount && (s0.getRangeAt(0).commonAncestorContainer.parentElement || s0.getRangeAt(0).commonAncestorContainer).closest?.('#fn-editor, #comment-input');
   // в письме-комментарии — ещё и эффекты текста
@@ -709,7 +718,7 @@ document.addEventListener('mouseup', () => {
     const rect = range.getBoundingClientRect();
     const where = range.commonAncestorContainer;
     const host = (where.nodeType === 3 ? where.parentElement : where);
-    if (!host || !host.closest('#scene-container, #title-screen, #gate.editing, #fn-editor, #comment-input')) {
+    if (!host || !host.closest('#scene-container, #title-screen, #gate.editing, #fn-editor, #comment-input, .mu-lb-note[contenteditable="true"]')) {
       toolbar.style.display = 'none'; if (insertMenu) insertMenu.style.display = 'none'; return;
     }
     if (sel.isCollapsed && !host.closest('#scene-container')) {
@@ -1639,7 +1648,8 @@ document.addEventListener('keydown', e => {
   // по физической клавише: в русской раскладке e.key — «я», а не «z»
   if (editorMode && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.code === 'KeyZ') {
     // на заставке — обычная отмена в её полях; иначе невидимо откатился бы текст сценария
-    if (e.target && e.target.closest && e.target.closest('#gate')) return;
+    // и на странице музыки: там своё сохранение, а история — у сцен
+    if (e.target && e.target.closest && e.target.closest('#gate, #music')) return;
     e.preventDefault();
     undo();
     return;
@@ -2842,6 +2852,10 @@ function fxUnwrap(el) {
 }
 let fxSaveT = 0;
 function fxSaveSoon() {
+  // эффект в тексте у обложки альбома — сохраняет музыка, по событию правки
+  const inNote = n => { const e = n && (n.nodeType === 3 ? n.parentElement : n); return e && e.closest ? e.closest('.mu-lb-note') : null; };
+  const note = inNote(fxHost) || inNote(fxRange && fxRange.commonAncestorContainer);
+  if (note) { clearTimeout(fxSaveT); fxSaveT = setTimeout(() => note.dispatchEvent(new Event('input', { bubbles: true })), 200); return; }
   // эффект в окне письма (сноска, комментарий) — это правка того текста, а не титула и не сцены
   const fn = fxHost && fxHost.closest && fxHost.closest('#fn-editor');
   if (fn) { clearTimeout(fxSaveT); fxSaveT = setTimeout(() => fn.dispatchEvent(new Event('input', { bubbles: true })), 200); return; }
