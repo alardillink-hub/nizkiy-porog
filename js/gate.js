@@ -399,9 +399,12 @@
   } else if (skipGate) {
     gate.hidden = true;
     if (typeof startRemote === 'function') startRemote();
+    if (typeof holdContent === 'function') holdContent();
   } else {
     // настройки заставки ждём недолго, иначе играем стандартную
-    Promise.race([gateLoaded, wait(2500)]).then(() => play(false));
+    const gateReady = Promise.race([gateLoaded, wait(2500)]);
+    if (window.NPVeil) NPVeil.hold(gateReady);
+    gateReady.then(() => play(false));
   }
 
   window.Gate = {

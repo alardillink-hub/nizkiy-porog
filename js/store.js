@@ -134,6 +134,18 @@ function patchCachedEpisode(ep, scenes, rev) {
   });
 }
 const cachedReady = gateOpen.then(readCachedContent);
+// Экран текста открывается из-под завесы (js/veil.js) готовым: с текстом из кэша сразу, без кэша —
+// когда придёт с сервера; и с оформленным титулом, а не заготовкой, которая потом перескакивает.
+function holdContent() {
+  if (!window.NPVeil) return;
+  NPVeil.hold(cachedReady.then(c => c || remoteReady).catch(() => null));
+  const de = document.documentElement;
+  NPVeil.hold(new Promise(res => {
+    if (de.classList.contains('title-ready')) return res();
+    const mo = new MutationObserver(() => { if (de.classList.contains('title-ready')) { mo.disconnect(); res(); } });
+    mo.observe(de, { attributes: true, attributeFilter: ['class'] });
+  }));
+}
 const remoteReady = cachedReady
   .then(c => {
     // копия из кэша годится, только если она того же вида: с пометками для редактора, без — для читателя

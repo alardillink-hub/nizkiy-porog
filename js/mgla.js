@@ -94,7 +94,15 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float a = 1. - clear;
         float smoke = .045*smoothstep(.25,.95,d) * (1.-a*a) + .012*d;
         vec3 col = vec3(smoke); // зерно даёт общий слой сайта: своё здесь давало ползущие полосы
-        gl_FragColor = vec4(col*a, a); }`
+        gl_FragColor = vec4(col*a, a); }`,
+    // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
+    mask: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect; ${NOISE}
+      void main(){
+        vec2 q = vUv*vec2(aspect,1.);
+        vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
+        float c = texture2D(uDye, vUv + w*.012).x;
+        float d = fbm(vec3(q*4.+w*1.5, time*.08))*.5+.5;
+        gl_FragColor = vec4(smoothstep(.22, 1.05, c*(.55+.9*d)), 0., 0., 1.); }`
   };
   function compile(type, src) {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -138,8 +146,37 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     vel = pair(simW, simH, fmtRG); pres = pair(simW, simH, fmtR); div = target(simW, simH, fmtR); curlT = target(simW, simH, fmtR);
     const old = dye; dye = pair(dyeW, dyeH, fmtR);
     if (old) { use(P.copy); gl.uniform1i(P.copy.u.uTex, bind(0, old.a)); gl.uniform1f(P.copy.u.value, 1); blit(dye.a); }
+    maskTarget();
     const s = innerWidth < 700 ? 0.5 : 0.5;
     canvas.width = Math.max(1, Math.round(innerWidth * s)); canvas.height = Math.max(1, Math.round(innerHeight * s));
+  }
+  // маска для пыли: 8-битная (её можно читать на любом устройстве)
+  let maskT = null, maskW = 0, maskH = 0, maskPx = null, maskAge = 99;
+  function maskTarget() {
+    if (maskT) { gl.deleteTexture(maskT.t); gl.deleteFramebuffer(maskT.fb); }
+    const ar = innerWidth / innerHeight;
+    maskW = ar >= 1 ? 64 : Math.max(16, Math.round(64 * ar)); maskH = ar >= 1 ? Math.max(16, Math.round(64 / ar)) : 64;
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, maskW, maskH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    maskT = { t, fb, w: maskW, h: maskH }; maskPx = new Uint8Array(maskW * maskH * 4);
+  }
+  function readMask() {
+    gl.disable(gl.BLEND);
+    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
+    blit(maskT);
+    gl.readPixels(0, 0, maskW, maskH, gl.RGBA, gl.UNSIGNED_BYTE, maskPx);
+  }
+  // просвет в точке экрана: 0 — тьма, 1 — чисто
+  function clearAt(x, y) {
+    if (!maskPx) return 1;
+    const fx = Math.max(0, Math.min(maskW - 1.001, x / innerWidth * maskW - 0.5)), fy = Math.max(0, Math.min(maskH - 1.001, (1 - y / innerHeight) * maskH - 0.5));
+    const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy, i = (iy * maskW + ix) * 4, j = i + maskW * 4;
+    const a = maskPx[i] + (maskPx[i + 4] - maskPx[i]) * tx, b = maskPx[j] + (maskPx[j + 4] - maskPx[j]) * tx;
+    return (a + (b - a) * ty) / 255;
   }
   function use(pr) { gl.useProgram(pr.p); }
   function bind(unit, tg) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tg.t); return unit; }
@@ -215,6 +252,66 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   addEventListener('pointerdown', e => { px = null; move(e.clientX, e.clientY); }, { passive: true });
   document.addEventListener('pointerleave', () => { px = null; });
 
+  // ── Пыль ──
+  // Мелкие резкие пылинки видны только в просветах — там, где курсор разогнал тьму; крупные размытые
+  // пятна не в фокусе плавают везде, едва заметно. На экране выбора проекта пылинки ярче в луче
+  // проектора. Ближние уходят за курсором сильнее (глубина). Свой холст поверх мглы, под текстом.
+  const dust = document.createElement('canvas');
+  dust.id = 'mgla-dust'; dust.setAttribute('aria-hidden', 'true');
+  const dctx = dust.getContext('2d');
+  const sprite = (r, soft) => {
+    const c = document.createElement('canvas'), s2 = Math.ceil(r * 2 + 2);
+    c.width = c.height = s2;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(s2 / 2, s2 / 2, 0, s2 / 2, s2 / 2, r);
+    if (soft) { gr.addColorStop(0, 'rgba(255,236,200,0.45)'); gr.addColorStop(0.7, 'rgba(255,230,190,0.32)'); gr.addColorStop(0.88, 'rgba(255,232,196,0.42)'); gr.addColorStop(1, 'rgba(255,230,190,0)'); }
+    else { gr.addColorStop(0, 'rgba(255,248,232,1)'); gr.addColorStop(0.45, 'rgba(255,240,215,0.75)'); gr.addColorStop(1, 'rgba(255,235,200,0)'); }
+    g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
+    return c;
+  };
+  const SPR = { dot: sprite(3, false), bok: sprite(48, true) };
+  let parts = [], dW = 0, dH = 0, ddpr = 1;
+  const PM = { x: 0, y: 0, tx: 0, ty: 0 };
+  function dustSize() {
+    ddpr = Math.min(devicePixelRatio || 1, 1.5);
+    dW = innerWidth; dH = innerHeight;
+    dust.width = Math.round(dW * ddpr); dust.height = Math.round(dH * ddpr);
+    const n = Math.round(Math.min(110, dW * dH / 15000));
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    parts = [];
+    for (let i = 0; i < n; i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(0.25, 1), r: rnd(0.6, 1.6), vx: rnd(-0.14, 0.14), vy: rnd(-0.12, 0.05), tw: Math.random() * 6.28, bok: false });
+    for (let i = 0; i < Math.round(n / 7); i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(1.3, 2.6), r: rnd(8, 34), vx: rnd(-0.08, 0.08), vy: rnd(-0.06, 0.03), tw: Math.random() * 6.28, bok: true });
+  }
+  function drawDust(ts, dt) {
+    PM.x += (PM.tx - PM.x) * Math.min(1, 0.06 * dt); PM.y += (PM.ty - PM.y) * Math.min(1, 0.06 * dt);
+    dctx.setTransform(ddpr, 0, 0, ddpr, 0, 0);
+    dctx.clearRect(0, 0, dW, dH);
+    dctx.globalCompositeOperation = 'lighter';
+    const beamOn = curHost && curHost.id === 'works-screen', mid = dH / 2, beam = dH * 0.36;
+    for (const p of parts) {
+      const sp = p.bok ? 0.6 : 1;
+      p.x += (p.vx + Math.sin(ts / 2400 + p.tw) * 0.05) * dt * sp;
+      p.y += (p.vy + Math.cos(ts / 3100 + p.tw) * 0.04) * dt * sp;
+      if (p.x < -50) p.x += dW + 100; else if (p.x > dW + 50) p.x -= dW + 100;
+      if (p.y < -50) p.y += dH + 100; else if (p.y > dH + 50) p.y -= dH + 100;
+      const x = p.x - PM.x * 28 * p.z, y = p.y - PM.y * 20 * p.z;
+      const inBeam = beamOn ? Math.exp(-((y - mid) * (y - mid)) / (2 * beam * beam)) : 0.45;
+      if (p.bok) {
+        // крупная — везде, втрое прозрачнее, чем была на экране выбора
+        dctx.globalAlpha = (0.05 + 0.11 * inBeam) * (0.75 + 0.25 * Math.sin(ts / 1700 + p.tw)) / 3;
+        dctx.drawImage(SPR.bok, x - p.r, y - p.r, p.r * 2, p.r * 2);
+      } else {
+        if (x < -4 || y < -4 || x > dW + 4 || y > dH + 4) continue;
+        const a = (0.1 + 0.8 * inBeam) * (0.55 + 0.45 * Math.sin(ts / 520 + p.tw * 3)) * p.z * clearAt(x, y);
+        if (a < 0.03) continue;
+        dctx.globalAlpha = a; const sz = p.r * 2.4;
+        dctx.drawImage(SPR.dot, x - sz / 2, y - sz / 2, sz, sz);
+      }
+    }
+    dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
+  }
+  addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; PM.tx = e.clientX / innerWidth * 2 - 1; PM.ty = e.clientY / innerHeight * 2 - 1; }, { passive: true });
+  document.addEventListener('pointerleave', () => { PM.tx = 0; PM.ty = 0; });
+
   // ── Где лежит слой: под содержимым верхнего экрана ──
   const SCREENS = ['#works-screen', '#music', '#title-screen'];
   const shown = el => { if (!el || el.hidden) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05; };
@@ -224,16 +321,19 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     for (const s of SCREENS) { const el = document.querySelector(s); if (shown(el)) return el; }
     return document.body;
   }
-  let on = false;
+  let on = false, curHost = null;
   function place() {
     const h = host();
+    curHost = h;
     document.documentElement.classList.toggle('mgla-on', !!h);
-    if (!h) { if (canvas.parentNode) canvas.remove(); on = false; return; }
+    if (!h) { if (canvas.parentNode) canvas.remove(); if (dust.parentNode) dust.remove(); on = false; return; }
     // у музыки свой фон (.mu-bg) — мгла ложится сразу над ним, под страницей альбома
     const bgEl = h.querySelector(':scope > .mu-bg');
     // переставляем только при смене экрана: лишние перестановки сбивали бы выделение и курсор в тексте
     if (bgEl) { if (canvas.parentNode !== h || !(bgEl.compareDocumentPosition(canvas) & Node.DOCUMENT_POSITION_FOLLOWING)) bgEl.after(canvas); canvas.style.zIndex = '0'; }
     else { if (canvas.parentNode !== h) h.appendChild(canvas); canvas.style.zIndex = '-1'; }
+    if (dust.parentNode !== h || canvas.nextSibling !== dust) canvas.after(dust);
+    dust.style.zIndex = canvas.style.zIndex;
     if (!on) { on = true; wake(); }
   }
 
@@ -244,14 +344,19 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     raf = 0;
     if (!on || document.hidden) return; // слой снят (доска, светлая тема) — не считаем впустую
     const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt;
+    // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
+    const busy = now - lastInput < 60000 || pending.length;
     while (pending.length) splat(...pending.shift());
-    step(dt);
+    if (busy) step(dt);
     render();
-    // всё снова затянуто — можно не считать, пока курсор не двинется
-    if (now - lastInput < 60000) raf = requestAnimationFrame(frame);
+    // маску для пыли — через кадр: глаз не заметит, а видеокарте легче
+    if (++maskAge >= 2) { maskAge = 0; readMask(); }
+    drawDust(now, dt * 60);
+    raf = requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
-  addEventListener('resize', () => { sizes(); render(); });
+  addEventListener('resize', () => { sizes(); dustSize(); render(); });
+  dustSize();
   sizes();
   place();
   render();

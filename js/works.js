@@ -10,8 +10,10 @@
   const $ = (s, el) => (el || document).querySelector(s);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const isEditor = () => document.body.classList.contains('editor-mode');
-  const go = (w, r) => { location.href = location.pathname + '?w=' + encodeURIComponent(w) + (r ? '&r=' + encodeURIComponent(r) : ''); };
-  const goHome = () => { location.href = location.pathname; };
+  // уход на другую страницу — сначала тьма затягивает экран (js/veil.js)
+  const nav = url => { if (window.NPVeil) NPVeil.go(url); else location.href = url; };
+  const go = (w, r) => nav(location.pathname + '?w=' + encodeURIComponent(w) + (r ? '&r=' + encodeURIComponent(r) : ''));
+  const goHome = () => nav(location.pathname);
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 
   // ── Каталог ───────────────────────────────────────────────
@@ -29,6 +31,8 @@
   // список произведений открыт всем — без пароля
   const catalogReady = apiGet('catalog').then(r => { if (r && r.ok) setWorks(r.works); else if (!works) setWorks(DEFAULT); })
     .catch(() => { if (!works) setWorks(DEFAULT); });
+  // список ещё не видели в этом браузере — экран открывается, когда он придёт (а не пустым)
+  if (!works && window.NPVeil) NPVeil.hold(catalogReady);
   const findW = id => (works || DEFAULT).find(w => w.id === id) || null;
   const needsPass = w => w && w.id !== 'np' && w.access === 'password' && !getReaderKey(w.id) && !hasToken();
   async function op(body) {
@@ -76,7 +80,7 @@
   scr.hidden = !wantScreen;
   const coarse = matchMedia('(pointer: coarse)').matches;
   scr.innerHTML =
-    '<div class="ws-atmo" aria-hidden="true"><i class="ws-beam"></i><canvas class="ws-dust"></canvas></div>' +
+    '<div class="ws-atmo" aria-hidden="true"><i class="ws-beam"></i></div>' +
     '<p class="ws-slug" aria-hidden="true"></p>' +
     '<div class="ws-inner">' +
       '<h1 class="ws-sr">Произведения</h1>' +
@@ -173,28 +177,6 @@
   // мелкие резкие и крупные размытые пятна не в фокусе. У названия в свету — хроматическая
   // аберрация: три прохода красной и синей копии, раздвинутых от центра экрана, сильнее на рывках
   // прокрутки и мыши. Только transform/opacity и один холст; при «уменьшить движение» — покой.
-  const dust = $('.ws-dust', scr), dctx = dust.getContext('2d');
-  const sprite = (r, soft) => {
-    const c = document.createElement('canvas'), s2 = Math.ceil(r * 2 + 2);
-    c.width = c.height = s2;
-    const g = c.getContext('2d'), gr = g.createRadialGradient(s2 / 2, s2 / 2, 0, s2 / 2, s2 / 2, r);
-    if (soft) { gr.addColorStop(0, 'rgba(255,236,200,0.45)'); gr.addColorStop(0.7, 'rgba(255,230,190,0.32)'); gr.addColorStop(0.88, 'rgba(255,232,196,0.42)'); gr.addColorStop(1, 'rgba(255,230,190,0)'); }
-    else { gr.addColorStop(0, 'rgba(255,248,232,1)'); gr.addColorStop(0.45, 'rgba(255,240,215,0.75)'); gr.addColorStop(1, 'rgba(255,235,200,0)'); }
-    g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
-    return c;
-  };
-  const SPR = { dot: sprite(3, false), bok: sprite(48, true) };
-  let parts = [], dW = 0, dH = 0, dpr = 1;
-  function dustSize() {
-    dpr = Math.min(devicePixelRatio || 1, 1.5);
-    dW = innerWidth; dH = innerHeight;
-    dust.width = Math.round(dW * dpr); dust.height = Math.round(dH * dpr);
-    const n = Math.round(Math.min(110, dW * dH / 15000));
-    const rnd = (a, b) => a + Math.random() * (b - a);
-    parts = [];
-    for (let i = 0; i < n; i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(0.25, 1), r: rnd(0.6, 1.6), vx: rnd(-0.14, 0.14), vy: rnd(-0.12, 0.05), tw: Math.random() * 6.28, bok: false });
-    for (let i = 0; i < Math.round(n / 7); i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(1.3, 2.6), r: rnd(8, 34), vx: rnd(-0.08, 0.08), vy: rnd(-0.06, 0.03), tw: Math.random() * 6.28, bok: true });
-  }
   // вязкость воды: пружина почти без перелёта (k — сила толчка, c — сопротивление)
   const WATER = { k: 0.0075, c: 0.19 };
   // прокрутка: S.y — где барабан сейчас, S.to — куда его толкнули; S.v — скорость
@@ -268,39 +250,10 @@
     // центр «линзы» — середина экрана в координатах названия в свету
     const nw = reelCenter && reelCenter.querySelector('.ws-nw');
     if (nw) { const r = nw.getBoundingClientRect(); nw.style.setProperty('--ox', Math.round(innerWidth / 2 - r.left) + 'px'); nw.style.setProperty('--oy', Math.round(innerHeight / 2 - r.top) + 'px'); }
-    dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    dctx.clearRect(0, 0, dW, dH);
-    if (!light()) {
-      dctx.globalCompositeOperation = 'lighter';
-      const mid = dH / 2, beam = dH * 0.36;
-      for (const p of parts) {
-        const sp = p.bok ? 0.6 : 1;
-        if (!still) {
-          p.x += (p.vx + Math.sin(ts / 2400 + p.tw) * 0.05) * dt * sp;
-          p.y += (p.vy + Math.cos(ts / 3100 + p.tw) * 0.04) * dt * sp;
-          if (p.x < -50) p.x += dW + 100; else if (p.x > dW + 50) p.x -= dW + 100;
-          if (p.y < -50) p.y += dH + 100; else if (p.y > dH + 50) p.y -= dH + 100;
-        }
-        // глубина: ближе — сильнее смещение за курсором
-        const px = p.x - P.mx * 28 * p.z, py = p.y - P.my * 20 * p.z;
-        const inBeam = Math.exp(-((py - mid) * (py - mid)) / (2 * beam * beam));
-        if (p.bok) {
-          dctx.globalAlpha = (0.05 + 0.11 * inBeam) * (0.75 + 0.25 * Math.sin(ts / 1700 + p.tw));
-          dctx.drawImage(SPR.bok, px - p.r, py - p.r, p.r * 2, p.r * 2);
-        } else {
-          const a = (0.1 + 0.8 * inBeam) * (0.55 + 0.45 * Math.sin(ts / 520 + p.tw * 3)) * p.z;
-          if (a < 0.03) continue;
-          dctx.globalAlpha = a; const s = p.r * 2.4;
-          dctx.drawImage(SPR.dot, px - s / 2, py - s / 2, s, s);
-        }
-      }
-      dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
-    }
     if (!still) P.raf = requestAnimationFrame(frame);
   }
   const loopStart = () => { if (!P.raf && !scr.hidden && !document.hidden) { P.t = 0; P.raf = requestAnimationFrame(frame); } };
-  dustSize();
-  addEventListener('resize', () => { dustSize(); loopStart(); });
+  addEventListener('resize', loopStart);
   document.addEventListener('visibilitychange', loopStart);
   scr.addEventListener('scroll', () => { if (!S.own) { S.y = scr.scrollTop; S.to = S.y; S.v = 0; } loopStart(); }, { passive: true });
   // колесо: не прыжок на шаг, а толчок — названия плывут и вязнут
@@ -443,18 +396,22 @@
     const samePage = !IS_HOME && id === SCOPE_WORK;
     if (!samePage) prepare(url);
     try { sessionStorage.setItem('np-arrive', '1'); } catch (e) {}
+    let rip = null;
     if (!quick) {
       const ob = li && (li.querySelector('.ws-name') || li.querySelector('.ws-open'));
-      const rip = ripple(ob ? ob.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 });
+      // волна — по списку, а не по всему экрану: фильтр на экране сдвигал бы фон-мглу вместе с прокруткой (серая полоса)
+      rip = ripple(ob ? ob.getBoundingClientRect() : { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 }, $('.ws-inner', scr));
       await new Promise(res => setTimeout(res, 260));
       await dissolve(li);
-      await toBlack(420);
-      await rip;
-    } else await toBlack(120);
+    }
+    // дальше — тьма затягивает весь экран; новая страница откроется, когда дым разойдётся
+    if (window.NPVeil) await NPVeil.cover(); else await toBlack(quick ? 120 : 420);
+    if (rip) await rip;
     if (samePage) {
       leaveScreen();
       try { sessionStorage.removeItem('np-arrive'); } catch (e) {}
-      requestAnimationFrame(() => { arrive(); black.classList.remove('is-on'); });
+      if (window.NPVeil) requestAnimationFrame(() => NPVeil.reveal());
+      else requestAnimationFrame(() => { arrive(); black.classList.remove('is-on'); });
     } else location.href = url;
   }
   // вернулись кнопкой «назад» на сохранённую страницу — без следов ухода
@@ -467,7 +424,7 @@
   });
   // приход: из чёрного — с аберрацией к краям и не в фокусе, потом резкость
   function arrive() {
-    if (reduceM()) return;
+    if (reduceM() || window.NPVeil) return; // приход теперь — из расходящегося дыма (js/veil.js)
     const W = innerWidth, H = innerHeight, f = document.createElementNS(SVGNS, 'filter');
     f.id = 'np-arrive';
     ['x', 'y'].forEach(a => f.setAttribute(a, '0'));
@@ -798,6 +755,7 @@
     if (!w) return;
     if (w.type === 'music') { document.documentElement.classList.add('music-mode'); if (window.Music) Music.start(w); return; }
     if (typeof startRemote === 'function') startRemote();
+    if (typeof holdContent === 'function') holdContent();
   }
   if (!IS_HOME && SCOPE_WORK !== 'np') {
     const decide = () => {

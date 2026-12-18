@@ -3,6 +3,9 @@
 // (#np-ready, blocking="render"), — сам; иначе прячем всё, кроме зерна, и проявляем после сборки.
 (function () {
   var de = document.documentElement, q = new URLSearchParams(location.search), ls = null;
+  // экран открывается затянутым (js/veil.js рисует дым поверх; до него — просто тёмная подложка)
+  de.classList.add('np-veil');
+  setTimeout(function () { de.classList.remove('np-veil'); }, 6000);
   try { ls = window.localStorage; } catch (e) {}
   var get = function (k) { try { return ls ? ls.getItem(k) : null; } catch (e) { return null; } };
   if (get('nizkiy-theme') === 'light') de.dataset.theme = 'light';

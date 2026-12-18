@@ -78,9 +78,13 @@
     const k = getReaderKey(W.id), tok = getToken();
     const url = API_URL + '?action=music&w=' + encodeURIComponent(W.id) + (k ? '&key=' + encodeURIComponent(k) : '') + (tok ? '&token=' + encodeURIComponent(tok) : '') + '&t=' + Date.now();
     const cacheKey = 'np-music@' + W.id;
-    try { const c = JSON.parse(localStorage.getItem(cacheKey) || 'null'); if (c && c.albums) { albums = fixAlbums(c.albums); rev = c.rev || 0; render(); } } catch (e) {}
+    let had = false;
+    try { const c = JSON.parse(localStorage.getItem(cacheKey) || 'null'); if (c && c.albums) { albums = fixAlbums(c.albums); rev = c.rev || 0; render(); had = true; } } catch (e) {}
+    const req = fetch(url).then(x => x.json());
+    // альбомов ещё нет в браузере — экран открывается, когда они придут и лягут (а не «пусто», потом альбом)
+    if (!had && window.NPVeil) NPVeil.hold(req.catch(() => null).then(() => new Promise(r => setTimeout(r, 30))));
     try {
-      const r = await fetch(url).then(x => x.json());
+      const r = await req;
       if (r && r.ok) {
         musicLoaded = true;
         if (!dirty) { albums = fixAlbums(applyRefs(r.albums, r.refs)); rev = r.rev || 0; }
@@ -1140,7 +1144,7 @@
       closeMenu();
       if (b.dataset.m === 'move') moveTrack(a, t);
       if (b.dataset.m === 'addto') addTrackTo(a, t);
-      if (b.dataset.m === 'orig') location.href = t._ref.w === W.id ? '#/t/' + t._ref.t : '?w=' + encodeURIComponent(t._ref.w) + '#/t/' + encodeURIComponent(t._ref.t);
+      if (b.dataset.m === 'orig') { const u = t._ref.w === W.id ? '#/t/' + t._ref.t : '?w=' + encodeURIComponent(t._ref.w) + '#/t/' + encodeURIComponent(t._ref.t); if (t._ref.w !== W.id && window.NPVeil) NPVeil.go(u); else location.href = u; }
     });
   }
   document.addEventListener('pointerdown', e => { if (menuEl && !e.target.closest('.mu-menu') && !e.target.closest('[data-do="tmenu"]')) closeMenu(); }, true);

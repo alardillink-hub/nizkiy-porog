@@ -3721,8 +3721,8 @@ html[data-theme="light"] .ws-ca::after { color: #e61987; }
 ::view-transition-new(film-grain) { animation: none; }
 @keyframes vt-out { to { opacity: 0; } }
 @keyframes vt-in { from { opacity: 0; } }
-html.booting body > :not(#film-grain) { opacity: 0 !important; transition: none !important; }
-html.booted body > :not(#film-grain) { animation: boot-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+html.booting body > :not(#film-grain):not(#np-veil) { opacity: 0 !important; transition: none !important; }
+html.booted body > :not(#film-grain):not(#np-veil) { animation: boot-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 @keyframes boot-in { from { opacity: 0; } }
 #title-screen .title-block, #title-screen .enter-block { transition: opacity 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
 /* уход с экрана произведений — весь экран гаснет, а не исчезает разом */
@@ -3730,7 +3730,7 @@ html.booted body > :not(#film-grain) { animation: boot-in 0.45s cubic-bezier(0.1
 @media (prefers-reduced-motion: reduce) {
   #film-grain::before { animation: none; }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.01s; animation-delay: 0s; }
-  html.booted body > :not(#film-grain) { animation: none; }
+  html.booted body > :not(#film-grain):not(#np-veil) { animation: none; }
 }
 /* внутри страницы (альбом ↔ песня) — короткая перекрёстная смена без провала в темноту */
 html.vt-quick::view-transition-old(root) { animation: vt-out 0.2s ease both; }
@@ -4199,3 +4199,10 @@ html.mgla-on body { background: transparent; }
 #mgla { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
 html.mgla-on body { background: transparent; }
 html.mgla-on .scene-page { background: transparent; }
+#mgla-dust { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
+
+/* ── Завеса между экранами (js/veil.js): дым поверх всего, кроме зерна ── */
+#np-veil { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1000; pointer-events: auto; }
+div#np-veil { transition: none; }
+html.np-veil::before { content: ''; position: fixed; inset: 0; z-index: 1000; background: #050506; }
+html.np-veil[data-theme="light"]::before { background: var(--bg); }
