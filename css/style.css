@@ -4147,3 +4147,12 @@ body:not(.editor-mode) .nps-tools { display: none; }
 .mu-shelf-a.is-over { border-color: var(--mu-acc); background: color-mix(in srgb, var(--mu-acc) 12%, transparent); color: #fff; }
 .mu-row.is-leaving { opacity: .55; }
 @media (max-width: 760px) { .mu-shelf { right: 0.6rem; width: 12rem; } }
+
+/* ── Мгла: чёрный дым под содержимым страницы ─────────────── */
+#mgla { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
+html.mgla-on body { background: transparent; }
+
+/* ── Мгла: чёрный дым под содержимым страницы ─────────────── */
+#mgla { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
+html.mgla-on body { background: transparent; }
+html.mgla-on .scene-page { background: transparent; }
