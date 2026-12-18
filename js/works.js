@@ -189,7 +189,10 @@
   }
   function centerOf(li) { const ob = li.querySelector('.ws-open') || li, r = li.getBoundingClientRect(), top = scr.getBoundingClientRect().top; return scr.scrollTop + r.top - top + Math.min(r.height, ob.offsetHeight * 1.6) / 2 - scr.clientHeight / 2; }
   // после колеса — мягко к ближайшему названию (вместо прилипания браузера, которое обрывает движение)
+  const formOpen = () => !!scr.querySelector('.ws-form:not([hidden])');
   function settle() {
+    // открыта форма (новое произведение, правка) — барабан не тянет к названиям, иначе форма уезжает
+    if (formOpen()) return;
     let best = null, bd = Infinity;
     [...list.children].forEach(li => { if (!li.querySelector('.ws-open')) return; const d = Math.abs(centerOf(li) - (S.to == null ? scr.scrollTop : S.to)); if (d < bd) { bd = d; best = li; } });
     if (best) { if (S.y == null || !S.own) { S.y = scr.scrollTop; S.v = 0; } push(centerOf(best)); }
@@ -520,7 +523,15 @@
     box.innerHTML = html;
     box.hidden = false;
     const inp = box.querySelector('input[type=text]');
-    if (inp) { inp.focus(); inp.select(); }
+    if (inp) { inp.focus({ preventScroll: true }); inp.select(); }
+    // форма плавно въезжает в кадр (а не прыгает туда браузером при первом щелчке)
+    if (scr.contains(box) && !scr.hidden) {
+      const r = box.getBoundingClientRect(), H = scr.clientHeight;
+      if (r.top < H * 0.12 || r.bottom > H * 0.92) {
+        const want = scr.scrollTop + r.top - Math.max(H * 0.18, (H - r.height) / 2);
+        if (reduceM()) scr.scrollTop = want; else { S.y = scr.scrollTop; S.v = 0; push(want); }
+      }
+    }
     box.onkeydown = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); box.hidden = true; box.innerHTML = ''; }
       if (e.key === 'Enter' && e.target.matches('input[type=text]')) { e.preventDefault(); box.querySelector('.wf-ok:not(:disabled)')?.click(); }
@@ -566,7 +577,13 @@
     if (kind === 'work-new') {
       const type = (f.querySelector('input[name="type"]:checked') || {}).value || 'text';
       const r = await op({ op: 'work_add', name: val('name'), kind: val('kind'), type, access, password: access === 'password' ? val('wpass') : '' });
-      if (r.ok) go(r.work, r.red || '');
+      // создали — остаёмся здесь: новое название встаёт в свет, дальше автор решает сам
+      if (r.ok) setTimeout(() => {
+        const li = list.querySelector('.ws-item[data-id="' + CSS.escape(r.work) + '"]');
+        if (!li) return;
+        if (reduceM()) li.scrollIntoView({ block: 'center' }); else { S.y = scr.scrollTop; S.v = 0; push(centerOf(li)); }
+        const ob = li.querySelector('.ws-open'); if (ob) { reelSilent = true; ob.focus({ preventScroll: true }); reelSilent = false; }
+      }, 60);
       return r;
     }
     if (kind === 'work-edit') {
