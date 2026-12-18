@@ -149,7 +149,6 @@
   function draw(el, s) {
     el.__song = s;
     const lines = (s.lyrics || '').split('\n'), has = !!(s.lyrics || '').trim();
-    if (s.album.accent) el.style.setProperty('--nps-acc', s.album.accent); else el.style.removeProperty('--nps-acc');
     el.innerHTML =
       '<div class="nps-card">' +
         cover(s.album.cover, 'nps-cv nps-cv--c') +
@@ -167,7 +166,7 @@
         '</div>' +
         '<div class="nps-side">' + (has ? '<button type="button" class="nps-lyt" data-nps="ly" aria-expanded="false">текст</button>' : '') + tools() + '</div>' +
       '</div>' +
-      (has ? '<div class="nps-ly" hidden>' + lines.map((l, i) => l.trim() ? '<p class="nps-line" data-i="' + i + '"' + (s.sync && s.sync[i] != null ? ' data-at="' + s.sync[i] + '"' : '') + '>' + esc(l) + '</p>' : '<p class="nps-gap" aria-hidden="true"></p>').join('') + '</div>' : '');
+      (has ? '<div class="nps-ly" aria-hidden="true"><div class="nps-ly-in"><div class="nps-ly-sc">' + lines.map((l, i) => l.trim() ? '<p class="nps-line" data-i="' + i + '"' + (s.sync && s.sync[i] != null ? ' data-at="' + s.sync[i] + '"' : '') + '>' + esc(l) + '</p>' : '<p class="nps-gap" aria-hidden="true"></p>').join('') + '</div></div></div>' : '');
     paint();
   }
   function cardOf(el) { return el && el.closest && el.closest('.np-song'); }
@@ -200,10 +199,11 @@
     let lit = null;
     ly.querySelectorAll('.nps-line[data-at]').forEach(p => { if (+p.dataset.at <= t + 0.05) lit = p; });
     ly.querySelectorAll('.nps-line').forEach(p => { p.classList.toggle('is-lit', p === lit); p.classList.toggle('is-past', !!lit && p !== lit && p.dataset.at != null && +p.dataset.at < +lit.dataset.at); });
-    if (lit && !ly.hidden && lit !== ly.__lit) {
+    const sc = ly.querySelector('.nps-ly-sc');
+    if (lit && cur.classList.contains('is-open') && lit !== ly.__lit) {
       ly.__lit = lit;
-      const top = lit.offsetTop - ly.clientHeight / 2 + lit.offsetHeight / 2;
-      ly.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      const top = lit.offsetTop - sc.clientHeight / 2 + lit.offsetHeight / 2;
+      sc.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     }
   }
   function seek(el, x) {
@@ -219,7 +219,7 @@
     const d = b.dataset.nps;
     if (d === 'play') playCard(el);
     if (d === 'seek') { if (el !== cur) playCard(el); else seek(el, e.clientX); }
-    if (d === 'ly') { const ly = el.querySelector('.nps-ly'); ly.hidden = !ly.hidden; b.setAttribute('aria-expanded', String(!ly.hidden)); el.classList.toggle('is-open', !ly.hidden); ly.__lit = null; tick(); }
+    if (d === 'ly') { const on = !el.classList.contains('is-open'); el.classList.toggle('is-open', on); b.setAttribute('aria-expanded', String(on)); const ly = el.querySelector('.nps-ly'); ly.setAttribute('aria-hidden', String(!on)); ly.__lit = null; tick(); }
     if (d === 'del' && ed()) { if (el === cur && player) player.pause(); const p = el.parentNode; el.remove(); changedText(p); }
     if (d === 'swap' && ed()) pick({ mode: 'song', title: 'Заменить песню' }).then(v => { if (!v) return; share(v.w, v.t); el.dataset.w = v.w; el.dataset.t = v.t; delete el.dataset.ready; hydrate(el.parentNode); changedText(el); });
   });
