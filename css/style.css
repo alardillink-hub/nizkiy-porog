@@ -4336,9 +4336,10 @@ html.music-mode #sel-menu { z-index: 126 !important; }
 .mu-sleeve--small.mu-3d.is-cracking > .mu-cover { transform: none; transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
 .mu-sleeve--small.mu-3d.is-cracking > .mu-glare { opacity: 0; transition: opacity 0.2s; }
 .mu-sleeve--small.mu-3d.is-healing, .mu-sleeve--small.mu-3d.is-healing > .mu-cover { transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
-.mu-stage--small.is-shattered .mu-sleeve--small > :not(.sh-hole) { visibility: hidden; }
-/* дыра на месте обложки — глубже картинки: при наклоне целой обложки её рваный край чуть выглядывает */
-.sh-hole { position: absolute; left: -8%; top: -8%; width: 116%; height: 116%; z-index: 1; pointer-events: none; overflow: visible; }
+.mu-stage--small.is-shattered .mu-sleeve--small { visibility: hidden; }
+/* дыра на месте обложки — неподвижная, в слое осколков под ними; целая обложка качается над ней */
+.sh-hole-box { position: fixed; left: 0; top: 0; pointer-events: none; }
+.sh-hole { position: absolute; left: -8%; top: -8%; width: 116%; height: 116%; overflow: visible; }
 .mu-stage--small.is-shattered .mu-sleeve--small { cursor: default; }
 .sh-cracks { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .sh-cracks g { filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.5)); }

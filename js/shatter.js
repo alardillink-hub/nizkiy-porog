@@ -369,17 +369,40 @@
       pts.push([base[0] + nrm[0] * o, base[1] + nrm[1] * o]);
     }
     const d = 'M' + pts.map(q => (q[0] * 100).toFixed(2) + ' ' + (q[1] * 100).toFixed(2)).join('L') + 'Z';
+    // светлеет только кромка нижней стороны, не доходя до углов
+    const lip = pts.filter((q, i) => { const t = i / N * 4; return t > 2.14 && t < 2.86; });
+    const dl = 'M' + lip.map(q => (q[0] * 100).toFixed(2) + ' ' + (q[1] * 100).toFixed(2)).join('L');
     const uid = 'shh' + Math.floor(r() * 1e9);
-    return '<svg class="sh-hole" viewBox="-8 -8 116 116" preserveAspectRatio="none" aria-hidden="true">' +
-      '<defs><radialGradient id="' + uid + '" cx="50%" cy="48%" r="62%"><stop offset="0" stop-color="#000"/><stop offset=".7" stop-color="#030305"/><stop offset="1" stop-color="#0c0c10"/></radialGradient></defs>' +
-      '<path d="' + d + '" fill="url(#' + uid + ')" stroke="rgba(150,150,160,.16)" stroke-width=".5" vector-effect="non-scaling-stroke"/></svg>';
+    return '<svg class="sh-hole" viewBox="-8 -8 116 116" preserveAspectRatio="none" aria-hidden="true"><defs>' +
+      '<radialGradient id="' + uid + 'f" cx="50%" cy="50%" r="72%"><stop offset="0" stop-color="#0d0d10"/><stop offset=".55" stop-color="#050506"/><stop offset="1" stop-color="#000"/></radialGradient>' +
+      '<linearGradient id="' + uid + 'l" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#9a9aa6" stop-opacity="0"/><stop offset=".35" stop-color="#9a9aa6" stop-opacity=".22"/><stop offset=".7" stop-color="#9a9aa6" stop-opacity=".12"/><stop offset="1" stop-color="#9a9aa6" stop-opacity="0"/></linearGradient></defs>' +
+      '<path d="' + d + '" fill="url(#' + uid + 'f)"/>' +
+      '<path d="' + dl + '" fill="none" stroke="url(#' + uid + 'l)" stroke-width="1" vector-effect="non-scaling-stroke"/></svg>';
   }
+  // дыра — в слое осколков, под ними и под самой обложкой; обложка над ней качается, а дыра стоит
+  const holeEls = new Map();
   function holes() {
-    document.querySelectorAll('#music .mu-stage--small .mu-sleeve--small').forEach(sl => {
-      if (sl.querySelector('.sh-hole') || !sl.querySelector('img.mu-cover')) return;
-      sl.insertAdjacentHTML('afterbegin', holeSvg(sl.closest('.mu-stage').dataset.a || ''));
+    const host = holder(), seen = new Set();
+    document.querySelectorAll('#music .mu-stage--small').forEach(stage => {
+      const sl = stage.querySelector('.mu-sleeve--small'), id = stage.dataset.a || '';
+      if (!host || !sl || !sl.querySelector('img.mu-cover')) return;
+      seen.add(id);
+      let el = holeEls.get(id);
+      if (!el || el.parentNode !== host) {
+        if (el) el.remove();
+        const box = document.createElement('div'); box.className = 'sh-hole-box'; box.innerHTML = holeSvg(id);
+        el = box; holeEls.set(id, el); host.prepend(el);
+      }
+      const r = sl.offsetParent ? stage.getBoundingClientRect() : null;
+      if (!r || !r.width) { el.style.display = 'none'; return; }
+      const w = sl.offsetWidth, h = sl.offsetHeight, x = r.left + (r.width - w) / 2, y = r.top + (r.height - h) / 2;
+      el.style.display = ''; el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; el.style.width = w + 'px'; el.style.height = h + 'px';
     });
+    holeEls.forEach((el, id) => { if (!seen.has(id)) { el.remove(); holeEls.delete(id); } });
   }
+  addEventListener('scroll', () => requestAnimationFrame(holes), { capture: true, passive: true });
+  addEventListener('resize', () => requestAnimationFrame(holes));
+  setInterval(holes, 400);
   function decorate() {
     holes();
     states.forEach(st => {
