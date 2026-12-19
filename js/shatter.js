@@ -48,7 +48,15 @@
     }
     const lines = rays.map((_, i) => [P, R[i], K[i], B[i]]);
     const ring = R.map((r, i) => [r, R[(i + 1) % n]]);
-    return { pieces, lines, ring, rayAngles: rays };
+    // у каждой линии своя толщина и свой рисунок утолщений — общий для трещины и шва
+    const prof = (ray) => {
+      const r = Math.random();
+      return { ray, base: r < 0.3 ? rnd(0.5, 0.8) : r < 0.75 ? rnd(0.85, 1.15) : rnd(1.25, 1.65),
+        f1: rnd(0.8, 2), f2: rnd(2.5, 4.5), p1: rnd(0, 6.283), p2: rnd(0, 6.283), d: rnd(0.2, 0.35) };
+    };
+    lines.forEach(l => { l.prof = prof(true); });
+    ring.forEach(l => { l.prof = prof(false); });
+    return { pieces, lines, ring, rayAngles: rays, px, py };
   }
   const area = p => { let s = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; } return Math.abs(s) / 2; };
   const centroid = p => { let x = 0, y = 0; p.forEach(q => { x += q[0]; y += q[1]; }); return [x / p.length, y / p.length]; };
@@ -59,29 +67,67 @@
     }
     return c;
   }
+  // лента переменной толщины вдоль ломаной: px — средняя толщина в единицах рисунка
+  function ribbon(pts, w, h, px) {
+    const pr = pts.prof || { ray: false, base: 1, f1: 3, f2: 8, p1: 0, p2: 0, d: 0.3 };
+    const P = pts.map(q => [q[0] * w, q[1] * h]);
+    const seg = []; let L = 0;
+    for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
+    if (!(L > 0)) return '';
+    const step = Math.max(L / 80, Math.min(w, h) / 120), S = [];
+    let acc = 0;
+    for (let i = 1; i < P.length; i++) {
+      const a = P[i - 1], b = P[i], l = seg[i - 1], dx = (b[0] - a[0]) / (l || 1), dy = (b[1] - a[1]) / (l || 1);
+      const k = Math.max(1, Math.round(l / step));
+      for (let j = (i === 1 ? 0 : 1); j <= k; j++) {
+        const t = j / k;
+        // на изломе нормаль — средняя двух соседних отрезков
+        let nx = -dy, ny = dx;
+        if (j === k && i < P.length - 1) {
+          const c = P[i + 1], l2 = seg[i] || 1, ex = (c[0] - b[0]) / l2, ey = (c[1] - b[1]) / l2;
+          nx = -(dy + ey); ny = dx + ex; const m = Math.hypot(nx, ny) || 1; nx /= m; ny /= m;
+        }
+        S.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, nx, ny, (acc + l * t) / L]);
+      }
+      acc += l;
+    }
+    const half = u => {
+      const wave = 1 + pr.d * (0.65 * Math.sin(u * pr.f1 * 6.283 + pr.p1) + 0.35 * Math.sin(u * pr.f2 * 6.283 + pr.p2));
+      const along = pr.ray ? 1.3 - 0.6 * u : 0.85 + 0.3 * Math.sin(u * 3.1416);   // лучи толще у точки удара
+      const ends = pr.ray ? Math.min(1, 0.55 + u * 6) * Math.min(1, 0.2 + (1 - u) * 5) : Math.min(1, 0.5 + Math.min(u, 1 - u) * 6);
+      return Math.max(0.12, px * pr.base * wave * along * ends) / 2;
+    };
+    const left = [], right = [];
+    S.forEach(([x, y, nx, ny, u]) => { const r = half(u); left.push([x + nx * r, y + ny * r]); right.push([x - nx * r, y - ny * r]); });
+    const f = q => q[0].toFixed(2) + ' ' + q[1].toFixed(2);
+    return 'M' + left.map(f).join('L') + 'L' + right.reverse().map(f).join('L') + 'Z';
+  }
   const pathOf = (pts, w, h) => 'M' + pts.map(q => (q[0] * w).toFixed(2) + ' ' + (q[1] * h).toFixed(2)).join('L');
 
   // ── Трещины (SVG поверх обложки) ──
   function crackSvg(cr, w, h, animate) {
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'sh-cracks'); svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.setAttribute('aria-hidden', 'true');
-    const add = (d, delay) => {
+    const g = document.createElementNS(NS, 'g');
+    svg.appendChild(g);
+    // трещины бегут от точки удара: круг-окно растёт из неё
+    if (animate) { svg.style.setProperty('--sh-x', (cr.px * 100) + '%'); svg.style.setProperty('--sh-y', (cr.py * 100) + '%'); svg.classList.add('is-running'); }
+    const add = (l) => {
       const p = document.createElementNS(NS, 'path');
-      p.setAttribute('d', d); p.setAttribute('pathLength', '1');
-      if (animate) p.style.animationDelay = delay + 'ms'; else p.style.animation = 'none';
-      svg.appendChild(p);
+      p.setAttribute('d', ribbon(l, w, h, 1.05));
+      g.appendChild(p);
     };
-    cr.lines.forEach((l, i) => add(pathOf(l, w, h), i * 42));
-    cr.ring.forEach((l, i) => add(pathOf(l, w, h), 110 + i * 38));
+    [...cr.lines, ...cr.ring].forEach(add);
     return svg;
   }
-  // швы собранной обложки — тонкое золото по линиям трещин
-  function seamSvg(cr) {
+  // швы собранной обложки — золото по линиям трещин, толщина гуляет как у трещин
+  function seamSvg(cr, sleeve) {
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'sh-seams'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+    const W = (sleeve && sleeve.clientWidth) || 150, u = 100 / W;
     [...cr.lines, ...cr.ring].forEach(l => {
       const p = document.createElementNS(NS, 'path');
-      p.setAttribute('d', pathOf(l, 100, 100)); p.setAttribute('vector-effect', 'non-scaling-stroke');
+      p.setAttribute('d', ribbon(l, 100, 100, 1.55 * u));
       svg.appendChild(p);
     });
     return svg;
@@ -233,7 +279,7 @@
     const stage = slotStage(st.id), sleeve = stage && stage.querySelector('.mu-sleeve--small');
     if (sleeve) {
       sleeve.querySelectorAll('.sh-seams').forEach(n => n.remove());
-      sleeve.appendChild(seamSvg(st.cr));
+      sleeve.appendChild(seamSvg(st.cr, sleeve));
       stage.classList.remove('is-shattered');
     }
     // осколки убираем на следующий кадр — обложка уже показана под ними, шва не мелькнёт
@@ -293,7 +339,7 @@
       const stage = slotStage(st.id);
       if (!stage) return;
       const sleeve = stage.querySelector('.mu-sleeve--small');
-      if (st.done) { if (sleeve && !sleeve.querySelector('.sh-seams')) sleeve.appendChild(seamSvg(st.cr)); }
+      if (st.done) { if (sleeve && !sleeve.querySelector('.sh-seams')) sleeve.appendChild(seamSvg(st.cr, sleeve)); }
       else { stage.classList.add('is-shattered'); if (sleeve) sleeve.classList.add('is-cracking'); kick(); }
     });
   }
@@ -303,5 +349,5 @@
     new MutationObserver(decorate).observe(view, { childList: true });
   }
   watch();
-  window.NPShatter = { states, _crack: crack };
+  window.NPShatter = { states, _crack: crack, _svg: crackSvg, _seam: seamSvg };
 })();
