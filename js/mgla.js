@@ -54,13 +54,21 @@ float gnoise(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f);
              mix(mix(dot(hash3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(hash3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(hash3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(hash3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
 float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2.03+vec3(17.1,9.2,3.7); a*=.5; } return s; }`;
   // плотность двух слоёв мглы в точке: общая для показа и для маски
-  const LAYERS = `void layers(vec2 q, out float aF, out float aB, out float d, out float d2){
+  // Дальний слой размыт неравномерно: где-то почти резкий, где-то совсем мутный (радиус — по шуму).
+  // Дёшево: пять выборок вместо настоящего размытия, края — мягкая ступенька той же ширины.
+  const LAYERS = `uniform vec2 dyeTx;
+      void layers(vec2 q, out float aF, out float aB, out float d, out float d2){
         vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
-        vec2 c = texture2D(uDye, vUv + w*.012).xy;
+        vec2 uv = vUv + w*.012;
+        float cx = texture2D(uDye, uv).x;
         d = fbm(vec3(q*4.+w*1.5, time*.08))*.5+.5;
         d2 = fbm(vec3(q*2.6-w*1.1+3.3, time*.045))*.5+.5;
-        aF = 1. - smoothstep(.22, 1.05, c.x*(.55+.9*d));
-        aB = (1. - smoothstep(.2, .95, c.y*(.6+.8*d2))) * .78;
+        float bl = smoothstep(.3, .75, gnoise(vec3(q*1.2+7.7, time*.02))*.7+.5);
+        vec2 o = dyeTx*mix(2., 11., bl);
+        vec2 ub = vUv + w*.03;
+        float cy = (texture2D(uDye, ub).y*2. + texture2D(uDye, ub+o).y + texture2D(uDye, ub-o).y + texture2D(uDye, ub+vec2(o.x,-o.y)).y + texture2D(uDye, ub+vec2(-o.x,o.y)).y)/6.;
+        aF = 1. - smoothstep(.22, 1.05, cx*(.55+.9*d));
+        aB = (1. - smoothstep(.15 - .1*bl, 1. + .25*bl, cy*(.6+.8*d2))) * .78;
       }`;
   const FS = {
     copy: `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float value; void main(){ gl_FragColor = value*texture2D(uTex,vUv); }`,
@@ -77,7 +85,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float m = fbm(vec3(q*1.4+9.7, time*.05+4.))*.5+.5;
         float k = rate*(.25 + 1.6*n*n), k2 = rate*1.35*(.3 + 1.5*m*m);
         c.x = max(0., c.x - dt*k*(.35 + c.x)); c.y = max(0., c.y - dt*k2*(.35 + c.y));
-        gl_FragColor = vec4(c,0.,1.); }`,
+        float z = texture2D(uTex,vUv).z, o = fbm(vec3(q*1.8-4.4, time*.04))*.5+.5;
+        z = max(0., z - dt*rate*.9*(.3 + 1.5*o*o)*(.35 + z));
+        gl_FragColor = vec4(c,z,1.); }`,
     curl: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity;
       void main(){ float L=texture2D(uVelocity,vL).y, R=texture2D(uVelocity,vR).y, T=texture2D(uVelocity,vT).x, B=texture2D(uVelocity,vB).x; gl_FragColor = vec4(.5*(R-L-T+B),0.,0.,1.); }`,
     vorticity: `precision highp float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity, uCurl; uniform float curl, dt;
@@ -117,13 +127,28 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         // небо: свет из левого верхнего угла, медленно мерцает; к правому нижнему — гуще тень
         vec2 sp = (vUv - vec2(.16,.9))*vec2(aspect*.8,1.);
         float sky = exp(-dot(sp,sp)*1.6);
-        float shim = .78 + .22*(fbm(vec3(q*.9, time*.11))*.5+.5) + .06*sin(time*.37);
+        float shim = .78 + .22*(gnoise(vec3(q*.9, time*.11))*.6+.5) + .06*sin(time*.37);
         C += vec3(.56,.65,.78)*(.025 + .2*sky)*shim*(1.-A);
         float vig = smoothstep(.2, 1.25, length((vUv - vec2(.16,.9))*vec2(aspect*.7,1.)));
         float shade = .45*vig*(1.-A);
         A += shade;
         gl_FragColor = vec4(C, A); }`,
     // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
+    // верхняя мгла — поверх текста: выползает с краёв (sides: лево, право, верх, низ), курсор её разгоняет (канал z)
+    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep; uniform vec4 sides; ${NOISE}
+      void main(){
+        vec2 q = vUv*vec2(aspect,1.);
+        vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
+        float d = fbm(vec3(q*3.4+w*1.6, time*.07))*.5+.5;
+        float far = 9.;
+        float dist = min(min(mix(far, vUv.x*aspect, sides.x), mix(far, (1.-vUv.x)*aspect, sides.y)), min(mix(far, 1.-vUv.y, sides.z), mix(far, vUv.y, sides.w)));
+        float b = fbm(vec3(q*1.3 + w, time*.05))*.5+.5;
+        float depth = creep*(.55 + .9*b);
+        float cover = 1. - smoothstep(depth - .14, depth + .04, dist + (d-.5)*.16);
+        float c = texture2D(uDye, vUv + w*.012).z;
+        float a = cover*(1. - smoothstep(.22, 1.05, c*(.55+.9*d)));
+        float smoke = .04*smoothstep(.25,.95,d)*(1.-a*a) + .01*d;
+        gl_FragColor = vec4(vec3(smoke)*a, a); }`,
     // где сейчас чисто (R: 1 — ни одного слоя мглы) и куда течёт (G,B: скорость) — маленькой картинкой
     // для пыли и пепла
     mask: `precision highp float; varying vec2 vUv; uniform sampler2D uDye, uVelocity; uniform float time, aspect, vmax; ${NOISE}
@@ -174,7 +199,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     simW = Math.round(ar >= 1 ? base * ar : base); simH = Math.round(ar >= 1 ? base : base / ar);
     dyeW = Math.round(ar >= 1 ? dbase * ar : dbase); dyeH = Math.round(ar >= 1 ? dbase : dbase / ar);
     vel = pair(simW, simH, fmtRG); pres = pair(simW, simH, fmtR); div = target(simW, simH, fmtR); curlT = target(simW, simH, fmtR);
-    const old = dye; dye = pair(dyeW, dyeH, fmtRG);
+    const old = dye; dye = pair(dyeW, dyeH, fmtRGBA);
     if (old) { use(P.copy); gl.uniform1i(P.copy.u.uTex, bind(0, old.a)); gl.uniform1f(P.copy.u.value, 1); blit(dye.a); }
     maskTarget();
     const s = innerWidth < 700 ? 0.5 : 0.5;
@@ -196,7 +221,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   function readMask() {
     gl.disable(gl.BLEND);
-    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX);
+    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX);
     gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
     blit(maskT);
     gl.readPixels(0, 0, maskW, maskH, gl.RGBA, gl.UNSIGNED_BYTE, maskPx);
@@ -228,7 +253,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const tex = (pr, tg) => { if (pr.u.texel) gl.uniform2f(pr.u.texel, tg.tx[0], tg.tx[1]); };
 
   // ── Шаг жидкости ──
-  const CFG = { curl: 18, pressureIters: 18, velDiss: 0.35, dyeDiss: 0.0, wind: 1.6, regrow: 0.075 };
+  const CFG = { curl: 18, pressureIters: 18, velDiss: 0.35, dyeDiss: 0.0, wind: 1.6, regrow: 0.0375 };
   let time = 0;
   function step(dt) {
     const ar = innerWidth / innerHeight;
@@ -264,16 +289,75 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1f(P.splat.u.radius, r / 100 * (ar > 1 ? ar : 1));
     gl.uniform1i(P.splat.u.uTarget, bind(0, vel.a)); gl.uniform3f(P.splat.u.color, dx, dy, 0); gl.uniform1f(P.splat.u.cap, 0); blit(vel.b); vel.swap();
     gl.uniform1f(P.splat.u.radius, r * 1.15 / 100 * (ar > 1 ? ar : 1));
-    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount, 0, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
-    // дальний слой расходится только у самого курсора
-    gl.uniform1f(P.splat.u.radius, r * 0.42 / 100 * (ar > 1 ? ar : 1));
-    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, 0, amount * 0.85, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount, 0, amount); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+  }
+  // Дальний слой — глубже в пространстве: курсор задевает его позже, неровно и урывками. Чем быстрее
+  // движение, тем реже и слабее зацепы (рука «проскакивает» сквозь толщу); медленно — цепляет почти сплошь.
+  // Мазки сбиты в сторону от пути и разного размера, поэтому след дальнего слоя не повторяет ближний.
+  function splatBack(x, y, amount, r) {
+    const ar = innerWidth / innerHeight;
+    use(P.splat); gl.uniform1f(P.splat.u.aspect, ar); gl.uniform2f(P.splat.u.point, x, y);
+    gl.uniform1f(P.splat.u.radius, r / 100 * (ar > 1 ? ar : 1));
+    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, 0, amount, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+  }
+  let back = [];
+  function queueBack(x0, y0, x1, y1, sp, amt, r) {
+    const n = Math.max(1, Math.round(Math.min(12, sp / 14)));
+    const keep = Math.max(0.12, Math.min(1, 1.15 - sp / 70)); // доля зацепов: медленно — почти все, быстро — редкие
+    const now = performance.now();
+    const len = Math.hypot((x1 - x0) * innerWidth, (y1 - y0) * innerHeight) || 1;
+    const nx = -(y1 - y0) * innerHeight / len, ny = (x1 - x0) * innerWidth / len; // поперёк пути
+    for (let i = 1; i <= n; i++) {
+      if (Math.random() > keep) continue;
+      const t = i / n, off = (Math.random() - 0.5) * 0.06;
+      back.push({
+        at: now + 90 + Math.random() * 260 + sp * 1.5, // глубже — позже
+        x: x0 + (x1 - x0) * t + nx * off / innerWidth * innerHeight, y: y0 + (y1 - y0) * t + ny * off,
+        a: amt * keep * (0.45 + Math.random() * 0.75), r: r * (0.25 + Math.random() * 0.45)
+      });
+    }
+  }
+  function flushBack(now) {
+    if (!back.length) return;
+    const due = back.filter(b => b.at <= now);
+    if (!due.length) return;
+    back = back.filter(b => b.at > now);
+    due.forEach(b => splatBack(b.x, b.y, b.a, b.r));
+  }
+  // ── Верхняя мгла ──
+  // Сперва её нет. Через несколько секунд на сайте она начинает выползать с одной-двух сторон экрана
+  // (каждый раз своих) — медленно, языками; дальше дышит у края. Курсор разгоняет её так же, как нижнюю.
+  // Рисуется в той же жидкости и копируется на свой холст поверх текста (под кнопками и панелями).
+  const top = document.createElement('canvas');
+  top.id = 'mgla-top'; top.setAttribute('aria-hidden', 'true');
+  const tctx = top.getContext('2d');
+  const SIDE_SETS = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [0, 1, 0, 1], [1, 0, 1, 0], [1, 1, 0, 0], [0, 1, 1, 0]];
+  const sides = SIDE_SETS[Math.floor(Math.random() * SIDE_SETS.length)];
+  const DEPTH = 0.45 + Math.random() * 0.25, T0 = performance.now(), WAIT = 5000 + Math.random() * 4000;
+  let topOn = false;
+  function creepNow(now) {
+    const t = (now - T0 - WAIT) / 1000;
+    if (t <= 0) return 0;
+    return DEPTH * (1 - Math.exp(-t / 22)) * (1 + 0.06 * Math.sin(t * 0.21));
   }
   function render() {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.clearColor(0, 0, 0, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+    const cr = creepNow(performance.now());
+    if (cr > 0.002 && top.parentNode) {
+      // сначала верхний слой — в общий холст, оттуда копией на свой; потом нижние поверх него же
+      if (top.width !== canvas.width || top.height !== canvas.height) { top.width = canvas.width; top.height = canvas.height; }
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      use(P.top); gl.uniform1i(P.top.u.uDye, bind(0, dye.a)); gl.uniform1f(P.top.u.time, time); gl.uniform1f(P.top.u.aspect, innerWidth / innerHeight);
+      gl.uniform1f(P.top.u.creep, cr); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
+      blit(null);
+      tctx.clearRect(0, 0, top.width, top.height);
+      tctx.drawImage(canvas, 0, 0);
+      topOn = true;
+    } else if (topOn) { tctx.clearRect(0, 0, top.width, top.height); topOn = false; }
     use(P.display); gl.uniform1i(P.display.u.uDye, bind(0, dye.a)); gl.uniform1f(P.display.u.time, time); gl.uniform1f(P.display.u.aspect, innerWidth / innerHeight);
-    gl.uniform2f(P.display.u.res, canvas.width, canvas.height);
-    gl.clearColor(0, 0, 0, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform2f(P.display.u.res, canvas.width, canvas.height); gl.uniform2f(P.display.u.dyeTx, dye.a.tx[0], dye.a.tx[1]);
+    gl.clear(gl.COLOR_BUFFER_BIT);
     blit(null);
   }
 
@@ -286,7 +370,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       if (sp > 0.5) {
         // по пути — частые мазки, чтобы след был сплошным; толчок мягкий, просвет — под самим курсором
         const n = Math.min(12, Math.ceil(sp / 14)), amt = Math.min(0.9, 0.18 + sp / 90) / Math.sqrt(n);
-        for (let i = 1; i <= n; i++) pending.push([px + dx * i / n, py + dy * i / n, dx * 1100 / n, dy * 1100 / n, amt, innerWidth < 700 ? 0.42 : 0.26]);
+        const rr = innerWidth < 700 ? 0.42 : 0.26;
+        for (let i = 1; i <= n; i++) pending.push([px + dx * i / n, py + dy * i / n, dx * 1100 / n, dy * 1100 / n, amt, rr]);
+        queueBack(px, py, nx, ny, sp, Math.min(0.9, 0.18 + sp / 90) * 0.85, rr);
       }
     }
     px = nx; py = ny; lastInput = performance.now(); wake();
@@ -322,9 +408,15 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     const rnd = (a, b) => a + Math.random() * (b - a);
     parts = [];
     for (let i = 0; i < n; i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(0.25, 1), r: rnd(0.6, 1.6), vx: rnd(-0.14, 0.14), vy: rnd(-0.12, 0.05), tw: Math.random() * 6.28, bok: false });
-    // пепел: хлопья плывут по тому же потоку, что и мгла, и чуть оседают; курсор их расталкивает
+    // обрывки мглы: чёрные клочья — от крошек до крупных лохмотьев (размер с тяжёлым хвостом);
+    // плывут по тому же потоку, курсор их расталкивает; крупные тяжелее и ленивее
     ash = [];
-    for (let i = 0; i < Math.round(Math.min(34, dW * dH / 42000)); i++) ash.push({ x: Math.random() * dW, y: Math.random() * dH, vx: 0, vy: 0, r: rnd(1.3, 3.1), rot: Math.random() * 6.28, spin: rnd(-0.03, 0.03), ph: Math.random() * 6.28, sink: rnd(0.06, 0.2) });
+    for (let i = 0; i < Math.round(Math.min(70, dW * dH / 20000)); i++) {
+      const u = Math.random(), r = 1 + 17 * u * u * u;
+      const k = 7 + Math.round(Math.random() * 5), shape = [];
+      for (let j = 0; j < k; j++) shape.push(0.55 + Math.random() * 0.6 - (r > 6 && Math.random() < 0.3 ? 0.35 : 0)); // рваный край
+      ash.push({ x: Math.random() * dW, y: Math.random() * dH, vx: 0, vy: 0, r, shape, stretch: 0.5 + Math.random() * 0.6, rot: Math.random() * 6.28, spin: rnd(-0.025, 0.025), ph: Math.random() * 6.28, sink: rnd(0.03, 0.14) / Math.sqrt(r) });
+    }
     for (let i = 0; i < Math.round(n / 7); i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(1.3, 2.6), r: rnd(8, 34), vx: rnd(-0.08, 0.08), vy: rnd(-0.06, 0.03), tw: Math.random() * 6.28, bok: true });
   }
   function drawDust(ts, dt) {
@@ -357,26 +449,40 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     drawAsh(ts, dt);
     dctx.globalAlpha = 1;
   }
+  function blob(p, sc) {
+    const k = p.shape.length;
+    dctx.beginPath();
+    for (let j = 0; j <= k; j++) {
+      const ang = j / k * 6.2832, rr = p.r * sc * p.shape[j % k];
+      const x = Math.cos(ang) * rr, y = Math.sin(ang) * rr * p.stretch;
+      if (j === 0) dctx.moveTo(x, y); else { const a0 = (j - 0.5) / k * 6.2832, rm = p.r * sc * (p.shape[j - 1] + p.shape[j % k]) * 0.5; dctx.quadraticCurveTo(Math.cos(a0) * rm * 1.05, Math.sin(a0) * rm * 1.05 * p.stretch, x, y); }
+    }
+    dctx.fill();
+  }
   function drawAsh(ts, dt) {
-    dctx.fillStyle = '#d6d0c5';
+    dctx.fillStyle = '#040405';
     for (const p of ash) {
       const [u, v] = flowAt(p.x, p.y);
-      // инерция в воде: скорость хлопья догоняет поток, а не равна ему — толчок, потом вязкое затухание
-      const k = Math.min(1, 0.045 * dt);
+      // инерция в воде: скорость клочка догоняет поток — толчок, потом вязкое затухание; крупный ленивее
+      const k = Math.min(1, 0.05 / Math.sqrt(p.r) * 1.6 * dt);
       p.vx += (u + Math.sin(ts / 1300 + p.ph) * 0.12 - p.vx) * k;
       p.vy += (v + p.sink + Math.cos(ts / 1700 + p.ph) * 0.06 - p.vy) * k;
       p.x += p.vx * dt; p.y += p.vy * dt;
-      // кувыркается — тем быстрее, чем быстрее его несёт
-      p.rot += (p.spin + (Math.abs(p.vx) + Math.abs(p.vy)) * 0.02 * Math.sign(p.spin || 1)) * dt;
-      if (p.x < -20) p.x += dW + 40; else if (p.x > dW + 20) p.x -= dW + 40;
-      if (p.y > dH + 20) { p.y = -10; p.x = Math.random() * dW; p.vx = p.vy = 0; } else if (p.y < -30) p.y += dH + 40;
+      // кувыркается — тем быстрее, чем быстрее несёт
+      p.rot += (p.spin + (Math.abs(p.vx) + Math.abs(p.vy)) * 0.015 * Math.sign(p.spin || 1) / Math.sqrt(p.r)) * dt;
+      const m = p.r * 1.4 + 10;
+      if (p.x < -m) p.x += dW + 2 * m; else if (p.x > dW + m) p.x -= dW + 2 * m;
+      if (p.y > dH + m) { p.y = -m; p.x = Math.random() * dW; p.vx = p.vy = 0; } else if (p.y < -m - 20) p.y += dH + 2 * m;
       const vis = clearAt(p.x, p.y);
-      if (vis < 0.08) continue;
-      const turn = Math.abs(Math.sin(p.rot));
-      dctx.globalAlpha = 0.5 * vis * vis * (0.45 + 0.55 * turn);
-      dctx.beginPath();
-      dctx.ellipse(p.x, p.y, p.r, p.r * (0.3 + 0.7 * turn), p.rot * 0.7, 0, 6.2832);
-      dctx.fill();
+      if (vis < 0.06) continue;
+      const turn = 0.35 + 0.65 * Math.abs(Math.sin(p.rot));
+      dctx.save();
+      dctx.translate(p.x, p.y); dctx.rotate(p.rot * 0.6); dctx.scale(1, turn);
+      // мягкий край у крупных — второй, чуть больший и прозрачный контур
+      if (p.r > 4) { dctx.globalAlpha = 0.3 * vis; blob(p, 1.25); }
+      dctx.globalAlpha = Math.min(1, 0.85 * Math.pow(vis, 1.3));
+      blob(p, 1);
+      dctx.restore();
     }
   }
   addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; PM.tx = e.clientX / innerWidth * 2 - 1; PM.ty = e.clientY / innerHeight * 2 - 1; }, { passive: true });
@@ -396,7 +502,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     const h = host();
     curHost = h;
     document.documentElement.classList.toggle('mgla-on', !!h);
-    if (!h) { if (canvas.parentNode) canvas.remove(); if (dust.parentNode) dust.remove(); on = false; return; }
+    if (!h) { if (canvas.parentNode) canvas.remove(); if (dust.parentNode) dust.remove(); if (top.parentNode) top.remove(); on = false; return; }
     // у музыки свой фон (.mu-bg) — мгла ложится сразу над ним, под страницей альбома
     const bgEl = h.querySelector(':scope > .mu-bg');
     // переставляем только при смене экрана: лишние перестановки сбивали бы выделение и курсор в тексте
@@ -404,6 +510,10 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     else { if (canvas.parentNode !== h) h.appendChild(canvas); canvas.style.zIndex = '-1'; }
     if (dust.parentNode !== h || canvas.nextSibling !== dust) canvas.after(dust);
     dust.style.zIndex = canvas.style.zIndex;
+    // верхняя — последним ребёнком того же экрана: поверх его текста; на страницах сценария — под кнопками,
+    // закладкой и панелями (у них z от 30)
+    if (top.parentNode !== h || h.lastElementChild !== top) h.appendChild(top);
+    top.style.zIndex = h === document.body ? '29' : '50';
     if (!on) { on = true; wake(); }
   }
 
@@ -417,6 +527,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
     const busy = now - lastInput < 60000 || pending.length;
     while (pending.length) splat(...pending.shift());
+    flushBack(now);
     if (busy) step(dt);
     render();
     // маску для пыли — через кадр: глаз не заметит, а видеокарте легче

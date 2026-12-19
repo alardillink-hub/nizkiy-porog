@@ -4201,6 +4201,7 @@ html.mgla-on body { background: transparent; }
 html.mgla-on body { background: transparent; }
 html.mgla-on .scene-page { background: transparent; }
 #mgla-dust { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
+#mgla-top { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 29; }
 
 /* ── Завеса между экранами (js/veil.js): дым поверх всего, кроме зерна ── */
 #np-veil { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 1000; pointer-events: auto; }
