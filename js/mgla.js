@@ -56,13 +56,15 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   // плотность двух слоёв мглы в точке: общая для показа и для маски
   // Дальний слой размыт неравномерно: где-то почти резкий, где-то совсем мутный (радиус — по шуму).
   // Дёшево: пять выборок вместо настоящего размытия, края — мягкая ступенька той же ширины.
-  const LAYERS = `uniform vec2 dyeTx; uniform float dens;
+  // медленный шум слоёв не считается заново в каждой точке каждого кадра: его раз в два кадра
+  // рисует программа noiz в маленькую текстуру (четверть экрана), а здесь он только читается
+  const LAYERS = `uniform vec2 dyeTx; uniform float dens; uniform sampler2D uNz;
       void layers(vec2 q, out float aF, out float aB, out float d, out float d2){
-        vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
+        vec4 nz = texture2D(uNz, vUv);
+        vec2 w = nz.xy*2.-1.;
         vec2 uv = vUv + w*.012;
         float cx = texture2D(uDye, uv).x;
-        d = fbm(vec3(q*4.+w*1.5, time*.08))*.5+.5;
-        d2 = fbm(vec3(q*2.6-w*1.1+3.3, time*.045))*.5+.5;
+        d = nz.z; d2 = nz.w;
         float bl = smoothstep(.3, .75, gnoise(vec3(q*1.2+7.7, time*.02))*.7+.5);
         vec2 o = dyeTx*mix(2., 11., bl);
         vec2 ub = vUv + w*.03;
@@ -74,6 +76,22 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         aB = (1. - smoothstep(.02 - .1*bl, (1.35 + .25*bl)*dens, cy*(.72+.56*d2))) * .78 * cap;
       }`;
   const FS = {
+    // медленные поля шума для слоёв (mode 0), верхней мглы (1) и возврата тьмы (2) — в маленькие текстуры
+    noiz: `precision highp float; varying vec2 vUv; uniform float time, aspect, mode; ${NOISE}
+      void main(){
+        vec2 q = vUv*vec2(aspect,1.);
+        if (mode < .5) {
+          vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
+          float d = fbm(vec3(q*4.+w*1.5, time*.08)), d2 = fbm(vec3(q*2.6-w*1.1+3.3, time*.045));
+          gl_FragColor = vec4(w, d, d2)*.5+.5;
+        } else if (mode < 1.5) {
+          vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
+          float d = fbm(vec3(q*3.4+w*1.6, time*.07)), b = fbm(vec3(q*1.3 + w, time*.05));
+          gl_FragColor = vec4(w, d, b)*.5+.5;
+        } else {
+          gl_FragColor = vec4(fbm(vec3(q*2.2, time*.035)), fbm(vec3(q*1.4+9.7, time*.05+4.)), fbm(vec3(q*1.8-4.4, time*.04)), 0.)*.5+.5;
+        }
+      }`,
     copy: `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float value; void main(){ gl_FragColor = value*texture2D(uTex,vUv); }`,
     splat: `precision highp float; varying vec2 vUv; uniform sampler2D uTarget; uniform float aspect, radius, cap; uniform vec3 color; uniform vec2 point;
       void main(){ vec2 p = vUv-point; p.x *= aspect; vec3 s = exp(-dot(p,p)/radius)*color; vec3 b = texture2D(uTarget,vUv).xyz; gl_FragColor = vec4(cap > 0. ? min(b+s, vec3(cap)) : b+s, 1.); }`,
@@ -82,18 +100,18 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       void main(){ ${linear ? 'vec2 v = texture2D(uVelocity,vUv).xy; vec4 r = texture2D(uSource,vUv - dt*v*texel); r.y = texture2D(uSource,vUv - dt*lag*v*texel).y;' : 'vec2 v = bil(uVelocity,vUv,texel).xy; vec4 r = bil(uSource,vUv - dt*v*texel,dyeTexel); r.y = bil(uSource,vUv - dt*lag*v*texel,dyeTexel).y;'}
         gl_FragColor = r/(1.+dissipation*dt); }`,
     // просвет гаснет неровно: где-то тьма возвращается быстрее, где-то медленнее — и это место плывёт
-    regrow: `precision highp float; varying vec2 vUv; uniform sampler2D uTex; uniform float dt, time, aspect, rate; uniform vec2 dtx; ${NOISE}
+    regrow: `precision highp float; varying vec2 vUv; uniform sampler2D uTex, uNr; uniform float dt, time, aspect, rate; uniform vec2 dtx;
       void main(){
         // растекание: просвет расплывается в соседей, как чернила в воде — края сразу мягкие
         vec4 c0 = texture2D(uTex,vUv);
         vec4 nb = (texture2D(uTex,vUv+vec2(dtx.x,0.)) + texture2D(uTex,vUv-vec2(dtx.x,0.)) + texture2D(uTex,vUv+vec2(0.,dtx.y)) + texture2D(uTex,vUv-vec2(0.,dtx.y)))*.25;
         vec4 cd = c0 + (nb - c0)*min(1., dt*2.2);
         vec2 c = cd.xy; vec2 q = vUv*vec2(aspect,1.);
-        float n = fbm(vec3(q*2.2, time*.035))*.5+.5;
-        float m = fbm(vec3(q*1.4+9.7, time*.05+4.))*.5+.5;
+        vec4 nr = texture2D(uNr, vUv);
+        float n = nr.x, m = nr.y;
         float k = rate*(.25 + 1.6*n*n), k2 = rate*1.35*(.3 + 1.5*m*m);
         c.x = max(0., c.x - dt*k*(.35 + c.x)); c.y = max(0., c.y - dt*k2*(.35 + c.y));
-        float z = cd.z, o = fbm(vec3(q*1.8-4.4, time*.04))*.5+.5;
+        float z = cd.z, o = nr.z;
         z = max(0., z - dt*rate*.15*(.3 + 1.5*o*o)*(.35 + z));
         gl_FragColor = vec4(c,z,1.); }`,
     curl: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity;
@@ -148,14 +166,14 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         gl_FragColor = opaque > .5 ? vec4(C + bgc*(1.-min(A,1.)), 1.) : vec4(C, A); }`,
     // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
     // верхняя мгла — поверх текста: выползает с краёв (sides: лево, право, верх, низ), курсор её разгоняет (канал z)
-    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep, lt; uniform vec4 sides, col, gap; ${NOISE}
+    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye, uNt; uniform float time, aspect, creep, lt; uniform vec4 sides, col, gap;
       void main(){
-        vec2 q = vUv*vec2(aspect,1.);
-        vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
-        float d = fbm(vec3(q*3.4+w*1.6, time*.07))*.5+.5;
+        vec4 nt = texture2D(uNt, vUv);
+        vec2 w = nt.xy*2.-1.;
+        float d = nt.z;
         float far = 9.;
         float dist = min(min(mix(far, vUv.x, sides.x), mix(far, 1.-vUv.x, sides.y)), min(mix(far, (1.-vUv.y)*.8, sides.z), mix(far, vUv.y*.8, sides.w)));
-        float b = fbm(vec3(q*1.3 + w, time*.05))*.5+.5;
+        float b = nt.w;
         float depth = creep*(.55 + .9*b);
         float cover = 1. - smoothstep(depth - .16, depth + .03, dist + (d-.5)*.1);
         float c = texture2D(uDye, vUv + w*.012).z;
@@ -218,16 +236,42 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   const pair = (w, h, f) => { const o = { a: target(w, h, f), b: target(w, h, f) }; o.swap = () => { const x = o.a; o.a = o.b; o.b = x; }; return o; };
   let vel, dye, pres, div, curlT, simW, simH, dyeW, dyeH;
+  let QS = 0.5, QD = 1; // доля разрешения холста и красок мглы: на слабых машинах уменьшается
   function sizes() {
-    const ar = innerWidth / innerHeight, base = innerWidth < 700 ? 96 : 128, dbase = innerWidth < 700 ? 256 : 384;
+    const ar = innerWidth / innerHeight, base = innerWidth < 700 ? 96 : 128, dbase = Math.round((innerWidth < 700 ? 256 : 384) * QD);
     simW = Math.round(ar >= 1 ? base * ar : base); simH = Math.round(ar >= 1 ? base : base / ar);
     dyeW = Math.round(ar >= 1 ? dbase * ar : dbase); dyeH = Math.round(ar >= 1 ? dbase : dbase / ar);
     vel = pair(simW, simH, fmtRG); pres = pair(simW, simH, fmtR); div = target(simW, simH, fmtR); curlT = target(simW, simH, fmtR);
     const old = dye; dye = pair(dyeW, dyeH, fmtRGBA);
     if (old) { use(P.copy); gl.uniform1i(P.copy.u.uTex, bind(0, old.a)); gl.uniform1f(P.copy.u.value, 1); blit(dye.a); }
     maskTarget();
-    const s = innerWidth < 700 ? 0.5 : 0.5;
+    const s = QS;
     canvas.width = Math.max(1, Math.round(innerWidth * s)); canvas.height = Math.max(1, Math.round(innerHeight * s));
+    noiseTargets(); noise(true);
+  }
+  // текстуры шума: 8 бит и всегда сглаженные (их растягивают на весь экран)
+  function target8(w, h) {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+    return { t, fb, w, h };
+  }
+  let nzL = null, nzT = null, nzR = null, nzAge = 99;
+  function noiseTargets() {
+    [nzL, nzT, nzR].forEach(x => { if (x) { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.fb); } });
+    const w = Math.max(8, Math.round(canvas.width / 2)), h = Math.max(8, Math.round(canvas.height / 2));
+    nzL = target8(w, h); nzT = target8(w, h); nzR = target8(Math.max(8, Math.round(w / 3)), Math.max(8, Math.round(h / 3)));
+    nzAge = 99;
+  }
+  function noise(topToo) {
+    gl.disable(gl.BLEND);
+    use(P.noiz); gl.uniform1f(P.noiz.u.time, time); gl.uniform1f(P.noiz.u.aspect, innerWidth / innerHeight);
+    gl.uniform1f(P.noiz.u.mode, 0); blit(nzL);
+    if (topToo) { gl.uniform1f(P.noiz.u.mode, 1); blit(nzT); }
+    gl.uniform1f(P.noiz.u.mode, 2); blit(nzR);
   }
   // маска для пыли: 8-битная (её можно читать на любом устройстве)
   let maskT = null, maskW = 0, maskH = 0, maskPx = null, maskAge = 99;
@@ -245,7 +289,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   function readMask() {
     gl.disable(gl.BLEND);
-    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX); gl.uniform1f(P.mask.u.dens, M.dens);
+    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX); gl.uniform1i(P.mask.u.uNz, bind(2, nzL)); gl.uniform1f(P.mask.u.dens, M.dens);
     gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
     blit(maskT);
     gl.readPixels(0, 0, maskW, maskH, gl.RGBA, gl.UNSIGNED_BYTE, maskPx);
@@ -316,7 +360,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss); gl.uniform1f(P.advect.u.lag, 0.55);
     blit(dye.b); dye.swap();
     // тьма возвращается
-    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow * M.ret); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
+    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow * M.ret); gl.uniform1i(P.regrow.u.uNr, bind(1, nzR)); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
     blit(dye.b); dye.swap();
   }
   function splat(x, y, dx, dy, amount, r) {
@@ -392,12 +436,17 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
     const cr = creepNow(performance.now());
+    if (++nzAge >= 2) {
+      nzAge = 0; noise(cr > 0.002);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+    }
     if (cr > 0.002 && top.parentNode) {
       // сначала верхний слой — в общий холст, оттуда копией на свой; потом нижние поверх него же
       if (top.width !== canvas.width || top.height !== canvas.height) { top.width = canvas.width; top.height = canvas.height; }
       gl.clear(gl.COLOR_BUFFER_BIT);
       use(P.top); gl.uniform1i(P.top.u.uDye, bind(0, dye.a)); gl.uniform1f(P.top.u.time, time); gl.uniform1f(P.top.u.aspect, innerWidth / innerHeight);
-      gl.uniform1f(P.top.u.creep, Math.min(0.7, cr * M.top)); gl.uniform1f(P.top.u.lt, LT);
+      gl.uniform1f(P.top.u.creep, Math.min(0.7, cr * M.top)); gl.uniform1i(P.top.u.uNt, bind(2, nzT)); gl.uniform1f(P.top.u.lt, LT);
       if (++colAge >= 10 || !COL) { colAge = 0; COL = column(); }
       gl.uniform4f(P.top.u.col, COL[0], COL[1], COL[2], COL[3]);
       gl.uniform4f(P.top.u.gap, 48 / innerWidth, 0.07, 0.07, 0); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
@@ -409,7 +458,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     use(P.display); gl.uniform1i(P.display.u.uDye, bind(0, dye.a)); gl.uniform1f(P.display.u.time, time); gl.uniform1f(P.display.u.aspect, innerWidth / innerHeight);
     gl.uniform2f(P.display.u.res, canvas.width, canvas.height); gl.uniform2f(P.display.u.dyeTx, dye.a.tx[0], dye.a.tx[1]);
     // у музыки под мглой своя картинка альбома (.mu-bg) — там мгла прозрачная
-    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform1f(P.display.u.dens, M.dens); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
+    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform1f(P.display.u.dens, M.dens); gl.uniform1i(P.display.u.uNz, bind(2, nzL)); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
     gl.clear(gl.COLOR_BUFFER_BIT);
     blit(null);
   }
@@ -641,12 +690,23 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
 
   // ── Цикл ──
-  let raf = 0, last = 0, placeAge = 0;
+  let raf = 0, last = 0, placeAge = 0, skip = false, perfN = 0, perfSum = 0;
   function wake() { if (!raf && on && !document.hidden && !frozen) { last = performance.now(); raf = requestAnimationFrame(frame); } }
   function frame(now) {
     raf = 0;
     if (!on || document.hidden) return; // слой снят (доска) — не считаем впустую
     if (frozen) { frozenTs = now; return; }
+    // никто не трогает — тьма движется медленно, и 30 кадров в секунду глазу не отличить от 60
+    const idle = now - lastInput > 4000 && !pending.length && !back.length;
+    if (idle) { skip = !skip; if (skip) { raf = requestAnimationFrame(frame); return; } } else skip = false;
+    // слабая машина: если под мышью кадры заметно дольше 30 мс — считаем мглу в меньшем разрешении
+    if (!idle && last) {
+      perfSum += now - last; perfN++;
+      if (perfN >= 90) {
+        if (perfSum / perfN > 28 && QS > 0.36) { QS = 0.36; QD = 0.72; sizes(); }
+        perfN = 0; perfSum = 0;
+      }
+    }
     const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt * (0.55 + 0.45 * M.unrest);
     moodStep(dt);
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
@@ -659,7 +719,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     if (++placeAge >= 2) { placeAge = 0; place(); if (!on) return; }
     render();
     // маску для пыли — через кадр: глаз не заметит, а видеокарте легче
-    if (++maskAge >= 2) { maskAge = 0; readMask(); }
+    if (++maskAge >= 5) { maskAge = 0; readMask(); } // чтение с видеокарты останавливает её конвейер — реже
     drawDust(now, dt * 60);
     frozenTs = now;
     raf = requestAnimationFrame(frame);
