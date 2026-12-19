@@ -4395,3 +4395,16 @@ body:not(.editor-mode) #mood-gut { display: none; }
 #mood-pop .mp-tune label { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.78rem; }
 #mood-pop .mp-tune input { width: 100%; accent-color: #a0b0cc; }
 #mood-pop .mp-del { margin-top: 8px; width: 100%; color: var(--text-dim, #8a8a8a); background: transparent; }
+/* полоса мглы эпизода на доске */
+.bd-mood { display: flex; align-items: center; gap: 8px; margin: 2px 14px 8px; }
+.bd-mood[hidden] { display: none; }
+.bd-mood-l { font-size: 0.72rem; color: var(--text-dim, #8a8a8a); flex: none; }
+.bd-mood-row { display: flex; flex: 1; gap: 2px; height: 14px; }
+.bd-mood-s {
+  position: relative; flex: 1; min-width: 6px; height: 100%; padding: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 3px;
+  background: var(--mt); cursor: pointer;
+}
+.bd-mood-s.is-def { opacity: 0.55; }
+.bd-mood-s:hover, .bd-mood-s:focus-visible { border-color: rgba(200, 212, 235, 0.7); opacity: 1; }
+.bd-mood-t { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; border-radius: 1px; background: var(--mt); box-shadow: 0 0 0 1px rgba(200, 212, 235, 0.55); }
+.bd-mood-t.is-back { background: transparent; box-shadow: 0 0 0 1px rgba(200, 212, 235, 0.3); }

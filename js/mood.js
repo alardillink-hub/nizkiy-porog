@@ -182,5 +182,5 @@
       }, true);
     });
   }
-  window.NPMood = { PRESETS, parse, current };
+  window.NPMood = { PRESETS, parse, current, label, pick: (x, y, title, value, apply) => openPop(x, y, title, value, apply, false) };
 })();

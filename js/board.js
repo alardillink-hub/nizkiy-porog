@@ -606,7 +606,7 @@
           '<span class="bd-ep"></span>' +
           '<div class="bd-seg" role="radiogroup" aria-label="вид рамки">' + Object.keys(VIEWS).map(k => '<button type="button" role="radio" data-view="' + k + '" title="' + esc(VIEW_TIP[k]) + '">' + VIEWS[k] + '</button>').join('') + '</div>' +
           '<button type="button" class="bd-ico bd-menu" data-a="fmenu" aria-label="меню рамки">' + I.more + '</button>' +
-        '</header><p class="bd-fnote" hidden></p><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
+        '</header><p class="bd-fnote" hidden></p><div class="bd-mood" hidden></div><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
       layer.prepend(n);
       nodes.set(f.id, n); sizeWatch.observe($('.bd-frame-h', n));
     }
@@ -618,11 +618,51 @@
     $('.bd-ep', n).hidden = !epTxt;
     const fn = $('.bd-fnote', n); fn.hidden = !f.note; if (f.note && fn.textContent !== f.note) fn.textContent = f.note;
     $$('[data-view]', n).forEach(b => b.setAttribute('aria-checked', String((f.view || 'free') === b.dataset.view)));
+    moodStrip(f, $('.bd-mood', n));
     n.style.left = (f.x || 0) + 'px'; n.style.top = (f.y || 0) + 'px'; n.style.width = (f.w || 1200) + 'px';
     if ((f.view || 'free') === 'free') { n.style.height = (f.h || 480) + 'px'; const ln = $('.bd-lanes', n); ln.innerHTML = ''; delete ln.dataset.html; }
     n.classList.toggle('is-lanes', (f.view || 'free') !== 'free');
     return n;
   }
+
+  // ── Полоса мглы эпизода: сцены по порядку, тон — характер сцены, засечки — размеченные куски ──
+  const MOOD_TONE = { clear: '#9aabbf', haze: '#6f7b8c', mgla: '#454b57', hmar: '#3b3247', morok: '#55303f', dark: '#0b0b0d' };
+  const innerTag = html => (String(html || '').match(/<div\b[^>]*class="scene-inner"[^>]*>/) || [''])[0];
+  const moodOfHtml = html => ((innerTag(html).match(/\bdata-mood="([^"]*)"/) || [])[1] || '');
+  function moodStrip(f, box) {
+    const list = f.ep && window.NPMood ? epScenes(f.ep) : null;
+    if (!list || !list.length) { box.hidden = true; return; }
+    const h = list.map((sc, i) => {
+      const html = String(sc.html || ''), v = moodOfHtml(html), id = (v.split('|')[0] || 'mgla'), tag = innerTag(html);
+      const body = html.slice(tag.length), ticks = [];
+      const re = /\bdata-mood="([^"]*)"/g; let m;
+      while ((m = re.exec(body))) ticks.push('<i class="bd-mood-t' + (m[1] === '=' ? ' is-back' : '') + '" style="left:' + (m.index / Math.max(1, body.length) * 100).toFixed(1) + '%;--mt:' + (MOOD_TONE[m[1].split('|')[0]] || 'transparent') + '"></i>');
+      const name = (sc.title || 'сцена ' + (i + 1)).replace(/<[^>]*>/g, '');
+      return '<button type="button" class="bd-mood-s' + (v ? '' : ' is-def') + '" data-i="' + i + '" style="--mt:' + (MOOD_TONE[id] || MOOD_TONE.mgla) + '" title="' + esc(name + ' — мгла: ' + (window.NPMood.label ? NPMood.label(v || 'mgla') : id) + (ticks.length ? ', внутри размечено мест: ' + ticks.length : '')) + '">' + ticks.join('') + '</button>';
+    }).join('');
+    const key = f.ep + '|' + h;
+    if (box.dataset.k !== key) { box.innerHTML = '<span class="bd-mood-l">мгла</span><div class="bd-mood-row">' + h + '</div>'; box.dataset.k = key; box.dataset.ep = f.ep; }
+    box.hidden = false;
+  }
+  document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.bd-mood')) e.stopPropagation(); }, true);
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.bd-mood-s');
+    if (!b || !window.NPMood || !NPMood.pick) return;
+    e.stopPropagation();
+    const ep = +b.closest('.bd-mood').dataset.ep, i = +b.dataset.i, list = epScenes(ep);
+    if (!list || !list[i]) return;
+    const r = b.getBoundingClientRect();
+    NPMood.pick(r.left, r.bottom + 6, 'Мгла сцены', moodOfHtml(list[i].html) || 'mgla', v => {
+      editScenes(ep, data => {
+        const sc = data[i]; if (!sc) return;
+        const tag = innerTag(sc.html); if (!tag) return;
+        let t = tag.replace(/\s*\bdata-mood="[^"]*"/, '');
+        if (v && v !== '=') t = t.replace(/>$/, ' data-mood="' + v + '">');
+        sc.html = sc.html.replace(tag, t);
+      });
+      render && render();
+    });
+  }, true);
 
   function cardNode(c) {
     let n = nodes.get(c.id);
