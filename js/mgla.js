@@ -91,7 +91,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float k = rate*(.25 + 1.6*n*n), k2 = rate*1.35*(.3 + 1.5*m*m);
         c.x = max(0., c.x - dt*k*(.35 + c.x)); c.y = max(0., c.y - dt*k2*(.35 + c.y));
         float z = cd.z, o = fbm(vec3(q*1.8-4.4, time*.04))*.5+.5;
-        z = max(0., z - dt*rate*.9*(.3 + 1.5*o*o)*(.35 + z));
+        z = max(0., z - dt*rate*.15*(.3 + 1.5*o*o)*(.35 + z));
         gl_FragColor = vec4(c,z,1.); }`,
     curl: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity;
       void main(){ float L=texture2D(uVelocity,vL).y, R=texture2D(uVelocity,vR).y, T=texture2D(uVelocity,vT).x, B=texture2D(uVelocity,vB).x; gl_FragColor = vec4(.5*(R-L-T+B),0.,0.,1.); }`,
@@ -146,7 +146,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         gl_FragColor = opaque > .5 ? vec4(C + bgc*(1.-min(A,1.)), 1.) : vec4(C, A); }`,
     // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
     // верхняя мгла — поверх текста: выползает с краёв (sides: лево, право, верх, низ), курсор её разгоняет (канал z)
-    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep, lt; uniform vec4 sides; ${NOISE}
+    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep, lt; uniform vec4 sides, col, gap; ${NOISE}
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
         vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
@@ -158,6 +158,14 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float cover = 1. - smoothstep(depth - .16, depth + .03, dist + (d-.5)*.1);
         float c = texture2D(uDye, vUv + w*.012).z;
         float a = cover*(1. - smoothstep(.12, 1.2, c*(.78+.45*d)));
+        // столбец текста бережём: на него можно зайти лишь чуть — справа и у верхнего и нижнего краёв экрана
+        // (col — его края в долях экрана: лево, низ, право, верх; gap — сколько можно зайти: справа, сверху, снизу)
+        if (col.z > col.x) {
+          vec2 e = vec2(.012, .02);
+          float inX = smoothstep(col.x - e.x, col.x + e.x, vUv.x) * (1. - smoothstep(col.z - gap.x - e.x, col.z - gap.x + e.x, vUv.x));
+          float inY = smoothstep(gap.z - e.y, gap.z + e.y, vUv.y) * (1. - smoothstep(1. - gap.y - e.y, 1. - gap.y + e.y, vUv.y));
+          a *= 1. - inX*inY;
+        }
         float smoke = .04*smoothstep(.25,.95,d)*(1.-a*a) + .01*d;
         // в светлой теме над текстом — лёгкая молочная дымка, читать не мешает
         vec3 col = mix(vec3(smoke), vec3(.975,.97,.958) - .04*d, lt);
@@ -348,13 +356,23 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const SIDE_SETS = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [0, 1, 0, 1], [1, 0, 1, 0], [1, 1, 0, 0], [0, 1, 1, 0]];
   const sides = SIDE_SETS[Math.floor(Math.random() * SIDE_SETS.length)];
   // глубина — в долях ширины (с боков) или высоты (сверху, снизу): заходит до текста
-  const DEPTH = 0.4 + Math.random() * 0.12, T0 = performance.now(), WAIT = 6000 + Math.random() * 4000;
-  let topOn = false;
+  const DEPTH = 0.4 + Math.random() * 0.12; let T0 = performance.now(); const WAIT = 6000 + Math.random() * 4000;
+  let topOn = false, COL = null, colAge = 0;
+  // где на экране столбец текста — его верхняя тьма почти не трогает
+  const COL_SEL = { body: '#scene-container .scene-page.current .scene-inner', music: '#music .mu-view > article', 'works-screen': '#works-screen .ws-list', 'title-screen': '#title-screen .title-block' };
+  function column() {
+    const key = !curHost ? '' : curHost === document.body ? 'body' : curHost.id;
+    const el = COL_SEL[key] && document.querySelector(COL_SEL[key]);
+    if (!el) return [0, 0, 0, 0];
+    const r = el.getBoundingClientRect();
+    if (!r.width) return [0, 0, 0, 0];
+    return [Math.max(0, r.left - 12) / innerWidth, 0, Math.min(innerWidth, r.right + 12) / innerWidth, 1];
+  }
   function creepNow(now) {
     const t = (now - pausedTotal - (frozen ? now - frozenAt : 0) - T0 - WAIT) / 1000;
     if (t <= 0) return 0;
-    // очень медленно: за минуту — около трети пути, за три — почти вся глубина
-    return DEPTH * (1 - Math.exp(-t / 75)) * (1 + 0.05 * Math.sin(t * 0.09));
+    // очень медленно: заметно — через несколько минут, почти вся глубина — минут через пятнадцать
+    return DEPTH * (1 - Math.exp(-t / 450)) * (1 + 0.05 * Math.sin(t * 0.015));
   }
   function render() {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -365,7 +383,10 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       if (top.width !== canvas.width || top.height !== canvas.height) { top.width = canvas.width; top.height = canvas.height; }
       gl.clear(gl.COLOR_BUFFER_BIT);
       use(P.top); gl.uniform1i(P.top.u.uDye, bind(0, dye.a)); gl.uniform1f(P.top.u.time, time); gl.uniform1f(P.top.u.aspect, innerWidth / innerHeight);
-      gl.uniform1f(P.top.u.creep, cr); gl.uniform1f(P.top.u.lt, LT); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
+      gl.uniform1f(P.top.u.creep, cr); gl.uniform1f(P.top.u.lt, LT);
+      if (++colAge >= 10 || !COL) { colAge = 0; COL = column(); }
+      gl.uniform4f(P.top.u.col, COL[0], COL[1], COL[2], COL[3]);
+      gl.uniform4f(P.top.u.gap, 48 / innerWidth, 0.07, 0.07, 0); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
       blit(null);
       tctx.clearRect(0, 0, top.width, top.height);
       tctx.drawImage(canvas, 0, 0);
@@ -623,5 +644,5 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   render();
   setInterval(place, 400);
   new MutationObserver(() => { readBg(); place(); if (frozen) still(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  window.NPMgla = { place };
+  window.NPMgla = { place, skip: ms => { T0 -= ms; } }; // skip — перемотать верхнюю тьму (для проверки)
 })();
