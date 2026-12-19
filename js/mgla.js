@@ -67,7 +67,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         vec2 o = dyeTx*mix(2., 11., bl);
         vec2 ub = vUv + w*.03;
         float cy = (texture2D(uDye, ub).y*2. + texture2D(uDye, ub+o).y + texture2D(uDye, ub-o).y + texture2D(uDye, ub+vec2(o.x,-o.y)).y + texture2D(uDye, ub+vec2(-o.x,o.y)).y)/6.;
-        aF = 1. - smoothstep(.22, 1.05, cx*(.55+.9*d));
+        aF = 1. - smoothstep(.12, 1.2, cx*(.78+.45*d));
         aB = (1. - smoothstep(.15 - .1*bl, 1. + .25*bl, cy*(.6+.8*d2))) * .78;
       }`;
   const FS = {
@@ -79,13 +79,18 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       void main(){ ${linear ? 'vec2 v = texture2D(uVelocity,vUv).xy; vec4 r = texture2D(uSource,vUv - dt*v*texel); r.y = texture2D(uSource,vUv - dt*lag*v*texel).y;' : 'vec2 v = bil(uVelocity,vUv,texel).xy; vec4 r = bil(uSource,vUv - dt*v*texel,dyeTexel); r.y = bil(uSource,vUv - dt*lag*v*texel,dyeTexel).y;'}
         gl_FragColor = r/(1.+dissipation*dt); }`,
     // просвет гаснет неровно: где-то тьма возвращается быстрее, где-то медленнее — и это место плывёт
-    regrow: `precision highp float; varying vec2 vUv; uniform sampler2D uTex; uniform float dt, time, aspect, rate; ${NOISE}
-      void main(){ vec2 c = texture2D(uTex,vUv).xy; vec2 q = vUv*vec2(aspect,1.);
+    regrow: `precision highp float; varying vec2 vUv; uniform sampler2D uTex; uniform float dt, time, aspect, rate; uniform vec2 dtx; ${NOISE}
+      void main(){
+        // растекание: просвет расплывается в соседей, как чернила в воде — края сразу мягкие
+        vec4 c0 = texture2D(uTex,vUv);
+        vec4 nb = (texture2D(uTex,vUv+vec2(dtx.x,0.)) + texture2D(uTex,vUv-vec2(dtx.x,0.)) + texture2D(uTex,vUv+vec2(0.,dtx.y)) + texture2D(uTex,vUv-vec2(0.,dtx.y)))*.25;
+        vec4 cd = c0 + (nb - c0)*min(1., dt*9.);
+        vec2 c = cd.xy; vec2 q = vUv*vec2(aspect,1.);
         float n = fbm(vec3(q*2.2, time*.035))*.5+.5;
         float m = fbm(vec3(q*1.4+9.7, time*.05+4.))*.5+.5;
         float k = rate*(.25 + 1.6*n*n), k2 = rate*1.35*(.3 + 1.5*m*m);
         c.x = max(0., c.x - dt*k*(.35 + c.x)); c.y = max(0., c.y - dt*k2*(.35 + c.y));
-        float z = texture2D(uTex,vUv).z, o = fbm(vec3(q*1.8-4.4, time*.04))*.5+.5;
+        float z = cd.z, o = fbm(vec3(q*1.8-4.4, time*.04))*.5+.5;
         z = max(0., z - dt*rate*.9*(.3 + 1.5*o*o)*(.35 + z));
         gl_FragColor = vec4(c,z,1.); }`,
     curl: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity;
@@ -141,12 +146,12 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
         float d = fbm(vec3(q*3.4+w*1.6, time*.07))*.5+.5;
         float far = 9.;
-        float dist = min(min(mix(far, vUv.x*aspect, sides.x), mix(far, (1.-vUv.x)*aspect, sides.y)), min(mix(far, 1.-vUv.y, sides.z), mix(far, vUv.y, sides.w)));
+        float dist = min(min(mix(far, vUv.x, sides.x), mix(far, 1.-vUv.x, sides.y)), min(mix(far, (1.-vUv.y)*.8, sides.z), mix(far, vUv.y*.8, sides.w)));
         float b = fbm(vec3(q*1.3 + w, time*.05))*.5+.5;
         float depth = creep*(.55 + .9*b);
-        float cover = 1. - smoothstep(depth - .14, depth + .04, dist + (d-.5)*.16);
+        float cover = 1. - smoothstep(depth - .16, depth + .03, dist + (d-.5)*.1);
         float c = texture2D(uDye, vUv + w*.012).z;
-        float a = cover*(1. - smoothstep(.22, 1.05, c*(.55+.9*d)));
+        float a = cover*(1. - smoothstep(.12, 1.2, c*(.78+.45*d)));
         float smoke = .04*smoothstep(.25,.95,d)*(1.-a*a) + .01*d;
         gl_FragColor = vec4(vec3(smoke)*a, a); }`,
     // где сейчас чисто (R: 1 — ни одного слоя мглы) и куда течёт (G,B: скорость) — маленькой картинкой
@@ -280,7 +285,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss); gl.uniform1f(P.advect.u.lag, 0.55);
     blit(dye.b); dye.swap();
     // тьма возвращается
-    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow);
+    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.6, dye.a.tx[1] * 1.6);
     blit(dye.b); dye.swap();
   }
   function splat(x, y, dx, dy, amount, r) {
@@ -333,12 +338,13 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const tctx = top.getContext('2d');
   const SIDE_SETS = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [0, 1, 0, 1], [1, 0, 1, 0], [1, 1, 0, 0], [0, 1, 1, 0]];
   const sides = SIDE_SETS[Math.floor(Math.random() * SIDE_SETS.length)];
-  const DEPTH = 0.45 + Math.random() * 0.25, T0 = performance.now(), WAIT = 5000 + Math.random() * 4000;
+  // глубина — в долях ширины (с боков) или высоты (сверху, снизу): заходит до текста
+  const DEPTH = 0.4 + Math.random() * 0.12, T0 = performance.now(), WAIT = 3500 + Math.random() * 2500;
   let topOn = false;
   function creepNow(now) {
     const t = (now - T0 - WAIT) / 1000;
     if (t <= 0) return 0;
-    return DEPTH * (1 - Math.exp(-t / 22)) * (1 + 0.06 * Math.sin(t * 0.21));
+    return DEPTH * (1 - Math.exp(-t / 14)) * (1 + 0.06 * Math.sin(t * 0.21));
   }
   function render() {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
