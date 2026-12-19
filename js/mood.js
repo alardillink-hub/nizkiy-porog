@@ -12,7 +12,7 @@
     { id: 'morok', name: 'Морок', p: { dens: 1.1, ret: 2, resist: 0.8, unrest: 2.4, top: 1.1, dust: 0.9, ash: 1.8 } },
     { id: 'dark',  name: 'Тьма',  p: { dens: 1.7, ret: 4, resist: 3, unrest: 0.6, top: 1.6, dust: 0.3, ash: 0.6 } }
   ];
-  const TUNE = [['dens', 'Густота', 0.3, 2], ['ret', 'Возврат', 0.3, 5], ['resist', 'Упрямство', 0.4, 4], ['unrest', 'Беспокойство', 0.2, 3]];
+  const TUNE = [['dens', 'Густота', 0.3, 2, 'реже — гуще'], ['ret', 'Возврат', 0.3, 5, 'медленнее — быстрее затягивает'], ['resist', 'Упрямство', 0.4, 4, 'легко — трудно разогнать курсором'], ['unrest', 'Беспокойство', 0.2, 3, 'стоит — клубится и рвётся']];
   const byId = id => PRESETS.find(x => x.id === id);
   function parse(v) {
     if (!v || v === '=') return null;
@@ -22,6 +22,11 @@
   }
   const label = v => { if (!v || v === '=') return 'как в сцене'; const [id, t] = v.split('|'); return ((byId(id) || {}).name || id) + (t ? ' *' : ''); };
   const page = () => document.querySelector('#scene-container .scene-page.current');
+  // строки сцены: текст лежит в .block, а иногда прямо в .scene-inner — метка ставится на строку
+  const SKIP = '.scene-title, .rate-wrap, .bookmark-ribbon, .sd-mark, .bd-om, .a-note, canvas, .block';
+  const marksOf = inn => [...inn.querySelectorAll('[data-mood]')].filter(el => el !== inn);
+  const TONE = { clear: '#9aabbf', haze: '#6f7b8c', mgla: '#454b57', hmar: '#3b3247', morok: '#55303f', dark: '#0b0b0d' };
+  const toneOf = v => TONE[(v || 'mgla').split('|')[0]] || TONE.mgla;
   const inner = pg => pg && pg.querySelector(':scope > .scene-inner');
 
   // ── Читатель: какой характер сейчас ──
@@ -31,7 +36,7 @@
     if (!inn) return '';
     let v = inn.dataset.mood || '';
     const mid = innerHeight * 0.55;
-    for (const b of inn.querySelectorAll(':scope > [data-mood]')) {
+    for (const b of marksOf(inn)) {
       if (b.getBoundingClientRect().top > mid) break;
       v = b.dataset.mood === '=' ? (inn.dataset.mood || '') : b.dataset.mood;
     }
@@ -62,11 +67,11 @@
     const [id, tune] = (value || '').split('|');
     const base = byId(id) ? byId(id).p : PRESETS[2].p, cur = parse(value) || base;
     pop.innerHTML = '<div class="mp-h">' + title + '</div><div class="mp-list">' +
-      (canInherit ? '<button type="button" data-v="=" class="' + (!value || value === '=' ? 'on' : '') + '">как в сцене</button>' : '') +
-      PRESETS.map(pr => '<button type="button" data-v="' + pr.id + '" class="' + (pr.id === id ? 'on' : '') + '">' + pr.name + '</button>').join('') +
+      (canInherit ? '<button type="button" data-v="=" class="' + (!value || value === '=' ? 'on' : '') + '">как в сцене' + (canInherit !== true ? ' · ' + label(canInherit) : '') + '</button>' : '') +
+      PRESETS.map(pr => '<button type="button" data-v="' + pr.id + '" class="' + (pr.id === id ? 'on' : '') + '" style="--mt:' + TONE[pr.id] + '"><i></i>' + pr.name + '</button>').join('') +
       '</div><details class="mp-tune"' + (tune ? ' open' : '') + '><summary>тонкая настройка</summary>' +
-      TUNE.map(([k, n, a, b]) => '<label><span>' + n + '</span><input type="range" min="' + a + '" max="' + b + '" step="0.05" data-k="' + k + '" value="' + cur[k] + '"></label>').join('') +
-      '</details>' + (value ? '<button type="button" class="mp-del" data-v="">убрать метку</button>' : '');
+      TUNE.map(([k, n, a, b, hint]) => '<label title="' + hint + '"><span>' + n + '</span><input type="range" min="' + a + '" max="' + b + '" step="0.05" data-k="' + k + '" value="' + cur[k] + '" aria-describedby="mp-h-' + k + '"><output>×' + (+cur[k]).toFixed(1) + '</output><small id="mp-h-' + k + '">' + hint + '</small></label>').join('') +
+      '<p class="mp-note">1 — как у обычной мглы. Щелчок по характеру сбрасывает ползунки к нему.</p></details>' + (value ? '<button type="button" class="mp-del" data-v="">убрать метку</button>' : '');
     pop.hidden = false;
     const w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px';
@@ -80,6 +85,7 @@
     if (!b || !popApply) return;
     popApply(b.dataset.v); closePop();
   });
+  pop.addEventListener('input', e => { const r = e.target.closest('input[data-k]'); if (r) r.nextElementSibling.textContent = '×' + (+r.value).toFixed(1); });
   pop.addEventListener('change', e => {
     const r = e.target.closest('input[data-k]');
     if (!r || !popApply) return;
@@ -96,7 +102,7 @@
     if (b.classList.contains('scene-title') || b === inn) {
       openPop(x, y, 'Мгла всей сцены', inn.dataset.mood || 'mgla', (v, keep) => { setBlock(inn, v === '=' ? '' : v); save(pg); if (keep) reopen(); }, false);
     } else {
-      openPop(x, y, 'Мгла с этого места', b.dataset.mood || '', (v, keep) => { setBlock(b, v); save(pg); if (keep) reopen(); }, true);
+      openPop(x, y, 'Мгла с этой строки', b.dataset.mood || '', (v, keep) => { setBlock(b, v); save(pg); if (keep) reopen(); }, inn.dataset.mood || 'mgla');
     }
     // ползунки: окно остаётся открытым — значение пишется на каждое изменение
     function reopen() { const r = pop.getBoundingClientRect(); const open = pop.querySelector('details')?.open; editBlock(b, r.left, r.top); if (open) pop.querySelector('details').open = true; }
@@ -109,8 +115,18 @@
   document.body.appendChild(gut);
   let gutFor = null;
   const GX = 92; // от левого края текста: левее кнопки вставки, чтобы не наслаивались
-  const isPara = b => b && b.nodeType === 1 && !b.matches('.rate-wrap, .bookmark-ribbon, .sd-mark, .bd-om, .a-note, canvas');
-  const blockOf = t => { const inn = t && t.closest && t.closest('.scene-page.current > .scene-inner'); if (!inn) return null; let b = t; while (b && b.parentElement !== inn) b = b.parentElement; return isPara(b) ? b : null; };
+  const isPara = b => b && b.nodeType === 1 && (b.classList.contains('scene-title') || !b.matches(SKIP));
+  const blockOf = t => {
+    const inn = t && t.closest && t.closest('.scene-page.current > .scene-inner'); if (!inn) return null;
+    let b = t.nodeType === 1 ? t : t.parentElement;
+    while (b && b.parentElement !== inn && !(b.parentElement && b.parentElement.classList.contains('block') && b.parentElement.parentElement === inn)) b = b.parentElement;
+    return isPara(b) ? b : null;
+  };
+  // следующая строка после данной (через границу .block)
+  function nextPara(el) {
+    const inn = el.closest('.scene-inner'), all = [...inn.querySelectorAll(':scope > *, :scope > .block > *')].filter(isPara);
+    const i = all.indexOf(el); return i >= 0 ? all[i + 1] || null : null;
+  }
   document.addEventListener('mouseover', e => {
     if (!isEd() || gut.contains(e.target)) return;
     const b = blockOf(e.target); if (!b) return;
@@ -129,16 +145,17 @@
     if (!isEd()) { if (layer.firstChild) { layer.textContent = ''; layer._h = ''; } gut.hidden = true; return; }
     const pg = page(), inn = inner(pg);
     if (!inn) { layer.textContent = ''; layer._h = ''; return; }
-    const ir = inn.getBoundingClientRect(), marks = [...inn.querySelectorAll(':scope > [data-mood]')];
+    const ir = inn.getBoundingClientRect(), marks = marksOf(inn);
     const end = (inn.querySelector(':scope > .rate-wrap') || inn).getBoundingClientRect();
     let h = '';
     const title = inn.querySelector(':scope > .scene-title');
-    if (inn.dataset.mood && title) { const tr = title.getBoundingClientRect(); h += '<button type="button" class="mm-tag mm-scene" data-i="-1" style="left:' + (ir.left - GX + 26) + 'px;top:' + (tr.top + 4) + 'px">сцена: ' + label(inn.dataset.mood) + '</button>'; }
+    if (title) { const tr = title.getBoundingClientRect(), v = inn.dataset.mood || 'mgla'; h += '<button type="button" class="mm-tag mm-scene' + (inn.dataset.mood ? '' : ' is-def') + '" data-i="-1" title="Мгла всей сцены — щёлкните, чтобы сменить" style="--mt:' + toneOf(v) + ';left:' + (ir.left - GX + 26) + 'px;top:' + (tr.top + 4) + 'px"><i></i>сцена: ' + label(v) + '</button>'; }
     marks.forEach((b, i) => {
       const r = b.getBoundingClientRect(), nx = marks[i + 1], bot = nx ? nx.getBoundingClientRect().top - 4 : (inn.querySelector(':scope > .rate-wrap') ? end.top - 6 : end.bottom);
       const v = b.dataset.mood;
       if (v !== '=') h += '<div class="mm-br" style="left:' + (ir.left - GX + 34) + 'px;top:' + r.top + 'px;height:' + Math.max(12, bot - r.top) + 'px"></div>';
-      h += '<button type="button" class="mm-tag' + (v === '=' ? ' is-back' : '') + '" data-i="' + i + '" style="left:' + (ir.left - GX + 26) + 'px;top:' + (r.top + 2) + 'px">' + label(v) + '</button>';
+      const sv = v === '=' ? (inn.dataset.mood || 'mgla') : v;
+      h += '<button type="button" class="mm-tag' + (v === '=' ? ' is-back' : '') + '" data-i="' + i + '" title="' + (v === '=' ? 'Отсюда снова мгла сцены' : 'Мгла с этой строки') + ' — щёлкните, чтобы сменить" style="--mt:' + toneOf(sv) + ';left:' + (ir.left - GX + 26) + 'px;top:' + (r.top + 2) + 'px"><i></i>' + (v === '=' ? '↩ ' : '') + label(v) + '</button>';
     });
     if (h !== layer._h) { layer._h = h; layer.innerHTML = h; } // без лишней перерисовки: щелчок по подписи не теряется
   }
@@ -148,7 +165,7 @@
     const t = e.target.closest('.mm-tag'); if (!t) return;
     e.stopPropagation();
     const inn = inner(page()); if (!inn) return;
-    const i = +t.dataset.i, b = i < 0 ? inn.querySelector(':scope > .scene-title') : inn.querySelectorAll(':scope > [data-mood]')[i];
+    const i = +t.dataset.i, b = i < 0 ? (inn.querySelector(':scope > .scene-title') || inn) : marksOf(inn)[i];
     const r = t.getBoundingClientRect();
     if (b) editBlock(b, r.right + 6, r.top);
   });
@@ -173,9 +190,7 @@
         if (a.classList.contains('scene-title')) return;
         setBlock(a, v === '=' ? '' : v);
         // после куска — снова как в сцене (если там своей метки нет)
-        let nx = z.nextElementSibling;
-        while (nx && !isPara(nx)) nx = nx.nextElementSibling;
-        if (nx && nx.matches('.rate-wrap')) nx = null;
+        const nx = nextPara(z);
         if (nx && !nx.dataset.mood && v && v !== '=') nx.dataset.mood = '=';
         tb.style.display = 'none';
         save(pg);
