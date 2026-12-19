@@ -4219,6 +4219,7 @@ html:not(.mgla-ok) #mgla-btn { display: none !important; }
 #mgla-btn[aria-pressed="true"] { color: var(--accent); }
 #mgla-btn[aria-pressed="true"] .i-frozen { display: inline; }
 #mgla-dust { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
+#mgla-world { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: -1; }
 #mgla-top { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 29; }
 
 /* ── Завеса между экранами (js/veil.js): дым поверх всего, кроме зерна ── */
@@ -4327,3 +4328,30 @@ html[data-theme="light"] .mu-after { border-top-color: rgba(0, 0, 0, 0.1); }
 /* обсуждения и окно письма — поверх страницы музыки */
 html.music-mode #comment-panel, html.music-mode #footnote-editor { z-index: 125; }
 html.music-mode #sel-menu { z-index: 126 !important; }
+
+/* ── Обложка-стекло (js/shatter.js) ── */
+.mu-stage--small .mu-sleeve--small:has(img.mu-cover) { cursor: pointer; }
+/* пока бегут трещины — наклон и глубина уходят, обложка ложится ровно */
+.mu-sleeve--small.mu-3d.is-cracking { transform: none !important; transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.mu-sleeve--small.mu-3d.is-cracking > .mu-cover { transform: none; transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.mu-sleeve--small.mu-3d.is-cracking > .mu-glare { opacity: 0; transition: opacity 0.2s; }
+.mu-sleeve--small.mu-3d.is-healing, .mu-sleeve--small.mu-3d.is-healing > .mu-cover { transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+.mu-stage--small.is-shattered .mu-sleeve--small { visibility: hidden; }
+.sh-cracks { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.sh-cracks path {
+  fill: none; stroke: rgba(236, 242, 250, 0.62); stroke-width: 0.7; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 1; animation: sh-crack 0.14s cubic-bezier(0.3, 0.6, 0.4, 1) forwards;
+  filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.45));
+}
+@keyframes sh-crack { to { stroke-dashoffset: 0; } }
+.sh-cracks--free { position: fixed; inset: auto; z-index: 3; transition: opacity 0.5s ease; }
+.sh-cracks--free path { stroke-dashoffset: 0; }
+.sh-cracks--free.is-fading { opacity: 0; }
+#sh-world { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.sh-piece { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.55)); }
+.sh-piece.is-home { filter: none; }
+.sh-glass { position: absolute; inset: 0; border-radius: 3px; background-size: cover; background-position: center; }
+/* на месте швов — тонкое золото, как в кинцуги */
+.sh-seams { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; pointer-events: none; transform: translateZ(14.5px); }
+.sh-seams path { fill: none; stroke: #d9b45a; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.2px rgba(255, 210, 120, 0.55)); }
+html.sh-hover, html.sh-hover * { cursor: pointer !important; }

@@ -425,6 +425,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   // Мелкие резкие пылинки видны только в просветах — там, где курсор разогнал тьму; крупные размытые
   // пятна не в фокусе плавают везде, едва заметно. На экране выбора проекта пылинки ярче в луче
   // проектора. Ближние уходят за курсором сильнее (глубина). Свой холст поверх мглы, под текстом.
+  const world = document.createElement('div');
+  world.id = 'mgla-world'; world.setAttribute('aria-hidden', 'true');
   const dust = document.createElement('canvas');
   dust.id = 'mgla-dust'; dust.setAttribute('aria-hidden', 'true');
   const dctx = dust.getContext('2d');
@@ -565,7 +567,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     if (frozen && h && h !== curHost) requestAnimationFrame(still);
     curHost = h;
     document.documentElement.classList.toggle('mgla-on', !!h);
-    if (!h) { if (canvas.parentNode) canvas.remove(); if (dust.parentNode) dust.remove(); if (top.parentNode) top.remove(); on = false; return; }
+    if (!h) { if (canvas.parentNode) canvas.remove(); if (dust.parentNode) dust.remove(); if (top.parentNode) top.remove(); if (world.parentNode) world.remove(); on = false; return; }
     // у музыки свой фон (.mu-bg) — мгла ложится сразу над ним, под страницей альбома
     const bgEl = h.querySelector(':scope > .mu-bg');
     // переставляем только при смене экрана: лишние перестановки сбивали бы выделение и курсор в тексте
@@ -573,6 +575,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     else { if (canvas.parentNode !== h) h.appendChild(canvas); canvas.style.zIndex = '-1'; }
     if (dust.parentNode !== h || canvas.nextSibling !== dust) canvas.after(dust);
     dust.style.zIndex = canvas.style.zIndex;
+    if (world.parentNode !== h || dust.nextSibling !== world) dust.after(world);
+    world.style.zIndex = canvas.style.zIndex;
     // верхняя — последним ребёнком того же экрана: поверх его текста; на страницах сценария — под кнопками,
     // закладкой и панелями (у них z от 30)
     if (top.parentNode !== h || h.lastElementChild !== top) h.appendChild(top);
@@ -644,5 +648,13 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   render();
   setInterval(place, 400);
   new MutationObserver(() => { readBg(); place(); if (frozen) still(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-  window.NPMgla = { place, skip: ms => { T0 -= ms; } }; // skip — перемотать верхнюю тьму (для проверки)
+  // предмет в мгле раздвигает её на ходу: x, y — точка экрана, vx, vy — пикселей за кадр, r — радиус в пикселях
+  function stir(x, y, vx, vy, amt, rpx) {
+    if (frozen || !on) return;
+    const nx = x / innerWidth, ny = 1 - y / innerHeight;
+    const k = (rpx || 30) / innerHeight, r = Math.max(0.01, k * k * 100); // радиус мазка в тех же единицах, что у курсора
+    pending.push([nx, ny, vx / innerWidth * 60 * 18, -vy / innerHeight * 60 * 18, amt, r]);
+    lastInput = performance.now(); wake();
+  }
+  window.NPMgla = { place, skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
 })();
