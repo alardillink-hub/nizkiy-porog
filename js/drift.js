@@ -90,7 +90,7 @@
       const l = lines[i];
       const keep = step(l, dt) && S && !S.hidden;
       if (!keep) { l.el.remove(); lines.splice(i, 1); continue; }
-      l.el.style.transform = 'translate(' + (l.x - 1).toFixed(2) + 'px,' + (l.y - l.h / 2).toFixed(2) + 'px) rotate(' + l.a.toFixed(4) + 'rad)';
+      l.el.style.transform = 'translate(' + (l.x - 0.5).toFixed(2) + 'px,' + (l.y - l.h / 2).toFixed(2) + 'px) rotate(' + l.a.toFixed(4) + 'rad)';
     }
     if (S && S.hidden) target = null;
     if (lines.length) raf = requestAnimationFrame(frame); else last = 0;

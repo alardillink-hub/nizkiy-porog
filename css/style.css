@@ -4443,5 +4443,5 @@ body:not(.editor-mode) #mood-gut { display: none; }
 /* свой шрифт названия проекта на экране выбора */
 .ws-item[data-font] .ws-nw { font-family: var(--wf); }
 /* черта у названия в центре: приплывает течением (js/drift.js) */
-.ws-drift { position: fixed; left: 0; top: 0; width: 2px; border-radius: 1px; background: #ece9e2; pointer-events: none; z-index: 900; will-change: transform; transform-origin: 50% 50%; box-shadow: 0 0 6px rgba(236, 233, 226, 0.25); }
-html[data-theme="light"] .ws-drift { background: #2a2826; box-shadow: none; }
+.ws-drift { position: fixed; left: 0; top: 0; width: 1px; background: var(--text-dim, #8a8a8a); opacity: 0.85; pointer-events: none; z-index: 900; will-change: transform; transform-origin: 50% 50%; }
+
