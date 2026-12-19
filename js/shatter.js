@@ -188,7 +188,8 @@
       st.pieces.push({
         el, poly, c, a, small, x: r.left, y: r.top, W, H,
         vx: dir[0] / dl * sp, vy: dir[1] / dl * sp, rot: 0, vr: rnd(-0.6, 0.6) * (0.4 + small),
-        s: 1, state: 'free', free: performance.now(), sink: 0, stirAge: 0, hx: 0, hy: 0
+        s: 1, state: 'free', free: performance.now(), sink: 0, stirAge: 0, hx: 0, hy: 0,
+        dz: 0, tx: 0, ty: 0, dp: [rnd(0, 6.28), rnd(0, 6.28), rnd(0, 6.28), rnd(0, 6.28)], df: rnd(0.6, 1.4)
       });
       paint(st.pieces[st.pieces.length - 1]);
     });
@@ -200,13 +201,21 @@
   }
 
   // ── Движение ──
+  // глубина: dz от −1 (ушёл вглубь — меньше, темнее, мутнее) до +1 (выплыл вперёд — крупнее, ярче, тень дальше)
+  const scaleOf = p => p.s * (1 - 0.22 * p.sink) * (1 + 0.2 * (p.dz || 0));
   function paint(p) {
-    const sk = p.sink, sc = p.s * (1 - 0.22 * sk);
-    p.el.style.transform = 'translate(' + p.x.toFixed(2) + 'px,' + p.y.toFixed(2) + 'px) rotate(' + p.rot.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
-    if (sk > 0.001) {
-      p.el.style.opacity = (1 - 0.92 * sk).toFixed(3);
-      p.el.style.filter = 'blur(' + (sk * 5).toFixed(2) + 'px) brightness(' + (1 - 0.7 * sk).toFixed(3) + ')';
-    } else if (p.el.style.opacity) { p.el.style.opacity = ''; p.el.style.filter = ''; }
+    const sk = p.sink, dz = p.dz || 0, sc = scaleOf(p);
+    p.el.style.transform = 'translate(' + p.x.toFixed(2) + 'px,' + p.y.toFixed(2) + 'px) perspective(700px) rotateX(' + (p.tx || 0).toFixed(2) + 'deg) rotateY(' + (p.ty || 0).toFixed(2) + 'deg) rotate(' + p.rot.toFixed(2) + 'deg) scale(' + sc.toFixed(4) + ')';
+    if (p.state === 'home') { if (p.el.style.filter) { p.el.style.filter = ''; p.el.style.opacity = ''; p.el.style.zIndex = ''; } return; }
+    const deep = Math.max(0, -dz), lift = Math.max(0, dz);
+    // свет на грани зависит и от наклона: повёрнутый к нам кусок ловит небо, отвернувшийся — гаснет
+    const lit = 1 + 0.12 * dz - 0.006 * Math.abs(p.tx || 0) + 0.004 * (p.ty || 0);
+    const b = (1 - 0.7 * sk) * (1 - 0.45 * deep) * lit;
+    const bl = sk * 5 + deep * 1.6;
+    p.el.style.filter = 'brightness(' + b.toFixed(3) + ')' + (bl > 0.05 ? ' blur(' + bl.toFixed(2) + 'px)' : '') +
+      ' drop-shadow(0 ' + (5 + 12 * lift).toFixed(1) + 'px ' + (8 + 14 * lift).toFixed(1) + 'px rgba(0,0,0,' + (0.4 + 0.25 * lift).toFixed(2) + '))';
+    p.el.style.opacity = sk > 0.001 ? (1 - 0.92 * sk).toFixed(3) : '';
+    p.el.style.zIndex = String(Math.round((dz + 1) * 10));
   }
   let raf = 0, last = 0;
   const kick = () => { if (!raf) { last = 0; raf = requestAnimationFrame(tick); } };
@@ -237,8 +246,9 @@
           p.vr += (k * (0 - p.rot) - z * p.vr) * dt;
           p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
           p.sink = Math.max(0, p.sink - 0.03 * dt);
-          if (Math.hypot(home.left - p.x, home.top - p.y) < 0.4 && Math.abs(p.rot) < 0.15 && Math.hypot(p.vx, p.vy) < 0.15) {
-            p.state = 'home'; p.x = home.left; p.y = home.top; p.rot = 0; p.vx = p.vy = p.vr = 0; p.sink = 0; p.el.classList.add('is-home');
+          const e = Math.min(1, 0.06 * dt); p.dz -= p.dz * e; p.tx -= p.tx * e; p.ty -= p.ty * e;
+          if (Math.hypot(home.left - p.x, home.top - p.y) < 0.4 && Math.abs(p.rot) < 0.15 && Math.hypot(p.vx, p.vy) < 0.15 && Math.abs(p.tx) + Math.abs(p.ty) < 0.6) {
+            p.state = 'home'; p.x = home.left; p.y = home.top; p.rot = 0; p.dz = p.tx = p.ty = 0; p.vx = p.vy = p.vr = 0; p.sink = 0; p.el.classList.add('is-home');
           }
         } else if (p.state === 'going') {
           p.vx *= 0.96; p.vy *= 0.96; p.x += p.vx * dt; p.y += p.vy * dt; // места нет на экране — замирает
@@ -254,6 +264,12 @@
           if (cy < m + 30) p.vy += (m + 30 - cy) * 0.002 * dt; if (cy > innerHeight - m) p.vy -= (cy - innerHeight + m) * 0.002 * dt;
           p.x += p.vx * dt; p.y += p.vy * dt;
           p.vr *= 1 - 0.004 * dt; p.rot += p.vr * dt * 0.6;
+          // уходит вглубь и выплывает: медленные несоизмеримые волны, у каждого куска своя
+          const T = now / 1000 * p.df, dzT = 0.75 * Math.sin(T * 0.11 + p.dp[0]) + 0.35 * Math.sin(T * 0.047 + p.dp[1]);
+          const g = Math.min(1, (now - p.free) / 2500); // после раскола — постепенно
+          p.dz += (Math.max(-1, Math.min(1, dzT)) * g - p.dz) * 0.02 * dt;
+          p.tx += ((38 * Math.sin(T * 0.13 + p.dp[2]) + 12 * Math.sin(T * 0.31 + p.dp[0])) * g - p.tx) * 0.02 * dt;
+          p.ty += ((42 * Math.sin(T * 0.1 + p.dp[3]) + 10 * Math.sin(T * 0.27 + p.dp[1])) * g - p.ty) * 0.02 * dt;
           // на ходу раздвигает тьму
           if ((p.stirAge += dt) > 4 && window.NPMgla && NPMgla.stir) {
             p.stirAge = 0;
@@ -300,7 +316,7 @@
         const p = st.pieces[i];
         if (p.state !== 'free' && p.state !== 'going') continue;
         // точка экрана → в координаты обложки до поворота и масштаба
-        const ox = p.c[0] * p.W, oy = p.c[1] * p.H, sc = p.s * (1 - 0.22 * p.sink);
+        const ox = p.c[0] * p.W, oy = p.c[1] * p.H, sc = scaleOf(p) * Math.max(0.5, Math.cos((p.tx || 0) * Math.PI / 180) * Math.cos((p.ty || 0) * Math.PI / 180) * 0.5 + 0.5);
         const dx = x - p.x - ox, dy = y - p.y - oy, a = -p.rot * Math.PI / 180;
         const lx = (dx * Math.cos(a) - dy * Math.sin(a)) / sc + ox, ly = (dx * Math.sin(a) + dy * Math.cos(a)) / sc + oy;
         if (inPoly([lx / p.W, ly / p.H], p.poly)) return { st, p };
@@ -334,7 +350,38 @@
   }, { passive: true });
 
   // страница песни перерисовалась — новая обложка тоже расколота или со швами
+  // ── Дыра на месте обложки: чёрная, с рваным краем, как у бумаги ──
+  // Лежит в той же объёмной обложке, но глубже самой картинки: пока обложка цела, её край чуть
+  // выглядывает при наклоне; когда обложка разбита — на её месте остаётся она.
+  function seeded(str) { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296; }
+  function holeSvg(id) {
+    const r = seeded('hole:' + id), pts = [];
+    // обходим квадрат по краю; край гуляет волной и мелкими зубцами
+    const N = 140, ph1 = r() * 6.28, ph2 = r() * 6.28;
+    for (let i = 0; i < N; i++) {
+      const t = i / N * 4, side = Math.floor(t), u = t - side;
+      const base = [[u, 0], [1, u], [1 - u, 1], [0, 1 - u]][side];
+      const nrm = [[0, -1], [1, 0], [0, 1], [-1, 0]][side];
+      const wave = 0.022 * Math.sin(t * 5.1 + ph1) + 0.014 * Math.sin(t * 13.7 + ph2);
+      const tooth = (r() - 0.35) * 0.022 + (r() < 0.07 ? r() * 0.03 : 0);
+      // наружу — не дальше, чем прячет объём обложки в покое: целая обложка закрывает дыру, пока её не наклонят
+      const o = Math.min(0.013, 0.002 + wave + tooth);
+      pts.push([base[0] + nrm[0] * o, base[1] + nrm[1] * o]);
+    }
+    const d = 'M' + pts.map(q => (q[0] * 100).toFixed(2) + ' ' + (q[1] * 100).toFixed(2)).join('L') + 'Z';
+    const uid = 'shh' + Math.floor(r() * 1e9);
+    return '<svg class="sh-hole" viewBox="-8 -8 116 116" preserveAspectRatio="none" aria-hidden="true">' +
+      '<defs><radialGradient id="' + uid + '" cx="50%" cy="48%" r="62%"><stop offset="0" stop-color="#000"/><stop offset=".7" stop-color="#030305"/><stop offset="1" stop-color="#0c0c10"/></radialGradient></defs>' +
+      '<path d="' + d + '" fill="url(#' + uid + ')" stroke="rgba(150,150,160,.16)" stroke-width=".5" vector-effect="non-scaling-stroke"/></svg>';
+  }
+  function holes() {
+    document.querySelectorAll('#music .mu-stage--small .mu-sleeve--small').forEach(sl => {
+      if (sl.querySelector('.sh-hole') || !sl.querySelector('img.mu-cover')) return;
+      sl.insertAdjacentHTML('afterbegin', holeSvg(sl.closest('.mu-stage').dataset.a || ''));
+    });
+  }
   function decorate() {
+    holes();
     states.forEach(st => {
       const stage = slotStage(st.id);
       if (!stage) return;
@@ -347,6 +394,7 @@
     const view = document.querySelector('#music .mu-view');
     if (!view) { setTimeout(watch, 500); return; }
     new MutationObserver(decorate).observe(view, { childList: true });
+    decorate();
   }
   watch();
   window.NPShatter = { states, _crack: crack, _svg: crackSvg, _seam: seamSvg };

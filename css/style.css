@@ -4336,7 +4336,10 @@ html.music-mode #sel-menu { z-index: 126 !important; }
 .mu-sleeve--small.mu-3d.is-cracking > .mu-cover { transform: none; transition: transform 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
 .mu-sleeve--small.mu-3d.is-cracking > .mu-glare { opacity: 0; transition: opacity 0.2s; }
 .mu-sleeve--small.mu-3d.is-healing, .mu-sleeve--small.mu-3d.is-healing > .mu-cover { transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
-.mu-stage--small.is-shattered .mu-sleeve--small { visibility: hidden; }
+.mu-stage--small.is-shattered .mu-sleeve--small > :not(.sh-hole) { visibility: hidden; }
+/* дыра на месте обложки — глубже картинки: при наклоне целой обложки её рваный край чуть выглядывает */
+.sh-hole { position: absolute; left: -8%; top: -8%; width: 116%; height: 116%; z-index: 1; pointer-events: none; overflow: visible; }
+.mu-stage--small.is-shattered .mu-sleeve--small { cursor: default; }
 .sh-cracks { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .sh-cracks g { filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.5)); }
 .sh-cracks path { fill: rgba(236, 242, 250, 0.66); stroke: none; }
@@ -4345,7 +4348,7 @@ html.music-mode #sel-menu { z-index: 126 !important; }
 .sh-cracks--free { position: fixed; inset: auto; z-index: 3; transition: opacity 0.5s ease; }
 .sh-cracks--free.is-fading { opacity: 0; }
 #sh-world { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-.sh-piece { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.55)); }
+.sh-piece { position: absolute; left: 0; top: 0; will-change: transform, filter; filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.55)); }
 .sh-piece.is-home { filter: none; }
 .sh-glass { position: absolute; inset: 0; border-radius: 3px; background-size: cover; background-position: center; }
 /* на месте швов — тонкое золото, как в кинцуги */
