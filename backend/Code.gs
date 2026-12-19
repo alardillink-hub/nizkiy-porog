@@ -1477,11 +1477,13 @@ function publicCatalog_(editor) {
     const access = w.id === MAIN_WORK ? 'password' : (w.access === 'password' ? 'password' : 'open');
     const type = w.type === 'music' ? 'music' : 'text';
     // черновик читателю — только название и пометка «скоро»
-    if (w.draft && !editor) return { id: w.id, name: w.name, kind: w.kind || '', type: type, access: access, draft: true, cover: '', reds: [] };
-    return { id: w.id, name: w.name, kind: w.kind || '', note: w.note || '', type: type, access: access, draft: !!w.draft,
+    if (w.draft && !editor) return { id: w.id, name: w.name, kind: w.kind || '', font: w.font || '', type: type, access: access, draft: true, cover: '', reds: [] };
+    return { id: w.id, name: w.name, kind: w.kind || '', font: w.font || '', note: w.note || '', type: type, access: access, draft: !!w.draft,
       cover: access === 'open' ? (w.cover || '') : '', reds: (w.reds || []).map(function (r) { return { id: r.id, name: r.name, draft: !!r.draft }; }) };
   });
 }
+// шрифт названия — только имя из списка сайта: латиница, цифры, дефис
+function cleanFont_(s) { s = String(s || '').toLowerCase(); return /^[a-z0-9-]{1,30}$/.test(s) ? s : ''; }
 function cleanName_(s, max) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max || 80); }
 function newId_(prefix, taken) {
   let id;
@@ -1513,10 +1515,10 @@ function catalogOp_(b) {
       if (access === 'password') { const er = setWorkPassword_(id, b.password); if (er) return { ok: false, error: er }; }
       if (b.type === 'music') {
         const file = redsFolder_().createFile(name + ' — альбомы.json', JSON.stringify({ albums: [], rev: 0 }), 'application/json').getId();
-        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40) || 'музыка', note: cleanName_(b.note, 160), type: 'music', access: access, file: file, reds: [], draft: b.draft !== false, createdAt: Date.now() });
+        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40) || 'музыка', font: cleanFont_(b.font), note: cleanName_(b.note, 160), type: 'music', access: access, file: file, reds: [], draft: b.draft !== false, createdAt: Date.now() });
         out.work = id;
       } else {
-        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), note: cleanName_(b.note, 160), type: 'text', access: access, draft: b.draft !== false, reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
+        c.works.push({ id: id, name: name, kind: cleanName_(b.kind, 40), font: cleanFont_(b.font), note: cleanName_(b.note, 160), type: 'text', access: access, draft: b.draft !== false, reds: [{ id: 'r1', name: 'Основная редакция', file: newRedFile_(id, 'Основная редакция', emptyEpisodes_()), createdAt: Date.now() }] });
         markDocDirty_(id + '/r1');
         out.work = id; out.red = 'r1';
       }
@@ -1525,6 +1527,7 @@ function catalogOp_(b) {
       if (!w) return { ok: false, error: 'Нет такого произведения' };
       if (b.name != null) { const n = cleanName_(b.name); if (!n) return { ok: false, error: 'Нужно название' }; w.name = n; }
       if (b.kind != null) w.kind = cleanName_(b.kind, 40);
+      if (b.font != null) w.font = cleanFont_(b.font);
       if (b.note != null) w.note = cleanName_(b.note, 160);
       if (b.access != null && w.id !== MAIN_WORK) {
         const access = b.access === 'password' ? 'password' : 'open';

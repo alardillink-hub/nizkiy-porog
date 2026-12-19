@@ -74,6 +74,15 @@
 
   // ── Экран выбора произведения ────────────────────────────
   const wantScreen = IS_HOME;
+  // шрифт названия на экране выбора: свои файлы в fonts/titles (сторонние шрифты закрыты политикой сайта)
+  const TITLE_FONTS = [{"g": "Пишмашинка, моно", "f": [["", "Courier Prime (как сейчас)"], ["ibm-plex-mono", "IBM Plex Mono"], ["pt-mono", "PT Mono"]]}, {"g": "Антиква", "f": [["playfair-display", "Playfair Display"], ["cormorant-garamond", "Cormorant Garamond"], ["pt-serif", "PT Serif"], ["lora", "Lora"]]}, {"g": "Гротески", "f": [["unbounded", "Unbounded"], ["manrope", "Manrope"], ["montserrat", "Montserrat"], ["rubik", "Rubik"]]}, {"g": "Декоративные", "f": [["ruslan-display", "Ruslan Display"], ["kurale", "Kurale"], ["underdog", "Underdog"], ["yeseva-one", "Yeseva One"], ["oranienbaum", "Oranienbaum"]]}];
+  const fontName = id => { for (const g of TITLE_FONTS) for (const f of g.f) if (f[0] === id) return f[1]; return ''; };
+  const fontCss = id => { const n = id && fontName(id); return n ? "'T " + n + "', var(--font-mono, monospace)" : ''; };
+  function fontField(cur) {
+    return '<label class="wf-f"><span>Шрифт названия</span><select name="font">' + TITLE_FONTS.map(g => '<optgroup label="' + g.g + '">' +
+      g.f.map(f => '<option value="' + f[0] + '"' + (f[0] === (cur || '') ? ' selected' : '') + (f[0] ? ' style="font-family:' + esc(fontCss(f[0])) + '"' : '') + '>' + f[1] + '</option>').join('') + '</optgroup>').join('') +
+      '</select></label>';
+  }
   const scr = document.createElement('section');
   scr.id = 'works-screen';
   scr.setAttribute('aria-label', 'Выбор произведения');
@@ -101,7 +110,7 @@
       const meta = [w.kind, w.type !== 'music' && n > 1 ? n + ' ' + plural(n, 'редакция', 'редакции', 'редакций') : '', lock].filter(Boolean).join(' · ');
       // черновик: читателю — название и «скоро», открыть нельзя; автору — пометка и кнопка «опубликовать»
       const soon = w.draft && !isEditor();
-      return '<li class="ws-item' + (w.draft ? ' is-draft' : '') + '" data-id="' + esc(w.id) + '">' +
+      return '<li class="ws-item' + (w.draft ? ' is-draft' : '') + '" data-id="' + esc(w.id) + '"' + (fontCss(w.font) ? ' data-font="' + esc(w.font) + '" style="--wf:' + esc(fontCss(w.font)) + '"' : '') + '>' +
         '<button type="button" class="ws-open"' + (soon ? ' aria-disabled="true"' : '') + '><span class="ws-nw"><span class="ws-name" data-text="' + esc(w.name) + '">' + (typed ? esc(w.name) : '') + '</span>' +
           [1, 2, 3].map(k => '<span class="ws-ca" data-k="' + k + '" aria-hidden="true" data-t="' + (typed ? esc(w.name) : '') + '"></span>').join('') + '</span>' +
           (soon ? '<span class="soon-tag">скоро</span>' : '<span class="ws-caret" aria-hidden="true"></span>') + '</button>' +
@@ -164,6 +173,7 @@
       if (reelCenter) reelCenter.classList.remove('is-center');
       reelCenter = best;
       if (best) best.classList.add('is-center');
+      document.dispatchEvent(new CustomEvent('np-ws-center', { detail: best }));
       // фокус клавиатуры идёт за светом — не бывает двух выделенных названий
       const ae = document.activeElement;
       if (best && ae && ae.matches && ae.matches('.ws-open') && list.contains(ae) && !best.contains(ae)) { reelSilent = true; best.querySelector('.ws-open').focus({ preventScroll: true }); reelSilent = false; }
@@ -576,7 +586,7 @@
     const access = (f.querySelector('input[name="access"]:checked') || {}).value;
     if (kind === 'work-new') {
       const type = (f.querySelector('input[name="type"]:checked') || {}).value || 'text';
-      const r = await op({ op: 'work_add', name: val('name'), kind: val('kind'), type, access, password: access === 'password' ? val('wpass') : '' });
+      const r = await op({ op: 'work_add', name: val('name'), kind: val('kind'), font: val('font'), type, access, password: access === 'password' ? val('wpass') : '' });
       // создали — остаёмся здесь: новое название встаёт в свет, дальше автор решает сам
       if (r.ok) setTimeout(() => {
         const li = list.querySelector('.ws-item[data-id="' + CSS.escape(r.work) + '"]');
@@ -587,7 +597,7 @@
       return r;
     }
     if (kind === 'work-edit') {
-      const r = await op({ op: 'work_edit', id: f.dataset.id, name: val('name'), kind: val('kind'), access: f.dataset.id === 'np' ? undefined : access, password: val('wpass') || '' });
+      const r = await op({ op: 'work_edit', id: f.dataset.id, name: val('name'), kind: val('kind'), font: val('font'), access: f.dataset.id === 'np' ? undefined : access, password: val('wpass') || '' });
       if (r.ok && f.dataset.id === SCOPE_WORK) document.title = workTitle(Object.assign({}, findW(SCOPE_WORK), { name: val('name') }));
       return r;
     }
@@ -624,6 +634,7 @@
       '<label class="wf-f"><span>Название</span><input type="text" name="name" maxlength="80" value="' + esc(w ? w.name : '') + '" placeholder="Например, «Медленный лифт»"></label>' +
       (w ? '' : '<fieldset class="wf-from"><legend>Что внутри</legend>' + radio('type', 'text', 'текст — эпизоды и сцены', true) + radio('type', 'music', 'музыка — альбомы и песни', false) + '</fieldset>') +
       '<label class="wf-f"><span>Подпись</span><input type="text" name="kind" maxlength="40" value="' + esc(w ? w.kind || '' : '') + '" placeholder="мультфильм, рассказ, альбом…"></label>' +
+      fontField(w && w.font) +
       access +
       btns(w ? 'Сохранить' : 'Создать', w ? 'Сохраняю…' : 'Создаю…') + '</div>';
   }
