@@ -626,17 +626,17 @@
   }
 
   // ── Полоса мглы эпизода: сцены по порядку, тон — характер сцены, засечки — размеченные куски ──
-  const MOOD_TONE = { clear: '#9aabbf', haze: '#6f7b8c', mgla: '#454b57', hmar: '#3b3247', morok: '#55303f', dark: '#0b0b0d' };
+  const MOOD_TONE = { clear: '#a9b8c9', haze: '#7d8999', razv: '#6c8a8c', mgla: '#4a505c', sut: '#3a4560', hmar: '#3d3049', morok: '#5a2f3e', dark: '#0b0b0d' };
   const innerTag = html => (String(html || '').match(/<div\b[^>]*class="scene-inner"[^>]*>/) || [''])[0];
   const moodOfHtml = html => ((innerTag(html).match(/\bdata-mood="([^"]*)"/) || [])[1] || '');
   function moodStrip(f, box) {
     const list = f.ep && window.NPMood ? epScenes(f.ep) : null;
     if (!list || !list.length) { box.hidden = true; return; }
     const h = list.map((sc, i) => {
-      const html = String(sc.html || ''), v = moodOfHtml(html), id = (v.split('|')[0] || 'mgla'), tag = innerTag(html);
+      const html = String(sc.html || ''), v = moodOfHtml(html), id = (v.split(/[|@]/)[0] || 'mgla'), tag = innerTag(html);
       const body = html.slice(tag.length), ticks = [];
       const re = /\bdata-mood="([^"]*)"/g; let m;
-      while ((m = re.exec(body))) ticks.push('<i class="bd-mood-t' + (m[1] === '=' ? ' is-back' : '') + '" style="left:' + (m.index / Math.max(1, body.length) * 100).toFixed(1) + '%;--mt:' + (MOOD_TONE[m[1].split('|')[0]] || 'transparent') + '"></i>');
+      while ((m = re.exec(body))) ticks.push('<i class="bd-mood-t' + (m[1] === '=' ? ' is-back' : '') + '" style="left:' + (m.index / Math.max(1, body.length) * 100).toFixed(1) + '%;--mt:' + (MOOD_TONE[m[1].split(/[|@]/)[0]] || 'transparent') + '"></i>');
       const name = (sc.title || 'сцена ' + (i + 1)).replace(/<[^>]*>/g, '');
       return '<button type="button" class="bd-mood-s' + (v ? '' : ' is-def') + '" data-i="' + i + '" style="--mt:' + (MOOD_TONE[id] || MOOD_TONE.mgla) + '" title="' + esc(name + ' — мгла: ' + (window.NPMood.label ? NPMood.label(v || 'mgla') : id) + (ticks.length ? ', внутри размечено мест: ' + ticks.length : '')) + '">' + ticks.join('') + '</button>';
     }).join('');

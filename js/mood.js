@@ -4,29 +4,36 @@
 // а после «|» — ручная донастройка: густота, возврат, упрямство, беспокойство (числа через запятую).
 // Читатель меток не видит: когда размеченное место доходит до середины экрана, мгла перетекает в новый характер.
 (function () {
+  // старые слова — от светлого к чёрному; под именем — повадка
   const PRESETS = [
-    { id: 'clear', name: 'Ясно',  p: { dens: 0.42, ret: 0.45, resist: 0.6, unrest: 0.6, top: 0.3, dust: 1.3, ash: 0.4 } },
-    { id: 'haze',  name: 'Дымка', p: { dens: 0.7, ret: 0.7, resist: 0.8, unrest: 0.8, top: 0.7, dust: 1.1, ash: 0.7 } },
-    { id: 'mgla',  name: 'Мгла',  p: { dens: 1, ret: 1, resist: 1, unrest: 1, top: 1, dust: 1, ash: 1 } },
-    { id: 'hmar',  name: 'Хмарь', p: { dens: 1.35, ret: 2.2, resist: 1.8, unrest: 0.35, top: 1.3, dust: 0.7, ash: 1.4 } },
-    { id: 'morok', name: 'Морок', p: { dens: 1.1, ret: 2, resist: 0.8, unrest: 2.4, top: 1.1, dust: 0.9, ash: 1.8 } },
-    { id: 'dark',  name: 'Тьма',  p: { dens: 1.7, ret: 4, resist: 3, unrest: 0.6, top: 1.6, dust: 0.3, ash: 0.6 } }
+    { id: 'clear', name: 'Просинь',   how: 'почти ясно, тьма отпускает сразу', p: { dens: 0.42, ret: 0.45, resist: 0.6, unrest: 0.6, top: 0.3, dust: 1.3, ash: 0.4 } },
+    { id: 'haze',  name: 'Поволока',  how: 'лёгкая, течёт плавно', p: { dens: 0.7, ret: 0.7, resist: 0.8, unrest: 0.8, top: 0.7, dust: 1.1, ash: 0.7 } },
+    { id: 'razv',  name: 'Разведрие', how: 'сама редеет, пока читаешь', p: { dens: 1, ret: 0.6, resist: 0.8, unrest: 0.7, top: 0.8, dust: 1.1, ash: 0.6, ebb: 1 } },
+    { id: 'mgla',  name: 'Мгла',      how: 'обычная, клубится', p: { dens: 1, ret: 1, resist: 1, unrest: 1, top: 1, dust: 1, ash: 1 } },
+    { id: 'sut',   name: 'Сутемь',    how: 'дышит: наползает и отступает', p: { dens: 1.1, ret: 1.2, resist: 1.1, unrest: 0.8, top: 1.1, dust: 0.9, ash: 1, breath: 1 } },
+    { id: 'hmar',  name: 'Хмарь',     how: 'стоит, расступается и смыкается следом', p: { dens: 1.3, ret: 2, resist: 0.7, unrest: 0.3, top: 1.3, dust: 0.7, ash: 1.2, visc: 1 } },
+    { id: 'morok', name: 'Морок',     how: 'рвётся и мечется', p: { dens: 1.1, ret: 2, resist: 0.8, unrest: 2.4, top: 1.1, dust: 0.9, ash: 1.8 } },
+    { id: 'dark',  name: 'Навь',      how: 'чёрная, затягивает мгновенно', p: { dens: 1.7, ret: 4, resist: 3, unrest: 0.6, top: 1.6, dust: 0.3, ash: 0.6 } }
   ];
-  const TUNE = [['dens', 'Густота', 0.3, 2, 'реже — гуще'], ['ret', 'Возврат', 0.3, 5, 'медленнее — быстрее затягивает'], ['resist', 'Упрямство', 0.4, 4, 'легко — трудно разогнать курсором'], ['unrest', 'Беспокойство', 0.2, 3, 'стоит — клубится и рвётся']];
+  const TUNE = [['dens', 'Густота', 0.3, 2, 'реже — гуще', 1], ['ret', 'Возврат', 0.3, 5, 'медленнее — быстрее затягивает', 1], ['resist', 'Упрямство', 0.4, 4, 'легко — трудно разогнать курсором', 1], ['unrest', 'Беспокойство', 0.2, 3, 'стоит — клубится и рвётся', 1],
+    ['breath', 'Дыхание', 0, 2, 'нет — глубоко наползает и отступает', 0], ['visc', 'Вязкость', 0, 2, 'нет — смыкается следом за курсором', 0], ['ebb', 'Отлив', 0, 2, 'нет — быстро редеет сама', 0]];
+  const TR_DEF = 4;
+  const MDEF = { breath: 0, visc: 0, ebb: 0 }; // секунды перехода по умолчанию
   const byId = id => PRESETS.find(x => x.id === id);
   function parse(v) {
     if (!v || v === '=') return null;
-    const [id, tune] = v.split('|'), pr = byId(id) || byId('mgla'), p = Object.assign({}, pr.p);
+    const [main, tr] = v.split('@'), [id, tune] = main.split('|'), pr = byId(id) || byId('mgla'), p = Object.assign({}, pr.p);
     if (tune) tune.split(',').forEach((x, i) => { const n = parseFloat(x); if (TUNE[i] && isFinite(n)) p[TUNE[i][0]] = n; });
+    if (tr != null && isFinite(parseFloat(tr))) p.tr = parseFloat(tr);
     return p;
   }
-  const label = v => { if (!v || v === '=') return 'как в сцене'; const [id, t] = v.split('|'); return ((byId(id) || {}).name || id) + (t ? ' *' : ''); };
+  const label = v => { if (!v || v === '=') return 'как в сцене'; const [main, tr] = v.split('@'), [id, t] = main.split('|'); return ((byId(id) || {}).name || id) + (t ? ' *' : '') + (tr != null ? ' · ' + (+tr).toFixed(1) + ' с' : ''); };
   const page = () => document.querySelector('#scene-container .scene-page.current');
   // строки сцены: текст лежит в .block, а иногда прямо в .scene-inner — метка ставится на строку
   const SKIP = '.scene-title, .rate-wrap, .bookmark-ribbon, .sd-mark, .bd-om, .a-note, canvas, .block';
   const marksOf = inn => [...inn.querySelectorAll('[data-mood]')].filter(el => el !== inn);
-  const TONE = { clear: '#9aabbf', haze: '#6f7b8c', mgla: '#454b57', hmar: '#3b3247', morok: '#55303f', dark: '#0b0b0d' };
-  const toneOf = v => TONE[(v || 'mgla').split('|')[0]] || TONE.mgla;
+  const TONE = { clear: '#a9b8c9', haze: '#7d8999', razv: '#6c8a8c', mgla: '#4a505c', sut: '#3a4560', hmar: '#3d3049', morok: '#5a2f3e', dark: '#0b0b0d' };
+  const toneOf = v => TONE[(v || 'mgla').split(/[|@]/)[0]] || TONE.mgla;
   const inner = pg => pg && pg.querySelector(':scope > .scene-inner');
 
   // ── Читатель: какой характер сейчас ──
@@ -64,14 +71,16 @@
   let popApply = null;
   function openPop(x, y, title, value, apply, canInherit) {
     popApply = apply;
-    const [id, tune] = (value || '').split('|');
-    const base = byId(id) ? byId(id).p : PRESETS[2].p, cur = parse(value) || base;
+    const [main, trv] = (value || '').split('@'), [id, tune] = main.split('|');
+    const base = byId(id) ? byId(id).p : PRESETS[3].p, cur = Object.assign({}, MDEF, parse(value) || base);
+    const trNow = trv != null ? +trv : TR_DEF;
     pop.innerHTML = '<div class="mp-h">' + title + '</div><div class="mp-list">' +
       (canInherit ? '<button type="button" data-v="=" class="' + (!value || value === '=' ? 'on' : '') + '">как в сцене' + (canInherit !== true ? ' · ' + label(canInherit) : '') + '</button>' : '') +
-      PRESETS.map(pr => '<button type="button" data-v="' + pr.id + '" class="' + (pr.id === id ? 'on' : '') + '" style="--mt:' + TONE[pr.id] + '"><i></i>' + pr.name + '</button>').join('') +
-      '</div><details class="mp-tune"' + (tune ? ' open' : '') + '><summary>тонкая настройка</summary>' +
-      TUNE.map(([k, n, a, b, hint]) => '<label title="' + hint + '"><span>' + n + '</span><input type="range" min="' + a + '" max="' + b + '" step="0.05" data-k="' + k + '" value="' + cur[k] + '" aria-describedby="mp-h-' + k + '"><output>×' + (+cur[k]).toFixed(1) + '</output><small id="mp-h-' + k + '">' + hint + '</small></label>').join('') +
-      '<p class="mp-note">1 — как у обычной мглы. Щелчок по характеру сбрасывает ползунки к нему.</p></details>' + (value ? '<button type="button" class="mp-del" data-v="">убрать метку</button>' : '');
+      PRESETS.map(pr => '<button type="button" data-v="' + pr.id + '" class="' + (pr.id === id ? 'on' : '') + '" style="--mt:' + TONE[pr.id] + '"><i></i><b>' + pr.name + '</b><span>' + pr.how + '</span></button>').join('') +
+      '</div><details class="mp-tune"' + (tune || trv != null ? ' open' : '') + '><summary>тонкая настройка</summary>' +
+      TUNE.map(([k, n, a, b, hint]) => '<label title="' + hint + '"><span>' + n + '</span><input type="range" min="' + a + '" max="' + b + '" step="0.05" data-k="' + k + '" value="' + cur[k] + '"><output>×' + (+cur[k]).toFixed(1) + '</output><small>' + hint + '</small></label>').join('') +
+      '<label class="mp-tr" title="за сколько мгла перетекает в этот характер"><span>Переход</span><input type="range" min="0.1" max="10" step="0.1" data-tr value="' + trNow + '"><output>' + trNow.toFixed(1) + ' с</output><small>склейка — долгий наплыв</small></label>' +
+      '<p class="mp-note">1 — как у обычной мглы, 0 — повадки нет. Щелчок по характеру сбрасывает ползунки к нему.</p></details>' + (value ? '<button type="button" class="mp-del" data-v="">убрать метку</button>' : '');
     pop.hidden = false;
     const w = pop.offsetWidth, h = pop.offsetHeight;
     pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px';
@@ -85,13 +94,18 @@
     if (!b || !popApply) return;
     popApply(b.dataset.v); closePop();
   });
-  pop.addEventListener('input', e => { const r = e.target.closest('input[data-k]'); if (r) r.nextElementSibling.textContent = '×' + (+r.value).toFixed(1); });
+  pop.addEventListener('input', e => {
+    const r = e.target.closest('input[type=range]'); if (!r) return;
+    r.nextElementSibling.textContent = r.hasAttribute('data-tr') ? (+r.value).toFixed(1) + ' с' : '×' + (+r.value).toFixed(1);
+  });
   pop.addEventListener('change', e => {
-    const r = e.target.closest('input[data-k]');
+    const r = e.target.closest('input[type=range]');
     if (!r || !popApply) return;
-    const sel = pop.querySelector('.mp-list .on:not([data-v="="])'), id = sel ? sel.dataset.v : 'mgla';
-    const vals = TUNE.map(([k]) => (+pop.querySelector('input[data-k="' + k + '"]').value).toFixed(2));
-    popApply(id + '|' + vals.join(','), true);
+    const sel = pop.querySelector('.mp-list .on:not([data-v="="])'), id = sel ? sel.dataset.v : 'mgla', pr = byId(id).p;
+    const vals = TUNE.map(([k]) => +pop.querySelector('input[data-k="' + k + '"]').value);
+    const tuned = TUNE.some(([k], i) => Math.abs(vals[i] - (pr[k] != null ? pr[k] : MDEF[k] || 0)) > 0.02);
+    const tr = +pop.querySelector('input[data-tr]').value;
+    popApply(id + (tuned ? '|' + vals.map(x => x.toFixed(2)).join(',') : '') + (Math.abs(tr - TR_DEF) > 0.05 ? '@' + tr.toFixed(1) : ''), true);
   });
   document.addEventListener('mousedown', e => { if (!pop.hidden && !pop.contains(e.target)) closePop(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) closePop(); });

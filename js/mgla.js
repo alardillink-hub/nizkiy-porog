@@ -289,7 +289,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   function readMask() {
     gl.disable(gl.BLEND);
-    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX); gl.uniform1i(P.mask.u.uNz, bind(2, nzL)); gl.uniform1f(P.mask.u.dens, M.dens);
+    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX); gl.uniform1i(P.mask.u.uNz, bind(2, nzL)); gl.uniform1f(P.mask.u.dens, densNow());
     gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
     blit(maskT);
     gl.readPixels(0, 0, maskW, maskH, gl.RGBA, gl.UNSIGNED_BYTE, maskPx);
@@ -324,13 +324,23 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   // ── Характер мглы (разметка сценария): текущие значения плавно догоняют цель ──
   // dens — густота, ret — скорость возврата, resist — упрямство к курсору, unrest — беспокойство,
   // top — верхний слой, dust — пыль, ash — хлопья. Всё по 1 — обычная мгла.
-  const M = { dens: 1, ret: 1, resist: 1, unrest: 1, top: 1, dust: 1, ash: 1 }, MT = Object.assign({}, M);
+  // breath — дыхание (сама наползает и отступает), visc — вязкость (смыкается следом за курсором),
+  // ebb — отлив (сама редеет, пока характер держится); tr — за сколько секунд мгла перетекает в характер
+  const MDEF = { dens: 1, ret: 1, resist: 1, unrest: 1, top: 1, dust: 1, ash: 1, breath: 0, visc: 0, ebb: 0 };
+  const M = Object.assign({}, MDEF), MT = Object.assign({}, M);
+  let moodTau = 1.6, moodAt = performance.now();
   function moodStep(dt) {
-    const k = 1 - Math.exp(-dt / 1.6); // за несколько секунд, как погода
+    const k = 1 - Math.exp(-dt / moodTau);
     for (const key in M) M[key] += (MT[key] - M[key]) * k;
   }
+  // густота с учётом дыхания и отлива
+  function densNow() {
+    const ebb = 1 - Math.min(0.6, M.ebb * (performance.now() - moodAt) / 1000 / 150);
+    return M.dens * ebb * (1 + 0.32 * M.breath * Math.sin(time * 0.55));
+  }
   function mood(p) {
-    for (const key in M) MT[key] = p && p[key] != null ? +p[key] : 1;
+    for (const key in M) MT[key] = p && p[key] != null ? +p[key] : MDEF[key];
+    moodTau = p && p.tr != null ? Math.max(0.05, +p.tr / 2.5) : 1.6; moodAt = performance.now();
     lastInput = Math.max(lastInput, performance.now() - 200000); wake();
   }
   const CFG = { curl: 18, pressureIters: 18, velDiss: 0.35, dyeDiss: 0.0, wind: 1.6, regrow: 0.0125 };
@@ -354,13 +364,13 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // перенос
     use(P.advect); tex(P.advect, vel.a);
     gl.uniform2f(P.advect.u.dyeTexel, vel.a.tx[0], vel.a.tx[1]);
-    gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(0, vel.a)); gl.uniform1f(P.advect.u.dt, dt); gl.uniform1f(P.advect.u.dissipation, CFG.velDiss); gl.uniform1f(P.advect.u.lag, 1);
+    gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(0, vel.a)); gl.uniform1f(P.advect.u.dt, dt); gl.uniform1f(P.advect.u.dissipation, CFG.velDiss * (1 + 4 * M.visc)); gl.uniform1f(P.advect.u.lag, 1);
     blit(vel.b); vel.swap();
     gl.uniform2f(P.advect.u.dyeTexel, dye.a.tx[0], dye.a.tx[1]);
     gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss); gl.uniform1f(P.advect.u.lag, 0.55);
     blit(dye.b); dye.swap();
     // тьма возвращается
-    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow * M.ret); gl.uniform1i(P.regrow.u.uNr, bind(1, nzR)); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
+    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow * M.ret * (1 + 5 * M.visc)); gl.uniform1i(P.regrow.u.uNr, bind(1, nzR)); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
     blit(dye.b); dye.swap();
   }
   function splat(x, y, dx, dy, amount, r) {
@@ -458,7 +468,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     use(P.display); gl.uniform1i(P.display.u.uDye, bind(0, dye.a)); gl.uniform1f(P.display.u.time, time); gl.uniform1f(P.display.u.aspect, innerWidth / innerHeight);
     gl.uniform2f(P.display.u.res, canvas.width, canvas.height); gl.uniform2f(P.display.u.dyeTx, dye.a.tx[0], dye.a.tx[1]);
     // у музыки под мглой своя картинка альбома (.mu-bg) — там мгла прозрачная
-    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform1f(P.display.u.dens, M.dens); gl.uniform1i(P.display.u.uNz, bind(2, nzL)); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
+    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform1f(P.display.u.dens, densNow()); gl.uniform1i(P.display.u.uNz, bind(2, nzL)); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
     gl.clear(gl.COLOR_BUFFER_BIT);
     blit(null);
   }
