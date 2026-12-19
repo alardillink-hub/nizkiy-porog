@@ -531,7 +531,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     if (!on || document.hidden) return; // слой снят (доска, светлая тема) — не считаем впустую
     const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt;
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
-    const busy = now - lastInput < 60000 || pending.length;
+    const busy = now - lastInput < 240000 || pending.length || back.length; // медленный возврат тьмы должен успеть дойти до конца
     while (pending.length) splat(...pending.shift());
     flushBack(now);
     if (busy) step(dt);
