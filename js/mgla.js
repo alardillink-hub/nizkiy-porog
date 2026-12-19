@@ -67,8 +67,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         vec2 o = dyeTx*mix(2., 11., bl);
         vec2 ub = vUv + w*.03;
         float cy = (texture2D(uDye, ub).y*2. + texture2D(uDye, ub+o).y + texture2D(uDye, ub-o).y + texture2D(uDye, ub+vec2(o.x,-o.y)).y + texture2D(uDye, ub+vec2(-o.x,o.y)).y)/6.;
-        aF = 1. - smoothstep(.12, 1.2, cx*(.78+.45*d));
-        aB = (1. - smoothstep(.15 - .1*bl, 1. + .25*bl, cy*(.6+.8*d2))) * .78;
+        // широкий мягкий переход: просвет не вырезан, а рассеян — тьма редеет к середине постепенно
+        aF = 1. - smoothstep(-.08, 1.55, cx*(.86+.28*d));
+        aB = (1. - smoothstep(.02 - .1*bl, 1.35 + .25*bl, cy*(.72+.56*d2))) * .78;
       }`;
   const FS = {
     copy: `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float value; void main(){ gl_FragColor = value*texture2D(uTex,vUv); }`,
@@ -122,9 +123,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float front = .045*smoothstep(.25,.95,d) * (1.-aF*aF) + .012*d;
         // раздвинутая мгла сгребается к краям: у границы она плотнее и темнее, а не светлее —
         // видно, что тьму растолкали, а не налили поверх серого
-        float rim = smoothstep(.0, .45, aF) * (1. - smoothstep(.55, 1., aF));
-        aF = min(1., aF + .35*rim);
-        front *= 1. - .6*rim;
+        float rim = smoothstep(.0, .5, aF) * (1. - smoothstep(.5, 1., aF));
+        front *= 1. - .35*rim;
         float back = .016 + .03*smoothstep(.25,.95,d2); // тёмный, но реже ближнего: сквозь него чуть видно фон
         // светлая тема: та же мгла — молочная бумажная дымка, прозрачнее, с еле заметной фактурой
         vec3 fF = mix(vec3(front), vec3(.972,.966,.952) - .045*d, lt);
@@ -310,8 +310,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     use(P.splat); gl.uniform1f(P.splat.u.aspect, ar); gl.uniform2f(P.splat.u.point, x, y);
     gl.uniform1f(P.splat.u.radius, r / 100 * (ar > 1 ? ar : 1));
     gl.uniform1i(P.splat.u.uTarget, bind(0, vel.a)); gl.uniform3f(P.splat.u.color, dx, dy, 0); gl.uniform1f(P.splat.u.cap, 0); blit(vel.b); vel.swap();
-    gl.uniform1f(P.splat.u.radius, r * 1.15 / 100 * (ar > 1 ? ar : 1));
-    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount, 0, amount); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+    gl.uniform1f(P.splat.u.radius, r * 1.7 / 100 * (ar > 1 ? ar : 1));
+    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount * 0.75, 0, amount * 0.75); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
   }
   // Дальний слой — глубже в пространстве: курсор задевает его позже, неровно и урывками. Чем быстрее
   // движение, тем реже и слабее зацепы (рука «проскакивает» сквозь толщу); медленно — цепляет почти сплошь.
@@ -401,25 +401,34 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
 
   // ── Курсор и касания ──
-  let px = null, py = null, pending = [], lastInput = 0;
+  // Курсор не мажет сам: за ним плавно идёт «кисть» и кладёт мазки каждый кадр по своему пути.
+  // Так след не зависит от того, как часто и пачками приходят события мыши, — без рывков.
+  let px = null, py = null, tx = null, ty = null, pending = [], lastInput = 0;
+  function lift() { px = py = tx = ty = null; }
   function move(x, y) {
     if (frozen) return;
-    const nx = x / innerWidth, ny = 1 - y / innerHeight;
-    if (px != null) {
-      const dx = nx - px, dy = ny - py, sp = Math.hypot(dx * innerWidth, dy * innerHeight);
-      if (sp > 0.5) {
-        // по пути — частые мазки, чтобы след был сплошным; толчок мягкий, просвет — под самим курсором
-        const n = Math.min(12, Math.ceil(sp / 14)), amt = Math.min(0.9, 0.18 + sp / 90) / Math.sqrt(n);
-        const rr = innerWidth < 700 ? 0.42 : 0.26;
-        for (let i = 1; i <= n; i++) pending.push([px + dx * i / n, py + dy * i / n, dx * 1100 / n, dy * 1100 / n, amt, rr]);
-        queueBack(px, py, nx, ny, sp, Math.min(0.9, 0.18 + sp / 90) * 0.85, rr);
-      }
+    tx = x / innerWidth; ty = 1 - y / innerHeight;
+    if (px == null) { px = tx; py = ty; }
+    lastInput = performance.now(); wake();
+  }
+  function brush(dt) {
+    if (px == null || tx == null) return;
+    const k = 1 - Math.exp(-dt / 0.05);
+    const nx = px + (tx - px) * k, ny = py + (ty - py) * k;
+    const dx = nx - px, dy = ny - py, sp = Math.hypot(dx * innerWidth, dy * innerHeight);
+    if (sp > 0.25) {
+      // по пути — частые мазки, чтобы след был сплошным; толчок мягкий, просвет — под самим курсором
+      const f = Math.min(2, dt * 60), n = Math.min(12, Math.ceil(sp / 10)), amt = Math.min(0.9, 0.18 * f + sp / 90) / Math.sqrt(n);
+      const rr = innerWidth < 700 ? 0.42 : 0.26;
+      for (let i = 1; i <= n; i++) pending.push([px + dx * i / n, py + dy * i / n, dx * 1100 / n, dy * 1100 / n, amt, rr]);
+      queueBack(px, py, nx, ny, sp, Math.min(0.9, 0.18 * f + sp / 90) * 0.85, rr);
+      lastInput = performance.now();
     }
-    px = nx; py = ny; lastInput = performance.now(); wake();
+    px = nx; py = ny;
   }
   addEventListener('pointermove', e => { if (e.pointerType === 'touch' && !e.isPrimary) return; move(e.clientX, e.clientY); }, { passive: true });
-  addEventListener('pointerdown', e => { px = null; move(e.clientX, e.clientY); }, { passive: true });
-  document.addEventListener('pointerleave', () => { px = null; });
+  addEventListener('pointerdown', e => { lift(); move(e.clientX, e.clientY); }, { passive: true });
+  document.addEventListener('pointerleave', () => { lift(); });
 
   // ── Пыль ──
   // Мелкие резкие пылинки видны только в просветах — там, где курсор разогнал тьму; крупные размытые
@@ -601,7 +610,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   function setFrozen(f) {
     if (f === frozen) return;
     const now = performance.now();
-    if (f) frozenAt = now; else { pausedTotal += now - frozenAt; px = null; }
+    if (f) frozenAt = now; else { pausedTotal += now - frozenAt; lift(); }
     frozen = f;
     try { localStorage.setItem(FROZE_KEY, f ? '1' : '0'); } catch (e) {}
     syncBtn();
@@ -627,6 +636,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt;
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
     const busy = now - lastInput < 240000 || pending.length || back.length; // медленный возврат тьмы должен успеть дойти до конца
+    brush(dt);
     while (pending.length) splat(...pending.shift());
     flushBack(now);
     if (busy) step(dt);
