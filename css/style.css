@@ -4353,3 +4353,41 @@ html.music-mode #sel-menu { z-index: 126 !important; }
 .sh-seams { filter: drop-shadow(0 0 1.2px rgba(255, 210, 120, 0.5)); }
 .sh-seams path { fill: #d9b45a; stroke: none; }
 html.sh-hover, html.sh-hover * { cursor: pointer !important; }
+
+/* ── Характер мглы: разметка в редакторе (js/mood.js) ── */
+#mood-gut {
+  position: fixed; z-index: 60; width: 26px; height: 22px; display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14)); border-radius: 6px; background: var(--panel-bg, rgba(20, 20, 22, 0.9));
+  color: var(--text-dim, #8a8a8a); cursor: pointer; opacity: 0.55; transition: opacity 0.15s, color 0.15s;
+}
+#mood-gut:hover, #mood-gut:focus-visible { opacity: 1; color: var(--text, #eee); }
+body:not(.editor-mode) #mood-gut { display: none; }
+#mood-marks { position: fixed; inset: 0; z-index: 55; pointer-events: none; }
+#mood-marks .mm-br { position: absolute; width: 6px; border: 1px solid rgba(160, 176, 204, 0.45); border-right: 0; border-radius: 3px 0 0 3px; transform: translateX(-10px); }
+#mood-marks .mm-tag {
+  position: absolute; transform: translate(calc(-100% - 14px), 0); white-space: nowrap;
+  font-size: 0.72rem; line-height: 1.5; padding: 0 6px; border-radius: 4px;
+  color: #c9d3e6; background: rgba(40, 46, 60, 0.85);
+}
+#mood-marks .mm-tag.is-back { color: var(--text-dim, #8a8a8a); background: transparent; }
+#mood-marks .mm-scene { position: absolute; font-size: 0.72rem; color: #c9d3e6; opacity: 0.8; }
+#mood-pop {
+  position: fixed; z-index: 400; width: 230px; padding: 10px; border-radius: 10px;
+  background: var(--panel-bg, rgba(18, 18, 20, 0.97)); border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); color: var(--text, #eee); font-size: 0.85rem;
+}
+#mood-pop[hidden] { display: none; }
+#mood-pop .mp-h { color: var(--text-dim, #8a8a8a); font-size: 0.75rem; margin: 0 0 8px; }
+#mood-pop .mp-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+#mood-pop .mp-list button, #mood-pop .mp-del {
+  font: inherit; text-align: left; padding: 5px 8px; border-radius: 6px; border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04); color: inherit; cursor: pointer;
+}
+#mood-pop .mp-list button[data-v="="] { grid-column: 1 / -1; color: var(--text-dim, #8a8a8a); }
+#mood-pop .mp-list button:hover, #mood-pop .mp-list button:focus-visible { background: rgba(255, 255, 255, 0.09); }
+#mood-pop .mp-list button.on { border-color: rgba(160, 176, 204, 0.6); background: rgba(160, 176, 204, 0.12); }
+#mood-pop .mp-tune { margin-top: 8px; }
+#mood-pop .mp-tune summary { cursor: pointer; color: var(--text-dim, #8a8a8a); font-size: 0.78rem; }
+#mood-pop .mp-tune label { display: grid; grid-template-columns: 92px 1fr; align-items: center; gap: 6px; margin-top: 6px; font-size: 0.78rem; }
+#mood-pop .mp-tune input { width: 100%; accent-color: #a0b0cc; }
+#mood-pop .mp-del { margin-top: 8px; width: 100%; color: var(--text-dim, #8a8a8a); background: transparent; }

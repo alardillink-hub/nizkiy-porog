@@ -56,7 +56,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   // плотность двух слоёв мглы в точке: общая для показа и для маски
   // Дальний слой размыт неравномерно: где-то почти резкий, где-то совсем мутный (радиус — по шуму).
   // Дёшево: пять выборок вместо настоящего размытия, края — мягкая ступенька той же ширины.
-  const LAYERS = `uniform vec2 dyeTx;
+  const LAYERS = `uniform vec2 dyeTx; uniform float dens;
       void layers(vec2 q, out float aF, out float aB, out float d, out float d2){
         vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
         vec2 uv = vUv + w*.012;
@@ -68,8 +68,10 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         vec2 ub = vUv + w*.03;
         float cy = (texture2D(uDye, ub).y*2. + texture2D(uDye, ub+o).y + texture2D(uDye, ub-o).y + texture2D(uDye, ub+vec2(o.x,-o.y)).y + texture2D(uDye, ub+vec2(-o.x,o.y)).y)/6.;
         // широкий мягкий переход: просвет не вырезан, а рассеян — тьма редеет к середине постепенно
-        aF = 1. - smoothstep(-.08, 1.55, cx*(.86+.28*d));
-        aB = (1. - smoothstep(.02 - .1*bl, 1.35 + .25*bl, cy*(.72+.56*d2))) * .78;
+        // dens — густота характера: гуще — просвет даётся труднее, реже — и сама тьма прозрачнее
+        float cap = clamp(.35 + .65*dens, .3, 1.);
+        aF = (1. - smoothstep(-.08, 1.55*dens, cx*(.86+.28*d))) * cap;
+        aB = (1. - smoothstep(.02 - .1*bl, (1.35 + .25*bl)*dens, cy*(.72+.56*d2))) * .78 * cap;
       }`;
   const FS = {
     copy: `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float value; void main(){ gl_FragColor = value*texture2D(uTex,vUv); }`,
@@ -243,7 +245,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   function readMask() {
     gl.disable(gl.BLEND);
-    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX);
+    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform2f(P.mask.u.dyeTx, dye.a.tx[0], dye.a.tx[1]); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX); gl.uniform1f(P.mask.u.dens, M.dens);
     gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
     blit(maskT);
     gl.readPixels(0, 0, maskW, maskH, gl.RGBA, gl.UNSIGNED_BYTE, maskPx);
@@ -275,17 +277,29 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const tex = (pr, tg) => { if (pr.u.texel) gl.uniform2f(pr.u.texel, tg.tx[0], tg.tx[1]); };
 
   // ── Шаг жидкости ──
+  // ── Характер мглы (разметка сценария): текущие значения плавно догоняют цель ──
+  // dens — густота, ret — скорость возврата, resist — упрямство к курсору, unrest — беспокойство,
+  // top — верхний слой, dust — пыль, ash — хлопья. Всё по 1 — обычная мгла.
+  const M = { dens: 1, ret: 1, resist: 1, unrest: 1, top: 1, dust: 1, ash: 1 }, MT = Object.assign({}, M);
+  function moodStep(dt) {
+    const k = 1 - Math.exp(-dt / 1.6); // за несколько секунд, как погода
+    for (const key in M) M[key] += (MT[key] - M[key]) * k;
+  }
+  function mood(p) {
+    for (const key in M) MT[key] = p && p[key] != null ? +p[key] : 1;
+    lastInput = Math.max(lastInput, performance.now() - 200000); wake();
+  }
   const CFG = { curl: 18, pressureIters: 18, velDiss: 0.35, dyeDiss: 0.0, wind: 1.6, regrow: 0.0125 };
   let time = 0;
   function step(dt) {
     const ar = innerWidth / innerHeight;
     gl.disable(gl.BLEND);
     // ветер
-    use(P.wind); tex(P.wind, vel.a); gl.uniform1i(P.wind.u.uVelocity, bind(0, vel.a)); gl.uniform1f(P.wind.u.dt, dt); gl.uniform1f(P.wind.u.time, time); gl.uniform1f(P.wind.u.aspect, ar); gl.uniform1f(P.wind.u.amp, CFG.wind);
+    use(P.wind); tex(P.wind, vel.a); gl.uniform1i(P.wind.u.uVelocity, bind(0, vel.a)); gl.uniform1f(P.wind.u.dt, dt); gl.uniform1f(P.wind.u.time, time); gl.uniform1f(P.wind.u.aspect, ar); gl.uniform1f(P.wind.u.amp, CFG.wind * M.unrest);
     blit(vel.b); vel.swap();
     // вихри
     use(P.curl); tex(P.curl, vel.a); gl.uniform1i(P.curl.u.uVelocity, bind(0, vel.a)); blit(curlT);
-    use(P.vorticity); tex(P.vorticity, vel.a); gl.uniform1i(P.vorticity.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.vorticity.u.uCurl, bind(1, curlT)); gl.uniform1f(P.vorticity.u.curl, CFG.curl); gl.uniform1f(P.vorticity.u.dt, dt);
+    use(P.vorticity); tex(P.vorticity, vel.a); gl.uniform1i(P.vorticity.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.vorticity.u.uCurl, bind(1, curlT)); gl.uniform1f(P.vorticity.u.curl, CFG.curl * Math.sqrt(M.unrest)); gl.uniform1f(P.vorticity.u.dt, dt);
     blit(vel.b); vel.swap();
     // давление
     use(P.divergence); tex(P.divergence, vel.a); gl.uniform1i(P.divergence.u.uVelocity, bind(0, vel.a)); blit(div);
@@ -302,7 +316,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss); gl.uniform1f(P.advect.u.lag, 0.55);
     blit(dye.b); dye.swap();
     // тьма возвращается
-    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
+    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow * M.ret); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
     blit(dye.b); dye.swap();
   }
   function splat(x, y, dx, dy, amount, r) {
@@ -311,7 +325,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1f(P.splat.u.radius, r / 100 * (ar > 1 ? ar : 1));
     gl.uniform1i(P.splat.u.uTarget, bind(0, vel.a)); gl.uniform3f(P.splat.u.color, dx, dy, 0); gl.uniform1f(P.splat.u.cap, 0); blit(vel.b); vel.swap();
     gl.uniform1f(P.splat.u.radius, r * 1.7 / 100 * (ar > 1 ? ar : 1));
-    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount * 0.75, 0, amount * 0.75); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount * 0.75 / M.resist, 0, amount * 0.75 / M.resist); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
   }
   // Дальний слой — глубже в пространстве: курсор задевает его позже, неровно и урывками. Чем быстрее
   // движение, тем реже и слабее зацепы (рука «проскакивает» сквозь толщу); медленно — цепляет почти сплошь.
@@ -320,7 +334,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     const ar = innerWidth / innerHeight;
     use(P.splat); gl.uniform1f(P.splat.u.aspect, ar); gl.uniform2f(P.splat.u.point, x, y);
     gl.uniform1f(P.splat.u.radius, r / 100 * (ar > 1 ? ar : 1));
-    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, 0, amount, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, 0, amount / M.resist, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
   }
   let back = [];
   function queueBack(x0, y0, x1, y1, sp, amt, r) {
@@ -383,7 +397,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       if (top.width !== canvas.width || top.height !== canvas.height) { top.width = canvas.width; top.height = canvas.height; }
       gl.clear(gl.COLOR_BUFFER_BIT);
       use(P.top); gl.uniform1i(P.top.u.uDye, bind(0, dye.a)); gl.uniform1f(P.top.u.time, time); gl.uniform1f(P.top.u.aspect, innerWidth / innerHeight);
-      gl.uniform1f(P.top.u.creep, cr); gl.uniform1f(P.top.u.lt, LT);
+      gl.uniform1f(P.top.u.creep, Math.min(0.7, cr * M.top)); gl.uniform1f(P.top.u.lt, LT);
       if (++colAge >= 10 || !COL) { colAge = 0; COL = column(); }
       gl.uniform4f(P.top.u.col, COL[0], COL[1], COL[2], COL[3]);
       gl.uniform4f(P.top.u.gap, 48 / innerWidth, 0.07, 0.07, 0); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
@@ -395,7 +409,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     use(P.display); gl.uniform1i(P.display.u.uDye, bind(0, dye.a)); gl.uniform1f(P.display.u.time, time); gl.uniform1f(P.display.u.aspect, innerWidth / innerHeight);
     gl.uniform2f(P.display.u.res, canvas.width, canvas.height); gl.uniform2f(P.display.u.dyeTx, dye.a.tx[0], dye.a.tx[1]);
     // у музыки под мглой своя картинка альбома (.mu-bg) — там мгла прозрачная
-    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
+    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform1f(P.display.u.dens, M.dens); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
     gl.clear(gl.COLOR_BUFFER_BIT);
     blit(null);
   }
@@ -486,7 +500,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     dctx.setTransform(ddpr, 0, 0, ddpr, 0, 0);
     dctx.clearRect(0, 0, dW, dH);
     dctx.globalCompositeOperation = LT ? 'source-over' : 'lighter';
-    const S = LT ? INK : SPR, dk = LT ? 0.45 : 1;
+    const S = LT ? INK : SPR, dk = (LT ? 0.45 : 1) * M.dust;
     const beamOn = curHost && curHost.id === 'works-screen', mid = dH / 2, beam = dH * 0.36;
     for (const p of parts) {
       const sp = p.bok ? 0.6 : 1;
@@ -524,7 +538,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   function drawAsh(ts, dt) {
     dctx.fillStyle = LT ? '#3a332c' : '#040405';
-    const ak = LT ? 0.42 : 1;
+    const ak = (LT ? 0.42 : 1) * M.ash;
     for (const p of ash) {
       const [u, v] = flowAt(p.x, p.y);
       // инерция в воде: скорость клочка догоняет поток — толчок, потом вязкое затухание; крупный ленивее
@@ -633,7 +647,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     raf = 0;
     if (!on || document.hidden) return; // слой снят (доска) — не считаем впустую
     if (frozen) { frozenTs = now; return; }
-    const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt;
+    const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt * (0.55 + 0.45 * M.unrest);
+    moodStep(dt);
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
     const busy = now - lastInput < 240000 || pending.length || back.length; // медленный возврат тьмы должен успеть дойти до конца
     brush(dt);
@@ -666,5 +681,5 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     pending.push([nx, ny, vx / innerWidth * 60 * 18, -vy / innerHeight * 60 * 18, amt, r]);
     lastInput = performance.now(); wake();
   }
-  window.NPMgla = { place, skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
+  window.NPMgla = { place, mood, moodNow: () => Object.assign({}, M), skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
 })();
