@@ -921,7 +921,8 @@
         '<header class="mu-song-head">' +
           trail((albums.length > 1 || ed ? [{ t: W.name, href: '#/' }] : []).concat({ t: a.title, href: '#/a/' + a.id })) +
           '<div class="mu-song-top">' +
-            '<div class="mu-sleeve mu-sleeve--small">' + coverHtml(a, 'mu-cover') + '</div>' +
+            // превью — в том же объёме, что крупная обложка альбома (наклон за курсором, блик), размер прежний
+            '<div class="mu-stage mu-stage--small"><div class="mu-sleeve mu-sleeve--small mu-3d">' + coverHtml(a, 'mu-cover') + '<span class="mu-glare" aria-hidden="true"></span></div></div>' +
             '<div class="mu-song-hd"><p class="mu-song-n">' + (idx + 1) + ' / ' + a.tracks.length + (ed0 ? '<button type="button" class="mu-tool mu-more" data-do="tmenu" aria-haspopup="menu" aria-label="ещё: переместить, добавить в альбом" title="переместить, добавить ещё в альбом">' + MORE_ICON + '</button>' : '') + '</p>' +
             '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="ttitle" aria-label="название песни"' : '') + '>' + esc(t.title) + '</h1></div>' +
           '</div>' +

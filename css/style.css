@@ -3363,7 +3363,7 @@ html[data-theme="light"] .sync-btn { background: #f3f0e8; border-color: #d6d0c2;
 
 /* ── Обложка альбома в объёме ───────────────────────────── */
 .mu-stage { perspective: 1050px; perspective-origin: 50% 42%; }
-.mu-sleeve--big.mu-3d {
+.mu-sleeve--big.mu-3d, .mu-sleeve--small.mu-3d {
   isolation: auto; transform-style: preserve-3d; transform-origin: 50% 50%;
   transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(var(--s, 1));
 }
@@ -3847,7 +3847,17 @@ html[data-theme="light"] ::highlight(lint-board) { text-decoration-color: rgba(1
 #works-screen.ws-leaving .ws-caret { animation: none !important; visibility: hidden; }
 
 /* ── Обложка крупно ─────────────────────────────────────────── */
-.mu-stage .mu-3d:has(img.mu-cover) { cursor: zoom-in; }
+.mu-stage .mu-sleeve--big.mu-3d:has(img.mu-cover) { cursor: zoom-in; }
+/* превью на странице песни: тот же объём, глубина и тени в его масштабе; приближается едва-едва — размер прежний */
+.mu-stage--small { flex: none; perspective: 520px; }
+.mu-sleeve--small.mu-3d { transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(calc(1 + (var(--s, 1) - 1) * 0.35)); }
+.mu-sleeve--small.mu-3d > .mu-cover {
+  transform: translateZ(14px);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset,
+    calc(var(--ryn, 0) * -0.7px) calc(10px + var(--rxn, 0) * 0.7px + var(--g, 0) * 6px) calc(20px + var(--g, 0) * 10px) -6px rgba(0, 0, 0, 0.75),
+    0 3px 8px rgba(0, 0, 0, 0.35);
+}
+.mu-sleeve--small.mu-3d > .mu-glare { transform: translateZ(15px); }
 /* обложка крупно: двойник маленькой, вырастает из её места (js/music.js, openCover) */
 .mu-lb { --p: 0; position: fixed; inset: 0; z-index: 150; cursor: zoom-out; background: rgba(6, 6, 8, calc(0.9 * var(--p))); }
 .mu-lb-fly { position: fixed; transform-origin: 0 0; will-change: transform; }
