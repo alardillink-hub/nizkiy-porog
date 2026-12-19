@@ -689,6 +689,9 @@
     updateDock();
     initTilt();
     if (lb) lb.rebind();
+    // вкладка: песня — проект, альбом — проект, или просто проект
+    const ft = route.t && findTrack(route.t), fa = route.a && findAlbum(route.a);
+    npTitle(ft ? ft.t.title : fa ? fa.title : '', W && W.name);
   }
 
   // ── Обложка в объёме ─────────────────────────────────────
@@ -1397,7 +1400,7 @@
   // ── Запуск ───────────────────────────────────────────────
   function start(work) {
     W = work;
-    document.title = work.name + ' — музыка';
+    npTitle(work.name);
     root = document.createElement('section');
     root.id = 'music';
     root.setAttribute('aria-label', work.name);

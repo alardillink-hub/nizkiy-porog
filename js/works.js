@@ -53,11 +53,12 @@
 
   // титул нового произведения, пока его не оформили: название и вид
   // заголовок вкладки по виду произведения: у музыки — «музыка», у текста — «сценарий»
-  const workTitle = w => (w ? w.name : 'Произведение') + (w && w.type === 'music' ? ' — музыка' : ' — сценарий');
+  const workTitle = w => (w ? w.name : SCOPE_WORK === 'np' ? 'Низкий порог' : 'Произведение') + ' — ' + window.SITE_NAME;
   function defaultTitle() {
-    if (SCOPE_WORK === 'np' || IS_HOME) return; // на главной в SCOPE — последнее открытое произведение, его имя вкладке не нужно
+    if (IS_HOME) return; // на главной вкладка называется просто именем сайта
     const w = curWork();
     document.title = workTitle(w);
+    if (SCOPE_WORK === 'np') return;
     let cached = null;
     try { cached = JSON.parse(localStorage.getItem(workKey('np-title-cache')) || 'null'); } catch (e) {}
     if (cached && cached.h1) return;

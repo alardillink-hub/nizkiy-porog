@@ -30,3 +30,7 @@
   });
   setTimeout(reveal, 2500); // что бы ни случилось — страница проявится
 })();
+
+// имя сайта и заголовки вкладок: от частного к общему — «Песня — Проект — Подклет»
+window.SITE_NAME = 'Подклет';
+window.npTitle = function () { document.title = [].slice.call(arguments).filter(Boolean).concat(window.SITE_NAME).join(' — '); };
