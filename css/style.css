@@ -3473,7 +3473,7 @@ html.works-open #site-trail, html.music-mode #site-trail { display: none; }
 #works-screen { align-items: flex-start; } /* прилипание к центру — своё, вязкое (works.js): браузерное обрывало движение */
 #works-screen .ws-inner { position: relative; z-index: 1; padding-top: 38vh; padding-bottom: 42vh; }
 
-.ws-slug { position: fixed; top: 1.6rem; left: max(1.5rem, 9vw); z-index: 2; margin: 0 !important; }
+.ws-slug { position: fixed; top: 1.6rem; left: max(1.5rem, 9vw); z-index: 2; margin: 0 !important; transition: left 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
 .ws-atmo { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
 /* свет проектора на линии центра */
 .ws-beam { position: absolute; left: -10%; right: -10%; top: 50%; height: 70vh; translate: 0 -50%;

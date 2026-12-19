@@ -174,12 +174,25 @@
       reelCenter = best;
       if (best) best.classList.add('is-center');
       document.dispatchEvent(new CustomEvent('np-ws-center', { detail: best }));
+      alignSlug(best);
       // фокус клавиатуры идёт за светом — не бывает двух выделенных названий
       const ae = document.activeElement;
       if (best && ae && ae.matches && ae.matches('.ws-open') && list.contains(ae) && !best.contains(ae)) { reelSilent = true; best.querySelector('.ws-open').focus({ preventScroll: true }); reelSilent = false; }
     }
   }
   const reelKick = () => { if (!reelRaf) reelRaf = requestAnimationFrame(reel); };
+  // надпись сверху («ИНТ. АРХИВ — НОЧЬ») встаёт ровно по левому краю названия в центре
+  function alignSlug(li) {
+    const sl = scr.querySelector('.ws-slug'), nm = li && li.querySelector('.ws-name');
+    if (!sl || !nm) return;
+    const r = nm.getBoundingClientRect(); if (!r.width) return;
+    // сдвиг от параллакса (transform) не трогаем: считаем от текущего положения
+    const now = sl.getBoundingClientRect().left, cur = parseFloat(getComputedStyle(sl).left) || 0;
+    const want = cur + (r.left - now);
+    if (Math.abs(want - cur) > 0.5) sl.style.left = want.toFixed(1) + 'px';
+  }
+  // барабан доворачивается не сразу — сверяемся, пока экран открыт
+  setInterval(() => { if (!scr.hidden && reelCenter) alignSlug(reelCenter); }, 400);
 
   // ── Свет, пыль и стекло ──────────────────────────────────
   // Один цикл кадров, пока экран открыт: барабан догоняет прокрутку с мягкой инерцией, сцена чуть
@@ -362,13 +375,16 @@
     defs().appendChild(f);
     const img = f.querySelector('feImage'), dm = f.querySelector('feDisplacementMap');
     img.setAttribute('href', fieldURL('ring'));
+    // фильтр делает цель опорой для fixed-потомков (крошки «Произведения» и т.п.) — без поправки они прыгают
+    const fixed = target === scr ? [] : [...target.querySelectorAll('*')].filter(el => getComputedStyle(el).position === 'fixed');
+    fixed.forEach(el => { el.style.translate = (-tb.left).toFixed(1) + 'px ' + (-tb.top).toFixed(1) + 'px'; });
     target.style.filter = 'url(#' + fid + ')';
     // своего цвета у волны нет — только преломление того, что под ней
     return tween(1150, t => {
       const e = 1 - Math.pow(1 - t, 2.2), rx = rx0 + (R - rx0) * e, ry = ry0 + (R - ry0) * e;
       img.setAttribute('x', cx - rx); img.setAttribute('y', cy - ry); img.setAttribute('width', 2 * rx); img.setAttribute('height', 2 * ry);
       dm.setAttribute('scale', (95 * Math.pow(1 - t, 1.4) * Math.min(1, t * 7)).toFixed(1));
-    }).then(() => { if (target.style.filter === 'url("#' + fid + '")' || target.style.filter === 'url(#' + fid + ')') target.style.filter = ''; f.remove(); });
+    }).then(() => { if (target.style.filter === 'url("#' + fid + '")' || target.style.filter === 'url(#' + fid + ')') { target.style.filter = ''; fixed.forEach(el => { el.style.translate = ''; }); } f.remove(); });
   }
   window.NPFx = { ripple: (rc, target) => reduceM() ? Promise.resolve() : ripple(rc, target) };
   // буквы гаснут вразнобой и с разной скоростью
