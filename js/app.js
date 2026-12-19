@@ -1620,10 +1620,12 @@ function escapeHtml(str) {
 function showScene(idx, direction) {
   if (idx < 0 || idx >= scenes.length) return;
   const pages = document.querySelectorAll('.scene-page');
-  pages.forEach(p => p.className = 'scene-page');
-  pages[idx].classList.add('current');
-  if (idx > 0) pages[idx - 1].classList.add('prev');
-  if (idx < pages.length - 1) pages[idx + 1].classList.add('next');
+  // все сцены до текущей — сдвинуты вверх, все после — вниз: под мглой фон страниц прозрачный,
+  // и сцена без сдвига просвечивала бы сквозь текущую
+  // (меняем только классы положения — остальные, вроде пометок на полях, остаются)
+  pages.forEach((p, i) => {
+    p.classList.toggle('prev', i < idx); p.classList.toggle('current', i === idx); p.classList.toggle('next', i > idx);
+  });
   currentScene = idx;
   pages[idx].scrollTop = 0;
   updateNav();
