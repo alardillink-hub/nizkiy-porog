@@ -84,7 +84,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         // растекание: просвет расплывается в соседей, как чернила в воде — края сразу мягкие
         vec4 c0 = texture2D(uTex,vUv);
         vec4 nb = (texture2D(uTex,vUv+vec2(dtx.x,0.)) + texture2D(uTex,vUv-vec2(dtx.x,0.)) + texture2D(uTex,vUv+vec2(0.,dtx.y)) + texture2D(uTex,vUv-vec2(0.,dtx.y)))*.25;
-        vec4 cd = c0 + (nb - c0)*min(1., dt*9.);
+        vec4 cd = c0 + (nb - c0)*min(1., dt*2.2);
         vec2 c = cd.xy; vec2 q = vUv*vec2(aspect,1.);
         float n = fbm(vec3(q*2.2, time*.035))*.5+.5;
         float m = fbm(vec3(q*1.4+9.7, time*.05+4.))*.5+.5;
@@ -286,7 +286,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss); gl.uniform1f(P.advect.u.lag, 0.55);
     blit(dye.b); dye.swap();
     // тьма возвращается
-    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.6, dye.a.tx[1] * 1.6);
+    use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow); gl.uniform2f(P.regrow.u.dtx, dye.a.tx[0] * 1.2, dye.a.tx[1] * 1.2);
     blit(dye.b); dye.swap();
   }
   function splat(x, y, dx, dy, amount, r) {
@@ -340,12 +340,13 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const SIDE_SETS = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [0, 1, 0, 1], [1, 0, 1, 0], [1, 1, 0, 0], [0, 1, 1, 0]];
   const sides = SIDE_SETS[Math.floor(Math.random() * SIDE_SETS.length)];
   // глубина — в долях ширины (с боков) или высоты (сверху, снизу): заходит до текста
-  const DEPTH = 0.4 + Math.random() * 0.12, T0 = performance.now(), WAIT = 3500 + Math.random() * 2500;
+  const DEPTH = 0.4 + Math.random() * 0.12, T0 = performance.now(), WAIT = 6000 + Math.random() * 4000;
   let topOn = false;
   function creepNow(now) {
     const t = (now - T0 - WAIT) / 1000;
     if (t <= 0) return 0;
-    return DEPTH * (1 - Math.exp(-t / 14)) * (1 + 0.06 * Math.sin(t * 0.21));
+    // очень медленно: за минуту — около трети пути, за три — почти вся глубина
+    return DEPTH * (1 - Math.exp(-t / 75)) * (1 + 0.05 * Math.sin(t * 0.09));
   }
   function render() {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
