@@ -2301,7 +2301,7 @@ html[data-theme="light"] .pr-pill-text b { filter: brightness(0.7); }
 html.music-mode #main, html.music-mode #title-screen, html.music-mode #menu-toggle, html.music-mode #scenes-toggle,
 html.music-mode .np-dock, html.music-mode .nav-arrows, html.music-mode #undo-bar, html.music-mode #gate,
 html.music-mode #bookmark-btn, html.music-mode #menu, html.music-mode #scenes-panel,
-html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close):not(#comments-toggle) { display: none !important; }
+html.music-mode #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close):not(#comments-toggle):not(#mgla-btn) { display: none !important; }
 /* комментарии в музыке — только на странице песни */
 html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 #music {
@@ -2591,7 +2591,7 @@ html.music-mode .fi-panel, html.works-open .fi-panel { z-index: 112; }
 .hs-none { margin: 6px 0 0 38px; font-size: 0.76rem; color: var(--np-dim); font-style: italic; }
 .hs-fail .hs-top .hs-t { font-size: 0.85rem; color: #e08a7e; }
 .hs-tabs { grid-template-columns: 1fr 1fr; }
-html.works-open #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close) { display: none !important; }
+html.works-open #editor-group > :not(#pr-stack):not(#history-btn):not(#theme-toggle):not(#editor-toggle):not(#editor-close):not(#mgla-btn) { display: none !important; }
 .mu-album-nav { grid-column: 1 / -1; margin-bottom: -1.2rem; }
 .mu-album-nav .mu-back { margin-bottom: 0; }
 
@@ -4202,6 +4202,12 @@ html.mgla-on body { background: transparent; }
 html.mgla-on .scene-page { background: transparent; }
 /* под мглой экран тёмный: мгла сама рисует серый фон, и до её первого кадра не мелькает серым */
 html.mgla-on #title-screen, html.mgla-on #works-screen { background: #050506; }
+html.mgla-on[data-theme="light"] #title-screen, html.mgla-on[data-theme="light"] #works-screen { background: var(--bg); }
+/* «остановить мглу»: есть только там, где мгла вообще работает */
+html:not(.mgla-ok) #mgla-btn { display: none !important; }
+#mgla-btn .i-frozen { display: none; }
+#mgla-btn[aria-pressed="true"] { color: var(--accent); }
+#mgla-btn[aria-pressed="true"] .i-frozen { display: inline; }
 #mgla-dust { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
 #mgla-top { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 29; }
 

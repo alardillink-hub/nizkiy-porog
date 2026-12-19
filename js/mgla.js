@@ -114,7 +114,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // показ: чёрная мгла, рваные клубящиеся края, едва заметная фактура дыма и зерно
     // показ: два слоя мглы (дальний — тусклее, раздвигается на меньший радиус и в своём ритме, ближний —
     // чёрный, с рваными клубящимися краями) и за ними — холодное мерцание неба слева сверху
-    display: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, opaque; uniform vec2 res; uniform vec3 bgc; ${NOISE}
+    display: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, opaque, lt; uniform vec2 res; uniform vec3 bgc; ${NOISE}
       ${LAYERS}
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
@@ -126,22 +126,27 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         aF = min(1., aF + .35*rim);
         front *= 1. - .6*rim;
         float back = .016 + .03*smoothstep(.25,.95,d2); // тёмный, но реже ближнего: сквозь него чуть видно фон
+        // светлая тема: та же мгла — молочная бумажная дымка, прозрачнее, с еле заметной фактурой
+        vec3 fF = mix(vec3(front), vec3(.972,.966,.952) - .045*d, lt);
+        vec3 fB = mix(vec3(back), vec3(.935,.93,.918) - .035*d2, lt);
+        aF *= mix(1., .58, lt); aB *= mix(1., .5, lt);
         // ближний поверх дальнего (премультиплицированно)
-        vec3 C = vec3(front)*aF + vec3(back)*aB*(1.-aF);
+        vec3 C = fF*aF + fB*aB*(1.-aF);
         float A = aF + aB*(1.-aF);
         // небо: свет из левого верхнего угла, медленно мерцает; к правому нижнему — гуще тень
         vec2 sp = (vUv - vec2(.16,.9))*vec2(aspect*.8,1.);
         float sky = exp(-dot(sp,sp)*1.6);
         float shim = .78 + .22*(gnoise(vec3(q*.9, time*.11))*.6+.5) + .06*sin(time*.37);
-        C += vec3(.56,.65,.78)*(.025 + .2*sky)*shim*(1.-A);
+        C += mix(vec3(.56,.65,.78)*(.025 + .2*sky), vec3(.035,.045,.07)*sky, lt)*shim*(1.-A);
         float vig = smoothstep(.2, 1.25, length((vUv - vec2(.16,.9))*vec2(aspect*.7,1.)));
-        float shade = .45*vig*(1.-A);
+        float shade = mix(.45, .09, lt)*vig*(1.-A);
+        C += mix(vec3(0.), vec3(.32,.28,.24), lt)*shade;
         A += shade;
         // сам рисует и серый фон под собой: экран под мглой тёмный, и до первого кадра не мелькает серым
         gl_FragColor = opaque > .5 ? vec4(C + bgc*(1.-min(A,1.)), 1.) : vec4(C, A); }`,
     // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
     // верхняя мгла — поверх текста: выползает с краёв (sides: лево, право, верх, низ), курсор её разгоняет (канал z)
-    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep; uniform vec4 sides; ${NOISE}
+    top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep, lt; uniform vec4 sides; ${NOISE}
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
         vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
@@ -154,7 +159,10 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float c = texture2D(uDye, vUv + w*.012).z;
         float a = cover*(1. - smoothstep(.12, 1.2, c*(.78+.45*d)));
         float smoke = .04*smoothstep(.25,.95,d)*(1.-a*a) + .01*d;
-        gl_FragColor = vec4(vec3(smoke)*a, a); }`,
+        // в светлой теме над текстом — лёгкая молочная дымка, читать не мешает
+        vec3 col = mix(vec3(smoke), vec3(.975,.97,.958) - .04*d, lt);
+        a *= mix(1., .32, lt);
+        gl_FragColor = vec4(col*a, a); }`,
     // где сейчас чисто (R: 1 — ни одного слоя мглы) и куда течёт (G,B: скорость) — маленькой картинкой
     // для пыли и пепла
     mask: `precision highp float; varying vec2 vUv; uniform sampler2D uDye, uVelocity; uniform float time, aspect, vmax; ${NOISE}
@@ -343,7 +351,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const DEPTH = 0.4 + Math.random() * 0.12, T0 = performance.now(), WAIT = 6000 + Math.random() * 4000;
   let topOn = false;
   function creepNow(now) {
-    const t = (now - T0 - WAIT) / 1000;
+    const t = (now - pausedTotal - (frozen ? now - frozenAt : 0) - T0 - WAIT) / 1000;
     if (t <= 0) return 0;
     // очень медленно: за минуту — около трети пути, за три — почти вся глубина
     return DEPTH * (1 - Math.exp(-t / 75)) * (1 + 0.05 * Math.sin(t * 0.09));
@@ -357,7 +365,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       if (top.width !== canvas.width || top.height !== canvas.height) { top.width = canvas.width; top.height = canvas.height; }
       gl.clear(gl.COLOR_BUFFER_BIT);
       use(P.top); gl.uniform1i(P.top.u.uDye, bind(0, dye.a)); gl.uniform1f(P.top.u.time, time); gl.uniform1f(P.top.u.aspect, innerWidth / innerHeight);
-      gl.uniform1f(P.top.u.creep, cr); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
+      gl.uniform1f(P.top.u.creep, cr); gl.uniform1f(P.top.u.lt, LT); gl.uniform4f(P.top.u.sides, sides[0], sides[1], sides[2], sides[3]);
       blit(null);
       tctx.clearRect(0, 0, top.width, top.height);
       tctx.drawImage(canvas, 0, 0);
@@ -366,7 +374,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     use(P.display); gl.uniform1i(P.display.u.uDye, bind(0, dye.a)); gl.uniform1f(P.display.u.time, time); gl.uniform1f(P.display.u.aspect, innerWidth / innerHeight);
     gl.uniform2f(P.display.u.res, canvas.width, canvas.height); gl.uniform2f(P.display.u.dyeTx, dye.a.tx[0], dye.a.tx[1]);
     // у музыки под мглой своя картинка альбома (.mu-bg) — там мгла прозрачная
-    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
+    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform1f(P.display.u.lt, LT); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
     gl.clear(gl.COLOR_BUFFER_BIT);
     blit(null);
   }
@@ -374,6 +382,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   // ── Курсор и касания ──
   let px = null, py = null, pending = [], lastInput = 0;
   function move(x, y) {
+    if (frozen) return;
     const nx = x / innerWidth, ny = 1 - y / innerHeight;
     if (px != null) {
       const dx = nx - px, dy = ny - py, sp = Math.hypot(dx * innerWidth, dy * innerHeight);
@@ -408,6 +417,17 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     return c;
   };
   const SPR = { dot: sprite(3, false), bok: sprite(48, true) };
+  // в светлой теме пыль — тёмные крупинки на бумаге
+  const spriteInk = (r, soft) => {
+    const c = document.createElement('canvas'), s2 = Math.ceil(r * 2 + 2);
+    c.width = c.height = s2;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(s2 / 2, s2 / 2, 0, s2 / 2, s2 / 2, r);
+    if (soft) { gr.addColorStop(0, 'rgba(70,60,50,0.35)'); gr.addColorStop(0.8, 'rgba(70,60,50,0.22)'); gr.addColorStop(1, 'rgba(70,60,50,0)'); }
+    else { gr.addColorStop(0, 'rgba(40,34,28,0.9)'); gr.addColorStop(0.5, 'rgba(40,34,28,0.5)'); gr.addColorStop(1, 'rgba(40,34,28,0)'); }
+    g.fillStyle = gr; g.fillRect(0, 0, s2, s2);
+    return c;
+  };
+  const INK = { dot: spriteInk(3, false), bok: spriteInk(48, true) };
   let parts = [], ash = [], dW = 0, dH = 0, ddpr = 1;
   const PM = { x: 0, y: 0, tx: 0, ty: 0 };
   function dustSize() {
@@ -433,7 +453,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     PM.x += (PM.tx - PM.x) * Math.min(1, 0.06 * dt); PM.y += (PM.ty - PM.y) * Math.min(1, 0.06 * dt);
     dctx.setTransform(ddpr, 0, 0, ddpr, 0, 0);
     dctx.clearRect(0, 0, dW, dH);
-    dctx.globalCompositeOperation = 'lighter';
+    dctx.globalCompositeOperation = LT ? 'source-over' : 'lighter';
+    const S = LT ? INK : SPR, dk = LT ? 0.45 : 1;
     const beamOn = curHost && curHost.id === 'works-screen', mid = dH / 2, beam = dH * 0.36;
     for (const p of parts) {
       const sp = p.bok ? 0.6 : 1;
@@ -445,14 +466,14 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       const inBeam = beamOn ? Math.exp(-((y - mid) * (y - mid)) / (2 * beam * beam)) : 0.45;
       if (p.bok) {
         // крупная — везде, втрое прозрачнее, чем была на экране выбора
-        dctx.globalAlpha = (0.05 + 0.11 * inBeam) * (0.75 + 0.25 * Math.sin(ts / 1700 + p.tw)) / 3;
-        dctx.drawImage(SPR.bok, x - p.r, y - p.r, p.r * 2, p.r * 2);
+        dctx.globalAlpha = (0.05 + 0.11 * inBeam) * (0.75 + 0.25 * Math.sin(ts / 1700 + p.tw)) / 3 * dk;
+        dctx.drawImage(S.bok, x - p.r, y - p.r, p.r * 2, p.r * 2);
       } else {
         if (x < -4 || y < -4 || x > dW + 4 || y > dH + 4) continue;
         const a = (0.1 + 0.8 * inBeam) * (0.55 + 0.45 * Math.sin(ts / 520 + p.tw * 3)) * p.z * clearAt(x, y);
         if (a < 0.03) continue;
-        dctx.globalAlpha = a; const sz = p.r * 2.4;
-        dctx.drawImage(SPR.dot, x - sz / 2, y - sz / 2, sz, sz);
+        dctx.globalAlpha = a * dk; const sz = p.r * 2.4;
+        dctx.drawImage(S.dot, x - sz / 2, y - sz / 2, sz, sz);
       }
     }
     dctx.globalCompositeOperation = 'source-over';
@@ -470,7 +491,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     dctx.fill();
   }
   function drawAsh(ts, dt) {
-    dctx.fillStyle = '#040405';
+    dctx.fillStyle = LT ? '#3a332c' : '#040405';
+    const ak = LT ? 0.42 : 1;
     for (const p of ash) {
       const [u, v] = flowAt(p.x, p.y);
       // инерция в воде: скорость клочка догоняет поток — толчок, потом вязкое затухание; крупный ленивее
@@ -489,8 +511,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       dctx.save();
       dctx.translate(p.x, p.y); dctx.rotate(p.rot * 0.6); dctx.scale(1, turn);
       // мягкий край у крупных — второй, чуть больший и прозрачный контур
-      if (p.r > 4) { dctx.globalAlpha = 0.3 * vis; blob(p, 1.25); }
-      dctx.globalAlpha = Math.min(1, 0.85 * Math.pow(vis, 1.3));
+      if (p.r > 4) { dctx.globalAlpha = 0.3 * vis * ak; blob(p, 1.25); }
+      dctx.globalAlpha = Math.min(1, 0.85 * Math.pow(vis, 1.3)) * ak;
       blob(p, 1);
       dctx.restore();
     }
@@ -502,7 +524,6 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   const SCREENS = ['#works-screen', '#music', '#title-screen'];
   const shown = el => { if (!el || el.hidden) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.01; };
   function host() {
-    if (document.documentElement.dataset.theme === 'light') return null;
     const b = document.getElementById('board'); if (b && shown(b)) return null; // на доске мгла мешала бы работать
     for (const s of SCREENS) { const el = document.querySelector(s); if (shown(el)) return el; }
     return document.body;
@@ -510,13 +531,17 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   let on = false, curHost = null;
   // цвет фона сайта (серый), который мгла рисует под собой
   let BG = [0.08, 0.08, 0.09];
+  let LT = 0; // светлая тема
   function readBg() {
+    LT = document.documentElement.dataset.theme === 'light' ? 1 : 0;
     const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;background:var(--bg)'; document.body.appendChild(d);
     const m = getComputedStyle(d).backgroundColor.match(/[\d.]+/g); d.remove();
     if (m && m.length >= 3) BG = [m[0] / 255, m[1] / 255, m[2] / 255];
   }
   function place() {
     const h = host();
+    // остановленная мгла переехала на другой экран — перерисовать её там тем же кадром
+    if (frozen && h && h !== curHost) requestAnimationFrame(still);
     curHost = h;
     document.documentElement.classList.toggle('mgla-on', !!h);
     if (!h) { if (canvas.parentNode) canvas.remove(); if (dust.parentNode) dust.remove(); if (top.parentNode) top.remove(); on = false; return; }
@@ -531,15 +556,49 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // закладкой и панелями (у них z от 30)
     if (top.parentNode !== h || h.lastElementChild !== top) h.appendChild(top);
     top.style.zIndex = h === document.body ? '29' : '50';
-    if (!on) { on = true; wake(); }
+    if (!on) { on = true; if (frozen) requestAnimationFrame(still); else wake(); }
+  }
+
+  // ── «Остановить мглу» ──
+  // Кнопка в верхнем блоке замораживает мглу как есть: жидкость, пыль, обрывки и верхняя тьма стоят,
+  // курсор их не трогает, видеокарта отдыхает. Отжата — всё живёт дальше с того же места.
+  const FROZE_KEY = 'np-mgla-frozen';
+  let frozen = false, frozenAt = 0, pausedTotal = 0, frozenTs = 0;
+  try { frozen = localStorage.getItem(FROZE_KEY) === '1'; } catch (e) {}
+  if (frozen) frozenAt = performance.now();
+  const fbtn = document.getElementById('mgla-btn');
+  function syncBtn() {
+    if (!fbtn) return;
+    fbtn.setAttribute('aria-pressed', String(frozen));
+    fbtn.setAttribute('aria-label', frozen ? 'оживить мглу' : 'остановить мглу');
+    fbtn.dataset.tip = frozen ? 'оживить мглу' : 'остановить мглу';
+  }
+  function setFrozen(f) {
+    if (f === frozen) return;
+    const now = performance.now();
+    if (f) frozenAt = now; else { pausedTotal += now - frozenAt; px = null; }
+    frozen = f;
+    try { localStorage.setItem(FROZE_KEY, f ? '1' : '0'); } catch (e) {}
+    syncBtn();
+    if (!f) wake();
+  }
+  if (fbtn) fbtn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); setFrozen(!frozen); });
+  syncBtn();
+  document.documentElement.classList.add('mgla-ok');
+  // остановленная мгла: один кадр на месте (после смены экрана, размера, темы) — без движения
+  function still() {
+    if (!on) return;
+    render();
+    drawDust(frozenTs || performance.now(), 0);
   }
 
   // ── Цикл ──
   let raf = 0, last = 0, placeAge = 0;
-  function wake() { if (!raf && on && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } }
+  function wake() { if (!raf && on && !document.hidden && !frozen) { last = performance.now(); raf = requestAnimationFrame(frame); } }
   function frame(now) {
     raf = 0;
-    if (!on || document.hidden) return; // слой снят (доска, светлая тема) — не считаем впустую
+    if (!on || document.hidden) return; // слой снят (доска) — не считаем впустую
+    if (frozen) { frozenTs = now; return; }
     const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt;
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
     const busy = now - lastInput < 240000 || pending.length || back.length; // медленный возврат тьмы должен успеть дойти до конца
@@ -552,16 +611,17 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // маску для пыли — через кадр: глаз не заметит, а видеокарте легче
     if (++maskAge >= 2) { maskAge = 0; readMask(); }
     drawDust(now, dt * 60);
+    frozenTs = now;
     raf = requestAnimationFrame(frame);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
-  addEventListener('resize', () => { sizes(); dustSize(); render(); });
+  addEventListener('resize', () => { sizes(); dustSize(); render(); if (frozen) still(); });
   dustSize();
   sizes();
   readBg();
   place();
   render();
   setInterval(place, 400);
-  new MutationObserver(() => { readBg(); place(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => { readBg(); place(); if (frozen) still(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   window.NPMgla = { place };
 })();
