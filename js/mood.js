@@ -108,12 +108,16 @@
   gut.innerHTML = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M2 6c2-1.5 4-1.5 6 0s4 1.5 6 0M2 10c2-1.5 4-1.5 6 0s4 1.5 6 0"/></svg>';
   document.body.appendChild(gut);
   let gutFor = null;
-  const blockOf = t => { const inn = t && t.closest && t.closest('.scene-page.current > .scene-inner'); if (!inn) return null; let b = t; while (b && b.parentElement !== inn) b = b.parentElement; return b && (b.classList.contains('block') || b.classList.contains('scene-title')) ? b : null; };
+  const GX = 92; // от левого края текста: левее кнопки вставки, чтобы не наслаивались
+  const isPara = b => b && b.nodeType === 1 && !b.matches('.rate-wrap, .bookmark-ribbon, .sd-mark, .bd-om, .a-note, canvas');
+  const blockOf = t => { const inn = t && t.closest && t.closest('.scene-page.current > .scene-inner'); if (!inn) return null; let b = t; while (b && b.parentElement !== inn) b = b.parentElement; return isPara(b) ? b : null; };
   document.addEventListener('mouseover', e => {
     if (!isEd() || gut.contains(e.target)) return;
     const b = blockOf(e.target); if (!b) return;
+    const marked = b.dataset.mood || (b.classList.contains('scene-title') && b.parentElement.dataset.mood);
+    if (marked) { gut.hidden = true; return; }
     gutFor = b; const r = b.getBoundingClientRect(), ir = b.parentElement.getBoundingClientRect();
-    gut.style.left = (ir.left - 46) + 'px'; gut.style.top = (r.top + 2) + 'px'; gut.hidden = false;
+    gut.style.left = (ir.left - GX) + 'px'; gut.style.top = (r.top + 2) + 'px'; gut.hidden = false;
   });
   gut.addEventListener('mousedown', e => e.preventDefault());
   gut.addEventListener('click', e => { e.stopPropagation(); if (gutFor) { const r = gut.getBoundingClientRect(); editBlock(gutFor, r.right + 6, r.top); } });
@@ -122,23 +126,33 @@
   const layer = document.createElement('div'); layer.id = 'mood-marks'; layer.setAttribute('aria-hidden', 'true');
   document.body.appendChild(layer);
   function refresh() {
-    if (!isEd()) { if (layer.firstChild) layer.textContent = ''; gut.hidden = true; return; }
+    if (!isEd()) { if (layer.firstChild) { layer.textContent = ''; layer._h = ''; } gut.hidden = true; return; }
     const pg = page(), inn = inner(pg);
-    if (!inn) { layer.textContent = ''; return; }
+    if (!inn) { layer.textContent = ''; layer._h = ''; return; }
     const ir = inn.getBoundingClientRect(), marks = [...inn.querySelectorAll(':scope > [data-mood]')];
     const end = (inn.querySelector(':scope > .rate-wrap') || inn).getBoundingClientRect();
     let h = '';
-    if (inn.dataset.mood) h += '<div class="mm-scene" style="left:' + (ir.left - 20) + 'px;top:' + (ir.top - 26) + 'px">мгла сцены: ' + label(inn.dataset.mood) + '</div>';
+    const title = inn.querySelector(':scope > .scene-title');
+    if (inn.dataset.mood && title) { const tr = title.getBoundingClientRect(); h += '<button type="button" class="mm-tag mm-scene" data-i="-1" style="left:' + (ir.left - GX + 26) + 'px;top:' + (tr.top + 4) + 'px">сцена: ' + label(inn.dataset.mood) + '</button>'; }
     marks.forEach((b, i) => {
       const r = b.getBoundingClientRect(), nx = marks[i + 1], bot = nx ? nx.getBoundingClientRect().top - 4 : (inn.querySelector(':scope > .rate-wrap') ? end.top - 6 : end.bottom);
       const v = b.dataset.mood;
-      if (v !== '=') h += '<div class="mm-br" style="left:' + (ir.left - 30) + 'px;top:' + r.top + 'px;height:' + Math.max(12, bot - r.top) + 'px"></div>';
-      h += '<div class="mm-tag' + (v === '=' ? ' is-back' : '') + '" style="left:' + (ir.left - 30) + 'px;top:' + r.top + 'px">' + label(v) + '</div>';
+      if (v !== '=') h += '<div class="mm-br" style="left:' + (ir.left - GX + 34) + 'px;top:' + r.top + 'px;height:' + Math.max(12, bot - r.top) + 'px"></div>';
+      h += '<button type="button" class="mm-tag' + (v === '=' ? ' is-back' : '') + '" data-i="' + i + '" style="left:' + (ir.left - GX + 26) + 'px;top:' + (r.top + 2) + 'px">' + label(v) + '</button>';
     });
-    layer.innerHTML = h;
+    if (h !== layer._h) { layer._h = h; layer.innerHTML = h; } // без лишней перерисовки: щелчок по подписи не теряется
   }
   setInterval(refresh, 500);
-  document.addEventListener('scroll', () => requestAnimationFrame(refresh), { capture: true, passive: true });
+  layer.addEventListener('mousedown', e => { if (e.target.closest('.mm-tag')) e.preventDefault(); });
+  layer.addEventListener('click', e => {
+    const t = e.target.closest('.mm-tag'); if (!t) return;
+    e.stopPropagation();
+    const inn = inner(page()); if (!inn) return;
+    const i = +t.dataset.i, b = i < 0 ? inn.querySelector(':scope > .scene-title') : inn.querySelectorAll(':scope > [data-mood]')[i];
+    const r = t.getBoundingClientRect();
+    if (b) editBlock(b, r.right + 6, r.top);
+  });
+  document.addEventListener('scroll', () => { gut.hidden = true; requestAnimationFrame(refresh); }, { capture: true, passive: true });
 
   // кнопка в панели правки: характер для выделенного куска
   const tb = document.getElementById('toolbar');
@@ -160,7 +174,8 @@
         setBlock(a, v === '=' ? '' : v);
         // после куска — снова как в сцене (если там своей метки нет)
         let nx = z.nextElementSibling;
-        while (nx && !nx.classList.contains('block')) nx = nx.nextElementSibling;
+        while (nx && !isPara(nx)) nx = nx.nextElementSibling;
+        if (nx && nx.matches('.rate-wrap')) nx = null;
         if (nx && !nx.dataset.mood && v && v !== '=') nx.dataset.mood = '=';
         tb.style.display = 'none';
         save(pg);

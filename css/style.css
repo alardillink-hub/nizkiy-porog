@@ -4366,14 +4366,14 @@ html.sh-hover, html.sh-hover * { cursor: pointer !important; }
 #mood-gut:hover, #mood-gut:focus-visible { opacity: 1; color: var(--text, #eee); }
 body:not(.editor-mode) #mood-gut { display: none; }
 #mood-marks { position: fixed; inset: 0; z-index: 55; pointer-events: none; }
-#mood-marks .mm-br { position: absolute; width: 6px; border: 1px solid rgba(160, 176, 204, 0.45); border-right: 0; border-radius: 3px 0 0 3px; transform: translateX(-10px); }
+#mood-marks .mm-br { position: absolute; width: 6px; border: 1px solid rgba(160, 176, 204, 0.45); border-right: 0; border-radius: 3px 0 0 3px; }
 #mood-marks .mm-tag {
-  position: absolute; transform: translate(calc(-100% - 14px), 0); white-space: nowrap;
-  font-size: 0.72rem; line-height: 1.5; padding: 0 6px; border-radius: 4px;
-  color: #c9d3e6; background: rgba(40, 46, 60, 0.85);
+  position: absolute; transform: translateX(-100%); white-space: nowrap; pointer-events: auto; cursor: pointer;
+  font: inherit; font-size: 0.72rem; line-height: 1.5; padding: 0 6px; border-radius: 4px; border: 0;
+  color: #c9d3e6; background: rgba(40, 46, 60, 0.9);
 }
-#mood-marks .mm-tag.is-back { color: var(--text-dim, #8a8a8a); background: transparent; }
-#mood-marks .mm-scene { position: absolute; font-size: 0.72rem; color: #c9d3e6; opacity: 0.8; }
+#mood-marks .mm-tag:hover, #mood-marks .mm-tag:focus-visible { background: rgba(70, 80, 104, 0.95); }
+#mood-marks .mm-tag.is-back { color: var(--text-dim, #8a8a8a); background: rgba(40, 46, 60, 0.45); }
 #mood-pop {
   position: fixed; z-index: 400; width: 230px; padding: 10px; border-radius: 10px;
   background: var(--panel-bg, rgba(18, 18, 20, 0.97)); border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
