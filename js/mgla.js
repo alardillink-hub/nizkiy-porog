@@ -114,7 +114,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // показ: чёрная мгла, рваные клубящиеся края, едва заметная фактура дыма и зерно
     // показ: два слоя мглы (дальний — тусклее, раздвигается на меньший радиус и в своём ритме, ближний —
     // чёрный, с рваными клубящимися краями) и за ними — холодное мерцание неба слева сверху
-    display: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect; uniform vec2 res; ${NOISE}
+    display: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, opaque; uniform vec2 res; uniform vec3 bgc; ${NOISE}
       ${LAYERS}
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
@@ -137,7 +137,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         float vig = smoothstep(.2, 1.25, length((vUv - vec2(.16,.9))*vec2(aspect*.7,1.)));
         float shade = .45*vig*(1.-A);
         A += shade;
-        gl_FragColor = vec4(C, A); }`,
+        // сам рисует и серый фон под собой: экран под мглой тёмный, и до первого кадра не мелькает серым
+        gl_FragColor = opaque > .5 ? vec4(C + bgc*(1.-min(A,1.)), 1.) : vec4(C, A); }`,
     // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
     // верхняя мгла — поверх текста: выползает с краёв (sides: лево, право, верх, низ), курсор её разгоняет (канал z)
     top: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect, creep; uniform vec4 sides; ${NOISE}
@@ -363,6 +364,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     } else if (topOn) { tctx.clearRect(0, 0, top.width, top.height); topOn = false; }
     use(P.display); gl.uniform1i(P.display.u.uDye, bind(0, dye.a)); gl.uniform1f(P.display.u.time, time); gl.uniform1f(P.display.u.aspect, innerWidth / innerHeight);
     gl.uniform2f(P.display.u.res, canvas.width, canvas.height); gl.uniform2f(P.display.u.dyeTx, dye.a.tx[0], dye.a.tx[1]);
+    // у музыки под мглой своя картинка альбома (.mu-bg) — там мгла прозрачная
+    gl.uniform1f(P.display.u.opaque, curHost && curHost.id === 'music' ? 0 : 1); gl.uniform3f(P.display.u.bgc, BG[0], BG[1], BG[2]);
     gl.clear(gl.COLOR_BUFFER_BIT);
     blit(null);
   }
@@ -496,7 +499,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
 
   // ── Где лежит слой: под содержимым верхнего экрана ──
   const SCREENS = ['#works-screen', '#music', '#title-screen'];
-  const shown = el => { if (!el || el.hidden) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05; };
+  const shown = el => { if (!el || el.hidden) return false; const cs = getComputedStyle(el); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.01; };
   function host() {
     if (document.documentElement.dataset.theme === 'light') return null;
     const b = document.getElementById('board'); if (b && shown(b)) return null; // на доске мгла мешала бы работать
@@ -504,6 +507,13 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     return document.body;
   }
   let on = false, curHost = null;
+  // цвет фона сайта (серый), который мгла рисует под собой
+  let BG = [0.08, 0.08, 0.09];
+  function readBg() {
+    const d = document.createElement('div'); d.style.cssText = 'position:absolute;width:0;height:0;background:var(--bg)'; document.body.appendChild(d);
+    const m = getComputedStyle(d).backgroundColor.match(/[\d.]+/g); d.remove();
+    if (m && m.length >= 3) BG = [m[0] / 255, m[1] / 255, m[2] / 255];
+  }
   function place() {
     const h = host();
     curHost = h;
@@ -524,7 +534,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
 
   // ── Цикл ──
-  let raf = 0, last = 0;
+  let raf = 0, last = 0, placeAge = 0;
   function wake() { if (!raf && on && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } }
   function frame(now) {
     raf = 0;
@@ -535,6 +545,8 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     while (pending.length) splat(...pending.shift());
     flushBack(now);
     if (busy) step(dt);
+    // экран сменился — мгла переезжает в тот же кадр, а не через полсекунды
+    if (++placeAge >= 2) { placeAge = 0; place(); if (!on) return; }
     render();
     // маску для пыли — через кадр: глаз не заметит, а видеокарте легче
     if (++maskAge >= 2) { maskAge = 0; readMask(); }
@@ -545,8 +557,10 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   addEventListener('resize', () => { sizes(); dustSize(); render(); });
   dustSize();
   sizes();
+  readBg();
   place();
   render();
   setInterval(place, 400);
-  new MutationObserver(place).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(() => { readBg(); place(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.NPMgla = { place };
 })();

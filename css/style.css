@@ -4200,6 +4200,8 @@ html.mgla-on body { background: transparent; }
 #mgla { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
 html.mgla-on body { background: transparent; }
 html.mgla-on .scene-page { background: transparent; }
+/* под мглой экран тёмный: мгла сама рисует серый фон, и до её первого кадра не мелькает серым */
+html.mgla-on #title-screen, html.mgla-on #works-screen { background: #050506; }
 #mgla-dust { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: -1; }
 #mgla-top { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 29; }
 

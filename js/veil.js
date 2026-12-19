@@ -35,9 +35,10 @@ void main(){
   // край дыма: клубы по шуму, а в целом — середина чистится первой, края затягиваются первыми
   float edge = clamp((mix(n, d, .3)*.68 + (1.-r)*.32 - .2) / .6, 0., 1.);
   float t = v*1.15 - .08;
-  float a = 1. - smoothstep(t-.12, t+.06, edge);
-  float rim = a*(1.-a)*4.;
-  float smoke = .012*d + .055*smoothstep(.3,.95,d)*(1.-a*a) + .11*rim*d;
+  // край мягкий и растворяющийся, как у мглы под текстом; без светлой каймы и светлой дымки
+  float a = 1. - smoothstep(t-.2, t+.08, edge);
+  a = a*a*(3.-2.*a);
+  float smoke = .01*d + .018*smoothstep(.4,.95,d)*a;
   gl_FragColor = vec4(vec3(smoke)*a, a);
 }`;
     const sh = (type, src) => { const s = g.createShader(type); g.shaderSource(s, src); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); return s; };
@@ -145,6 +146,7 @@ void main(){
   }
   function reveal() {
     if (revealed && v < 0.001) return Promise.resolve();
+    if (window.NPMgla) try { NPMgla.place(); } catch (e) {} // мгла уже на своём экране, когда дым расходится
     revealed = true; readyRes();
     opening = true;
     return to(0, T.reveal).then(() => { opening = false; });
