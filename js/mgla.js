@@ -53,18 +53,31 @@ float gnoise(vec3 p){ vec3 i=floor(p), f=fract(p), u=f*f*(3.-2.*f);
   return mix(mix(mix(dot(hash3(i),f),dot(hash3(i+vec3(1,0,0)),f-vec3(1,0,0)),u.x),mix(dot(hash3(i+vec3(0,1,0)),f-vec3(0,1,0)),dot(hash3(i+vec3(1,1,0)),f-vec3(1,1,0)),u.x),u.y),
              mix(mix(dot(hash3(i+vec3(0,0,1)),f-vec3(0,0,1)),dot(hash3(i+vec3(1,0,1)),f-vec3(1,0,1)),u.x),mix(dot(hash3(i+vec3(0,1,1)),f-vec3(0,1,1)),dot(hash3(i+vec3(1,1,1)),f-vec3(1,1,1)),u.x),u.y),u.z); }
 float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2.03+vec3(17.1,9.2,3.7); a*=.5; } return s; }`;
+  // плотность двух слоёв мглы в точке: общая для показа и для маски
+  const LAYERS = `void layers(vec2 q, out float aF, out float aB, out float d, out float d2){
+        vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
+        vec2 c = texture2D(uDye, vUv + w*.012).xy;
+        d = fbm(vec3(q*4.+w*1.5, time*.08))*.5+.5;
+        d2 = fbm(vec3(q*2.6-w*1.1+3.3, time*.045))*.5+.5;
+        aF = 1. - smoothstep(.22, 1.05, c.x*(.55+.9*d));
+        aB = (1. - smoothstep(.2, .95, c.y*(.6+.8*d2))) * .78;
+      }`;
   const FS = {
     copy: `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform float value; void main(){ gl_FragColor = value*texture2D(uTex,vUv); }`,
     splat: `precision highp float; varying vec2 vUv; uniform sampler2D uTarget; uniform float aspect, radius, cap; uniform vec3 color; uniform vec2 point;
       void main(){ vec2 p = vUv-point; p.x *= aspect; vec3 s = exp(-dot(p,p)/radius)*color; vec3 b = texture2D(uTarget,vUv).xyz; gl_FragColor = vec4(cap > 0. ? min(b+s, vec3(cap)) : b+s, 1.); }`,
-    advect: `precision highp float; varying vec2 vUv; uniform sampler2D uVelocity, uSource; uniform vec2 texel, dyeTexel; uniform float dt, dissipation;
+    advect: `precision highp float; varying vec2 vUv; uniform sampler2D uVelocity, uSource; uniform vec2 texel, dyeTexel; uniform float dt, dissipation, lag;
       ${linear ? '' : 'vec4 bil(sampler2D s, vec2 uv, vec2 ts){ vec2 st=uv/ts-.5; vec2 i=floor(st), f=fract(st); vec4 a=texture2D(s,(i+vec2(.5,.5))*ts), b=texture2D(s,(i+vec2(1.5,.5))*ts), c=texture2D(s,(i+vec2(.5,1.5))*ts), d=texture2D(s,(i+vec2(1.5,1.5))*ts); return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }'}
-      void main(){ ${linear ? 'vec2 co = vUv - dt*texture2D(uVelocity,vUv).xy*texel; vec4 r = texture2D(uSource,co);' : 'vec2 co = vUv - dt*bil(uVelocity,vUv,texel).xy*texel; vec4 r = bil(uSource,co,dyeTexel);'}
+      void main(){ ${linear ? 'vec2 v = texture2D(uVelocity,vUv).xy; vec4 r = texture2D(uSource,vUv - dt*v*texel); r.y = texture2D(uSource,vUv - dt*lag*v*texel).y;' : 'vec2 v = bil(uVelocity,vUv,texel).xy; vec4 r = bil(uSource,vUv - dt*v*texel,dyeTexel); r.y = bil(uSource,vUv - dt*lag*v*texel,dyeTexel).y;'}
         gl_FragColor = r/(1.+dissipation*dt); }`,
     // просвет гаснет неровно: где-то тьма возвращается быстрее, где-то медленнее — и это место плывёт
     regrow: `precision highp float; varying vec2 vUv; uniform sampler2D uTex; uniform float dt, time, aspect, rate; ${NOISE}
-      void main(){ float c = texture2D(uTex,vUv).x; float n = fbm(vec3(vUv*vec2(aspect,1.)*2.2, time*.035))*.5+.5;
-        float k = rate*(.25 + 1.6*n*n); c = max(0., c - dt*k*(.35 + c)); gl_FragColor = vec4(c,0.,0.,1.); }`,
+      void main(){ vec2 c = texture2D(uTex,vUv).xy; vec2 q = vUv*vec2(aspect,1.);
+        float n = fbm(vec3(q*2.2, time*.035))*.5+.5;
+        float m = fbm(vec3(q*1.4+9.7, time*.05+4.))*.5+.5;
+        float k = rate*(.25 + 1.6*n*n), k2 = rate*1.35*(.3 + 1.5*m*m);
+        c.x = max(0., c.x - dt*k*(.35 + c.x)); c.y = max(0., c.y - dt*k2*(.35 + c.y));
+        gl_FragColor = vec4(c,0.,1.); }`,
     curl: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity;
       void main(){ float L=texture2D(uVelocity,vL).y, R=texture2D(uVelocity,vR).y, T=texture2D(uVelocity,vT).x, B=texture2D(uVelocity,vB).x; gl_FragColor = vec4(.5*(R-L-T+B),0.,0.,1.); }`,
     vorticity: `precision highp float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity, uCurl; uniform float curl, dt;
@@ -84,25 +97,42 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gradient: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uPressure, uVelocity;
       void main(){ float L=texture2D(uPressure,vL).x, R=texture2D(uPressure,vR).x, T=texture2D(uPressure,vT).x, B=texture2D(uPressure,vB).x; vec2 v=texture2D(uVelocity,vUv).xy - vec2(R-L,T-B); gl_FragColor = vec4(v,0.,1.); }`,
     // показ: чёрная мгла, рваные клубящиеся края, едва заметная фактура дыма и зерно
+    // показ: два слоя мглы (дальний — тусклее, раздвигается на меньший радиус и в своём ритме, ближний —
+    // чёрный, с рваными клубящимися краями) и за ними — холодное мерцание неба слева сверху
     display: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect; uniform vec2 res; ${NOISE}
+      ${LAYERS}
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
-        vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
-        float c = texture2D(uDye, vUv + w*.012).x;
-        float d = fbm(vec3(q*4.+w*1.5, time*.08))*.5+.5;
-        float clear = smoothstep(.22, 1.05, c*(.55+.9*d));
-        float a = 1. - clear;
-        float smoke = .045*smoothstep(.25,.95,d) * (1.-a*a) + .012*d;
-        vec3 col = vec3(smoke); // зерно даёт общий слой сайта: своё здесь давало ползущие полосы
-        gl_FragColor = vec4(col*a, a); }`,
+        float aF, aB, d, d2; layers(q, aF, aB, d, d2);
+        float front = .045*smoothstep(.25,.95,d) * (1.-aF*aF) + .012*d;
+        // раздвинутая мгла сгребается к краям: у границы она плотнее и темнее, а не светлее —
+        // видно, что тьму растолкали, а не налили поверх серого
+        float rim = smoothstep(.0, .45, aF) * (1. - smoothstep(.55, 1., aF));
+        aF = min(1., aF + .35*rim);
+        front *= 1. - .6*rim;
+        float back = .016 + .03*smoothstep(.25,.95,d2); // тёмный, но реже ближнего: сквозь него чуть видно фон
+        // ближний поверх дальнего (премультиплицированно)
+        vec3 C = vec3(front)*aF + vec3(back)*aB*(1.-aF);
+        float A = aF + aB*(1.-aF);
+        // небо: свет из левого верхнего угла, медленно мерцает; к правому нижнему — гуще тень
+        vec2 sp = (vUv - vec2(.16,.9))*vec2(aspect*.8,1.);
+        float sky = exp(-dot(sp,sp)*1.6);
+        float shim = .78 + .22*(fbm(vec3(q*.9, time*.11))*.5+.5) + .06*sin(time*.37);
+        C += vec3(.56,.65,.78)*(.025 + .2*sky)*shim*(1.-A);
+        float vig = smoothstep(.2, 1.25, length((vUv - vec2(.16,.9))*vec2(aspect*.7,1.)));
+        float shade = .45*vig*(1.-A);
+        A += shade;
+        gl_FragColor = vec4(C, A); }`,
     // где сейчас просвет (1) и где тьма (0) — маленькой картинкой для пыли
-    mask: `precision highp float; varying vec2 vUv; uniform sampler2D uDye; uniform float time, aspect; ${NOISE}
+    // где сейчас чисто (R: 1 — ни одного слоя мглы) и куда течёт (G,B: скорость) — маленькой картинкой
+    // для пыли и пепла
+    mask: `precision highp float; varying vec2 vUv; uniform sampler2D uDye, uVelocity; uniform float time, aspect, vmax; ${NOISE}
+      ${LAYERS}
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
-        vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
-        float c = texture2D(uDye, vUv + w*.012).x;
-        float d = fbm(vec3(q*4.+w*1.5, time*.08))*.5+.5;
-        gl_FragColor = vec4(smoothstep(.22, 1.05, c*(.55+.9*d)), 0., 0., 1.); }`
+        float aF, aB, d, d2; layers(q, aF, aB, d, d2);
+        vec2 v = clamp(texture2D(uVelocity, vUv).xy / vmax, -1., 1.)*.5 + .5;
+        gl_FragColor = vec4(1. - (aF + aB*(1.-aF)), v, 1.); }`
   };
   function compile(type, src) {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -144,7 +174,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     simW = Math.round(ar >= 1 ? base * ar : base); simH = Math.round(ar >= 1 ? base : base / ar);
     dyeW = Math.round(ar >= 1 ? dbase * ar : dbase); dyeH = Math.round(ar >= 1 ? dbase : dbase / ar);
     vel = pair(simW, simH, fmtRG); pres = pair(simW, simH, fmtR); div = target(simW, simH, fmtR); curlT = target(simW, simH, fmtR);
-    const old = dye; dye = pair(dyeW, dyeH, fmtR);
+    const old = dye; dye = pair(dyeW, dyeH, fmtRG);
     if (old) { use(P.copy); gl.uniform1i(P.copy.u.uTex, bind(0, old.a)); gl.uniform1f(P.copy.u.value, 1); blit(dye.a); }
     maskTarget();
     const s = innerWidth < 700 ? 0.5 : 0.5;
@@ -166,17 +196,27 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
   function readMask() {
     gl.disable(gl.BLEND);
-    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
+    use(P.mask); gl.uniform1i(P.mask.u.uDye, bind(0, dye.a)); gl.uniform1i(P.mask.u.uVelocity, bind(1, vel.a)); gl.uniform1f(P.mask.u.vmax, VMAX);
+    gl.uniform1f(P.mask.u.time, time); gl.uniform1f(P.mask.u.aspect, innerWidth / innerHeight);
     blit(maskT);
     gl.readPixels(0, 0, maskW, maskH, gl.RGBA, gl.UNSIGNED_BYTE, maskPx);
   }
-  // просвет в точке экрана: 0 — тьма, 1 — чисто
-  function clearAt(x, y) {
-    if (!maskPx) return 1;
+  // просвет в точке экрана: 0 — тьма, 1 — чисто; ch 1/2 — скорость потока (−1…1 от VMAX)
+  const VMAX = 420;
+  function maskAt(x, y, ch) {
+    if (!maskPx) return ch ? 0.5 : 1;
     const fx = Math.max(0, Math.min(maskW - 1.001, x / innerWidth * maskW - 0.5)), fy = Math.max(0, Math.min(maskH - 1.001, (1 - y / innerHeight) * maskH - 0.5));
-    const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy, i = (iy * maskW + ix) * 4, j = i + maskW * 4;
+    const ix = fx | 0, iy = fy | 0, tx = fx - ix, ty = fy - iy, i = (iy * maskW + ix) * 4 + ch, j = i + maskW * 4;
     const a = maskPx[i] + (maskPx[i + 4] - maskPx[i]) * tx, b = maskPx[j] + (maskPx[j + 4] - maskPx[j]) * tx;
     return (a + (b - a) * ty) / 255;
+  }
+  const clearAt = (x, y) => maskAt(x, y, 0);
+  // скорость потока в точке, пикселей за кадр (60 к/с); y — вниз, как на экране
+  function flowAt(x, y) {
+    // 8 бит не дают точного нуля — мелочь у середины считаем покоем
+    const dz = k => { const d = maskAt(x, y, k) * 2 - 1; return Math.abs(d) < 0.012 ? 0 : d; };
+    const u = dz(1) * VMAX, v = dz(2) * VMAX;
+    return [u * innerWidth / simW / 60, -v * innerHeight / simH / 60];
   }
   function use(pr) { gl.useProgram(pr.p); }
   function bind(unit, tg) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tg.t); return unit; }
@@ -209,10 +249,10 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // перенос
     use(P.advect); tex(P.advect, vel.a);
     gl.uniform2f(P.advect.u.dyeTexel, vel.a.tx[0], vel.a.tx[1]);
-    gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(0, vel.a)); gl.uniform1f(P.advect.u.dt, dt); gl.uniform1f(P.advect.u.dissipation, CFG.velDiss);
+    gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(0, vel.a)); gl.uniform1f(P.advect.u.dt, dt); gl.uniform1f(P.advect.u.dissipation, CFG.velDiss); gl.uniform1f(P.advect.u.lag, 1);
     blit(vel.b); vel.swap();
     gl.uniform2f(P.advect.u.dyeTexel, dye.a.tx[0], dye.a.tx[1]);
-    gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss);
+    gl.uniform1i(P.advect.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.advect.u.uSource, bind(1, dye.a)); gl.uniform1f(P.advect.u.dissipation, CFG.dyeDiss); gl.uniform1f(P.advect.u.lag, 0.55);
     blit(dye.b); dye.swap();
     // тьма возвращается
     use(P.regrow); gl.uniform1i(P.regrow.u.uTex, bind(0, dye.a)); gl.uniform1f(P.regrow.u.dt, dt); gl.uniform1f(P.regrow.u.time, time); gl.uniform1f(P.regrow.u.aspect, ar); gl.uniform1f(P.regrow.u.rate, CFG.regrow);
@@ -225,6 +265,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     gl.uniform1i(P.splat.u.uTarget, bind(0, vel.a)); gl.uniform3f(P.splat.u.color, dx, dy, 0); gl.uniform1f(P.splat.u.cap, 0); blit(vel.b); vel.swap();
     gl.uniform1f(P.splat.u.radius, r * 1.15 / 100 * (ar > 1 ? ar : 1));
     gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, amount, 0, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
+    // дальний слой расходится только у самого курсора
+    gl.uniform1f(P.splat.u.radius, r * 0.42 / 100 * (ar > 1 ? ar : 1));
+    gl.uniform1i(P.splat.u.uTarget, bind(0, dye.a)); gl.uniform3f(P.splat.u.color, 0, amount * 0.85, 0); gl.uniform1f(P.splat.u.cap, 1.4); blit(dye.b); dye.swap();
   }
   function render() {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -269,7 +312,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     return c;
   };
   const SPR = { dot: sprite(3, false), bok: sprite(48, true) };
-  let parts = [], dW = 0, dH = 0, ddpr = 1;
+  let parts = [], ash = [], dW = 0, dH = 0, ddpr = 1;
   const PM = { x: 0, y: 0, tx: 0, ty: 0 };
   function dustSize() {
     ddpr = Math.min(devicePixelRatio || 1, 1.5);
@@ -279,6 +322,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     const rnd = (a, b) => a + Math.random() * (b - a);
     parts = [];
     for (let i = 0; i < n; i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(0.25, 1), r: rnd(0.6, 1.6), vx: rnd(-0.14, 0.14), vy: rnd(-0.12, 0.05), tw: Math.random() * 6.28, bok: false });
+    // пепел: хлопья плывут по тому же потоку, что и мгла, и чуть оседают; курсор их расталкивает
+    ash = [];
+    for (let i = 0; i < Math.round(Math.min(34, dW * dH / 42000)); i++) ash.push({ x: Math.random() * dW, y: Math.random() * dH, vx: 0, vy: 0, r: rnd(1.3, 3.1), rot: Math.random() * 6.28, spin: rnd(-0.03, 0.03), ph: Math.random() * 6.28, sink: rnd(0.06, 0.2) });
     for (let i = 0; i < Math.round(n / 7); i++) parts.push({ x: Math.random() * dW, y: Math.random() * dH, z: rnd(1.3, 2.6), r: rnd(8, 34), vx: rnd(-0.08, 0.08), vy: rnd(-0.06, 0.03), tw: Math.random() * 6.28, bok: true });
   }
   function drawDust(ts, dt) {
@@ -307,7 +353,31 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         dctx.drawImage(SPR.dot, x - sz / 2, y - sz / 2, sz, sz);
       }
     }
-    dctx.globalAlpha = 1; dctx.globalCompositeOperation = 'source-over';
+    dctx.globalCompositeOperation = 'source-over';
+    drawAsh(ts, dt);
+    dctx.globalAlpha = 1;
+  }
+  function drawAsh(ts, dt) {
+    dctx.fillStyle = '#d6d0c5';
+    for (const p of ash) {
+      const [u, v] = flowAt(p.x, p.y);
+      // инерция в воде: скорость хлопья догоняет поток, а не равна ему — толчок, потом вязкое затухание
+      const k = Math.min(1, 0.045 * dt);
+      p.vx += (u + Math.sin(ts / 1300 + p.ph) * 0.12 - p.vx) * k;
+      p.vy += (v + p.sink + Math.cos(ts / 1700 + p.ph) * 0.06 - p.vy) * k;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      // кувыркается — тем быстрее, чем быстрее его несёт
+      p.rot += (p.spin + (Math.abs(p.vx) + Math.abs(p.vy)) * 0.02 * Math.sign(p.spin || 1)) * dt;
+      if (p.x < -20) p.x += dW + 40; else if (p.x > dW + 20) p.x -= dW + 40;
+      if (p.y > dH + 20) { p.y = -10; p.x = Math.random() * dW; p.vx = p.vy = 0; } else if (p.y < -30) p.y += dH + 40;
+      const vis = clearAt(p.x, p.y);
+      if (vis < 0.08) continue;
+      const turn = Math.abs(Math.sin(p.rot));
+      dctx.globalAlpha = 0.5 * vis * vis * (0.45 + 0.55 * turn);
+      dctx.beginPath();
+      dctx.ellipse(p.x, p.y, p.r, p.r * (0.3 + 0.7 * turn), p.rot * 0.7, 0, 6.2832);
+      dctx.fill();
+    }
   }
   addEventListener('pointermove', e => { if (e.pointerType === 'touch') return; PM.tx = e.clientX / innerWidth * 2 - 1; PM.ty = e.clientY / innerHeight * 2 - 1; }, { passive: true });
   document.addEventListener('pointerleave', () => { PM.tx = 0; PM.ty = 0; });
