@@ -269,6 +269,7 @@
   // Они качаются и раздвигают мглу вокруг; там, откуда ушёл цвет, волосок отмирает: сереет и безвольно
   // повисает под черту той же длины. Курсор, касаясь, их шевелит.
   // Высоту берём из пиков самого файла (живой анализ звука ломается на чужих адресах файлов).
+  const WPAD = 20;
   const SEG = 5, SEG_K = [6, 8, 10.5, 13, 16]; // звенья от корня к кончику: кончик мягче и быстрее — вянет сверху
   const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
   function vizReset(N, id) {
@@ -280,12 +281,13 @@
     if (!c || !route.t) return;
     const peaks = peaksCache.get(route.t);
     const dpr = Math.min(2, devicePixelRatio || 1);
-    const w = c.clientWidth, h = c.clientHeight;
-    if (!w) return;
-    if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    // холст шире дорожки на WPAD с каждой стороны: свет бегунка и волоски у краёв не обрезаются
+    const cw = c.clientWidth, w = cw - 2 * WPAD, h = c.clientHeight;
+    if (w <= 0) return;
+    if (c.width !== Math.round(cw * dpr)) { c.width = Math.round(cw * dpr); c.height = Math.round(h * dpr); }
     const x = c.getContext('2d');
-    x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    x.clearRect(0, 0, w, h);
+    x.setTransform(dpr, 0, 0, dpr, WPAD * dpr, 0);
+    x.clearRect(-WPAD, 0, cw, h);
     const isCur = playing && playing.t.id === route.t, live = isCur && !audio.paused;
     const p = isCur && audio.duration ? audio.currentTime / audio.duration : 0;
     const acc = getComputedStyle(root).getPropertyValue('--mu-acc').trim() || '#d4af37';
@@ -441,7 +443,7 @@
       for (let k = -1; k <= 1; k++) {
         const i = Math.max(0, Math.min(N - 1, Math.round(ph - 1 + k * 2))), e = viz.e[i];
         if (e < 0.15) continue;
-        const sx = r.left + (i + 0.5) * gap, sy = r.top + base - e * maxL;
+        const sx = r.left + WPAD + (i + 0.5) * gap, sy = r.top + base - e * maxL;
         NPMgla.stir(sx, sy, Math.sin(T * 2.3 + i) * 40, -60 - 120 * e, 0.12 + 0.3 * e, 26 + 40 * e);
       }
     }
@@ -451,7 +453,7 @@
   // курсор над дорожкой — запоминаем положение и скорость, волоски сами решат, задело ли их
   addEventListener('pointermove', e => {
     if (!view || !e.target.matches || !e.target.matches('.mu-wave')) { viz.mx = -1e4; return; }
-    const r = e.target.getBoundingClientRect(), nx = e.clientX - r.left, ny = e.clientY - r.top, now = performance.now();
+    const r = e.target.getBoundingClientRect(), nx = e.clientX - r.left - WPAD, ny = e.clientY - r.top, now = performance.now();
     if (viz.mt && now - viz.mt < 100 && viz.mx > -1e3) viz.mvx = (nx - viz.mx) / Math.max(8, now - viz.mt) * 16;
     viz.mx = nx; viz.my = ny; viz.mt = now;
     if (audio.paused && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
@@ -1593,7 +1595,7 @@
     const f = findTrack(route.t);
     if (!f || !playing || playing.t.id !== f.t.id || !audio.duration) { if (f && playable(f.t)) play(f.a, f.t); return; }
     const r = c.getBoundingClientRect();
-    audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * audio.duration;
+    audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left - WPAD) / (r.width - 2 * WPAD))) * audio.duration;
     drawWave();
   }
 
