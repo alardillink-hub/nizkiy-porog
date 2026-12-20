@@ -289,6 +289,9 @@
     const isCur = playing && playing.t.id === route.t, live = isCur && !audio.paused;
     const p = isCur && audio.duration ? audio.currentTime / audio.duration : 0;
     const acc = getComputedStyle(root).getPropertyValue('--mu-acc').trim() || '#d4af37';
+    // мёртвые — почти цвет фона: в тёмной теме чуть светлее, в светлой чуть темнее; усохшие — ещё ближе к фону, с бурым оттенком
+    const light = document.documentElement.dataset.theme === 'light';
+    const deadCol = light ? 'rgb(206, 203, 195)' : 'rgb(38, 37, 36)', deadDry = light ? 'rgb(196, 186, 170)' : 'rgb(30, 27, 24)';
     const N = peaks ? peaks.length : 90, base = Math.round(h * 0.5), gap = w / N, maxL = base - 6;
     if (viz.id !== route.t || viz.N !== N) vizReset(N, route.t);
     const now = performance.now(), dt = Math.min(0.05, (now - (viz.t || now)) / 1000); viz.t = now;
@@ -297,8 +300,6 @@
     const cmx = viz.mx, cmy = viz.my, cvx = now - viz.mt < 120 ? viz.mvx : 0;
     // линия времени: пройденное — цветом альбома, впереди — тускло
     x.lineCap = 'round';
-    x.fillStyle = 'rgba(216, 211, 200, 0.18)'; x.fillRect(0, base, w, 1);
-    x.fillStyle = acc; x.globalAlpha = 0.75; x.fillRect(0, base, p * w, 1); x.globalAlpha = 1;
     let busy = false;
     for (let i = 0; i < N; i++) {
       const d = i + 0.5 - ph, cx = (i + 0.5) * gap;
@@ -327,7 +328,6 @@
         // бегунок прошёл — волосок отмирает сразу, той высоты, до какой успел дорасти
         if (d < -0.3 && e * maxL > 3) {
           viz.dead[i] = 1; viz.age[i] = now;
-          const sw0 = Math.atan2(Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + viz.push[i], Math.max(4, e * maxL));
           // отмирают неравномерно: у каждого своя задержка и своя скорость падения
           viz.lag[i] = Math.random() < 0.35 ? 80 + Math.random() * 380 : 0;
           viz.spd[i] = 0.55 + Math.random() * 0.9;
@@ -337,7 +337,14 @@
           // усохший — скрючен дугой в одну сторону
           const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28, curl = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.25);
           // стартует с того же наклона, что был у живого, и уже чуть согнутым — без подмены на прямую палку
-          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = sw0 - 0.12 * k; viz.W[j] = -1.2 - 0.5 * k; viz.R[j] = viz.dry[i] ? curl * (k + 0.6) : amp * Math.sin(ph0 + k * 1.25); }
+          // звенья встают ровно по той кривой, какой волосок был живым, — никакого скачка формы в миг смерти
+          const swN = Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i], lenN = e * maxL;
+          const qx = u => 2 * (1 - u) * u * (-swN * 0.6) + u * u * swN, qy = u => -(2 * (1 - u) * u * lenN * 0.55 + u * u * lenN);
+          for (let k = 0; k < SEG; k++) {
+            const j = i * SEG + k, u0 = k / SEG, u1 = (k + 1) / SEG;
+            viz.A[j] = Math.atan2(qx(u1) - qx(u0), -(qy(u1) - qy(u0)));
+            viz.W[j] = -1.2 - 0.5 * k; viz.R[j] = viz.dry[i] ? curl * (k + 0.6) : amp * Math.sin(ph0 + k * 1.25);
+          }
         }
         else if (e > 0.012) {
           busy = true;
@@ -374,16 +381,26 @@
           px = nx; py = ny; prevA = a;
         }
         if (moving) busy = true;
-        // цвет уходит плавно, но быстро — за 0,45 с от золота к серому
-        const fade = Math.min(1, (now - viz.age[i]) / 450);
-        if (fade < 1) busy = true;
-        x.strokeStyle = acc; x.globalAlpha = 0.85 * (1 - fade); x.lineWidth = Math.max(1.2, gap * 0.42); x.lineJoin = 'round'; if (fade < 1) x.stroke();
-        x.strokeStyle = viz.dry[i] ? 'rgb(112, 92, 68)' : 'rgb(170, 165, 156)'; x.globalAlpha = (viz.dry[i] ? 0.3 : 0.24) * fade; if (viz.dry[i]) x.lineWidth = Math.max(1.4, gap * 0.55);
-        x.lineWidth = Math.max(1, gap * 0.36); x.lineJoin = 'round';
-        x.stroke();
+        // свечение живого гаснет на самом мёртвом волоске (тот же ореол, та же искра) — без мигания в миг смерти;
+        // затем остаётся почти цвет фона
+        const fade = Math.min(1, (now - viz.age[i]) / 450), e0 = viz.e[i];
+        x.lineJoin = 'round';
+        x.strokeStyle = viz.dry[i] ? deadDry : deadCol; x.globalAlpha = Math.min(1, fade * 1.4);
+        x.lineWidth = viz.dry[i] ? Math.max(1.4, gap * 0.55) : Math.max(1, gap * 0.36); x.stroke();
+        if (fade < 1) {
+          busy = true; const k = 1 - fade;
+          x.globalCompositeOperation = 'lighter'; x.strokeStyle = acc;
+          x.globalAlpha = (0.16 * e0 + 0.04) * k; x.lineWidth = Math.max(3, gap * 1.6); x.stroke();
+          x.globalAlpha = (0.55 + 0.45 * e0) * k; x.lineWidth = Math.max(1.2, gap * 0.42); x.stroke();
+          x.globalAlpha = 0.35 * e0 * k; x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(px, py, 1 + e0 * 1.4, 0, 6.283); x.fill();
+          x.globalCompositeOperation = 'source-over';
+        }
         x.globalAlpha = 1;
       }
     }
+    // сама черта — поверх корней волосков, чтобы они её не перебивали
+    x.fillStyle = 'rgba(216, 211, 200, 0.18)'; x.fillRect(0, base, w, 1);
+    x.fillStyle = acc; x.globalAlpha = 0.75; x.fillRect(0, base, p * w, 1); x.globalAlpha = 1;
     // конвульсии: изредка какой-нибудь мёртвый волосок дёргается
     if (live && Math.random() < dt * 1.6) {
       const cands = []; for (let i = 0; i < Math.min(N, Math.floor(ph)); i++) if (viz.dead[i] && now - viz.age[i] > 1500) cands.push(i);
