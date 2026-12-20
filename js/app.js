@@ -59,7 +59,7 @@ async function startFirstEpisode() {
   const has = n => data && data.episodes && data.episodes[n] && (data.episodes[n].scenes || []).length;
   const keys = data && data.episodes ? Object.keys(data.episodes).map(Number).sort((a, b) => a - b) : [];
   const ep = order.find(has) || keys.find(has) || (IS_MAIN_SCOPE ? 2 : 1);
-  document.querySelectorAll('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep));
+  document.querySelectorAll('.episode-item').forEach(i => (i.classList.toggle('active', +i.dataset.ep === ep), i.toggleAttribute('aria-current', +i.dataset.ep === ep)));
   loadEpisode(ep);
 }
 
@@ -1419,6 +1419,8 @@ window.onFreshContent = function (data) {
 
 async function loadEpisode(ep) {
   currentEpisode = ep;
+  // выбранный эпизод в списке: золотом и для экранных чтецов
+  document.querySelectorAll('.episode-item').forEach(i => { const on = +i.dataset.ep === ep; i.classList.toggle('active', on); i.toggleAttribute('aria-current', on); });
   currentScene = 0;
   showLoadWait(ep);
   // текст с сервера (или черновик редактора); scenes.json — запасной вариант
@@ -2232,7 +2234,7 @@ function buildPlayer(src, driveId, name) {
   const p = document.createElement('div');
   p.className = 'player';
   p.contentEditable = 'false';
-  const audio = document.createElement('audio');
+  const audio = window.NPVol ? NPVol.bind(document.createElement('audio')) : document.createElement('audio');
   audio.preload = 'metadata';
   // имя загруженного файла — для подписи на нижней плашке
   if (name) audio.dataset.name = String(name).replace(/\.[a-z0-9]{2,5}$/i, '');

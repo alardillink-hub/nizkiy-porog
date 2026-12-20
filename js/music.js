@@ -184,7 +184,7 @@
   }
 
   // ── Звук ─────────────────────────────────────────────────
-  const audio = new Audio();
+  const audio = NPVol.bind(new Audio());
   audio.preload = 'metadata';
   let playing = null;            // { a, t } — что стоит в плеере
   let loadingId = null;
@@ -941,7 +941,7 @@
               '<span class="mu-spin" aria-hidden="true"></span>' +
             '</button>' +
             '<div class="mu-scrub"><canvas class="mu-wave" role="slider" tabindex="0" aria-label="перемотка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>' +
-            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' +
+            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' + NPVol.html() +
               '<span class="mu-skip"><button type="button" class="mu-tool" data-do="prev" aria-label="предыдущая песня"' + (idx > 0 ? '' : ' disabled') + '>‹ пред.</button>' +
               '<button type="button" class="mu-tool" data-do="next" aria-label="следующая песня"' + (idx < a.tracks.length - 1 ? '' : ' disabled') + '>след. ›</button></span></div></div>' +
           '</div>'
@@ -996,6 +996,7 @@
       '<button type="button" class="mu-dock-btn" data-do="dock-toggle" aria-label="' + (audio.paused ? 'играть' : 'пауза') + '">' +
         (audio.paused ? '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>' : '<svg width="14" height="14" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z" fill="currentColor"/></svg>') + '</button>' +
       '<button type="button" class="mu-dock-btn" data-do="dock-next" aria-label="следующая">›</button>' +
+      NPVol.html() +
       '<span class="mu-dock-bar" aria-hidden="true"><span></span></span>';
   }
   function updateUI() {

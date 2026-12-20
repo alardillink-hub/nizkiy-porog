@@ -4455,3 +4455,36 @@ body:not(.editor-mode) #mood-gut { display: none; }
 /* черта у названия в центре: приплывает течением (js/drift.js) */
 .ws-drift { position: fixed; left: 0; top: 0; width: 1px; background: var(--text-dim, #8a8a8a); opacity: 0.85; pointer-events: none; z-index: 900; will-change: transform; transform-origin: 50% 50%; }
 
+
+/* выбранный эпизод — как выбранная сцена: название золотом, подпись приглушённым золотом */
+.episode-item.active strong, .episode-item.active { color: var(--accent); }
+.episode-item.active small { color: rgba(212, 175, 55, 0.6); }
+html[data-theme="light"] .episode-item.active,
+html[data-theme="light"] .episode-item.active strong { color: #8a7020 !important; }
+html[data-theme="light"] .episode-item.active small { color: rgba(138, 112, 32, 0.75) !important; }
+
+/* громкость: динамик, по наведению или фокусу рядом раскрывается тонкий ползунок */
+.np-vol { display: inline-flex; align-items: center; gap: 4px; color: var(--text-dim, #8a8a8a); }
+.np-vol-btn { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; transition: color 0.15s; }
+.np-vol-btn:hover, .np-vol-btn:focus-visible { color: var(--text, #eee); }
+.np-vol-btn:focus-visible { outline: 1px solid currentColor; outline-offset: 1px; }
+.np-vol .nv-x { display: none; }
+.np-vol[data-lvl="0"] .nv-w1, .np-vol[data-lvl="0"] .nv-w2 { display: none; }
+.np-vol[data-lvl="0"] .nv-x { display: inline; }
+.np-vol[data-lvl="1"] .nv-w2 { display: none; }
+.np-vol-r {
+  -webkit-appearance: none; appearance: none; width: 0; height: 18px; margin: 0; padding: 0; opacity: 0;
+  background: transparent; cursor: pointer; transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s;
+}
+.np-vol:hover .np-vol-r, .np-vol:focus-within .np-vol-r, .np-vol-r:active { width: 76px; opacity: 1; }
+.np-vol-r::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: linear-gradient(to right, currentColor var(--p, 100%), rgba(255, 255, 255, 0.16) var(--p, 100%)); }
+.np-vol-r::-moz-range-track { height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
+.np-vol-r::-moz-range-progress { height: 2px; background: currentColor; }
+.np-vol-r::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: var(--text, #eee); border: 0; }
+.np-vol-r::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--text, #eee); border: 0; }
+.np-vol-r:focus-visible { outline: none; }
+.np-vol-r:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25); }
+html[data-theme="light"] .np-vol-r::-webkit-slider-runnable-track { background: linear-gradient(to right, currentColor var(--p, 100%), rgba(0, 0, 0, 0.15) var(--p, 100%)); }
+html[data-theme="light"] .np-vol-r::-webkit-slider-thumb { background: #1c1c1a; }
+.mu-scrub-row .np-vol { margin-left: auto; margin-right: 0.6rem; }
+.mu-dock .np-vol { margin: 0 2px; }

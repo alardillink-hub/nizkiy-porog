@@ -121,7 +121,7 @@
   let player = null, cur = null; // один звук на все карточки страницы
   function audioEl() {
     if (player) return player;
-    player = new Audio();
+    player = NPVol.bind(new Audio());
     player.preload = 'metadata';
     player.addEventListener('timeupdate', tick);
     player.addEventListener('play', () => { paint(); document.querySelectorAll('audio').forEach(a => { if (a !== player && !a.paused) a.pause(); }); });
