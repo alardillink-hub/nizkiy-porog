@@ -4490,3 +4490,8 @@ html[data-theme="light"] .np-vol-r::-webkit-slider-thumb { background: #1c1c1a; 
 .mu-dock .np-vol { margin: 0 2px; }
 /* панель сцен — того же тона, что панель эпизодов (раньше была синеватой) */
 html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
+
+/* «следить за текстом» — переключатель: включён — цвет альбома */
+.mu-follow { margin-left: auto; margin-right: 0.4rem; }
+.mu-follow[aria-pressed="true"] { color: var(--mu-acc); }
+.mu-scrub-row .mu-follow + .np-vol { margin-left: 0; }

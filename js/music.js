@@ -324,7 +324,19 @@
       x.globalAlpha = 1;
     }
     x.globalCompositeOperation = 'source-over';
-    if (isCur) { x.fillStyle = acc; x.beginPath(); x.arc(p * w, base + 0.5, 3, 0, 6.283); x.fill(); }
+    // бегунок — светящаяся точка; блум вокруг мерцает, пока песня играет
+    if (isCur) {
+      const px = p * w, py = base + 0.5;
+      const fl = live ? 0.62 + 0.22 * Math.sin(T * 7.3) * Math.sin(T * 3.1 + 1) + 0.16 * Math.sin(T * 17.9) : 0.45;
+      const R = 9 + 7 * fl;
+      x.globalCompositeOperation = 'lighter';
+      const gr = x.createRadialGradient(px, py, 0, px, py, R);
+      gr.addColorStop(0, 'rgba(255, 246, 220,' + (0.9 * fl).toFixed(3) + ')');
+      gr.addColorStop(0.25, acc); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      x.globalAlpha = 0.55 * fl + 0.15; x.fillStyle = gr; x.beginPath(); x.arc(px, py, R, 0, 6.283); x.fill();
+      x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+      x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(px, py, 2.4, 0, 6.283); x.fill();
+    }
     // мглу вокруг раздвигают самые сильные столбики у бегунка
     if (live && window.NPMgla && NPMgla.stir && ++viz.stirAge >= 4) {
       viz.stirAge = 0;
@@ -359,6 +371,8 @@
 
   // ── Текст песни в такт ───────────────────────────────────
   let litLine = -1, userScrolled = 0;
+  // «следить за текстом»: камера едет за поющейся строкой, только если читатель сам это включил
+  let follow = false; try { follow = localStorage.getItem('np-follow') === '1'; } catch (e) {}
   function syncLyrics() {
     const t = findTrack(route.t);
     if (!t || !t.t.sync || recording) return;
@@ -373,7 +387,7 @@
     lines.forEach(el => { const i = +el.dataset.i; el.classList.toggle('is-lit', i === k); el.classList.toggle('is-past', i < k); });
     const on = lineEl(k);
     // в редакторе экран за песней не едет: вы правите название, описание или текст, и страница не должна уходить из-под рук
-    if (on && !isEd() && Date.now() - userScrolled > 4000) glideTo(on);
+    if (on && follow && !isEd() && Date.now() - userScrolled > 4000) glideTo(on);
   }
   // плавная докрутка к строке: своя анимация с мягким началом и концом, а не рывок браузера;
   // новая строка во время движения просто сдвигает цель
@@ -926,7 +940,11 @@
     const fld = ae && ae.closest && view.contains(ae) && ae.closest('[data-field]');
     let caret = null;
     if (fld) { try { const sl = getSelection(); if (fld.tagName === 'INPUT') caret = [fld.selectionStart, fld.selectionEnd]; else if (sl.rangeCount) { const r = sl.getRangeAt(0), pre = r.cloneRange(); pre.selectNodeContents(fld); pre.setEnd(r.endContainer, r.endOffset); caret = pre.toString().length; } } catch (e) {} }
+    // обложка-превью при перерисовке не пересоздаётся: та же картинка — тот же элемент (иначе она мигает)
+    const oldStage = $('.mu-stage--small', view), oldSrc = oldStage && ($('img.mu-cover', oldStage) || {}).src;
     renderSong0();
+    const nst = $('.mu-stage--small', view);
+    if (oldStage && nst && oldStage.dataset.a === nst.dataset.a && oldSrc && oldSrc === ($('img.mu-cover', nst) || {}).src) nst.replaceWith(oldStage);
     const f = findTrack(route.t);
     if (lyOpen && f && f.t.id === lyOpen.tid && isEd()) lyricsEditor(f.t, keepLy);
     if (fld) {
@@ -995,7 +1013,7 @@
               '<span class="mu-spin" aria-hidden="true"></span>' +
             '</button>' +
             '<div class="mu-scrub"><canvas class="mu-wave" role="slider" tabindex="0" aria-label="перемотка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>' +
-            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' + NPVol.html() +
+            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' + (t.sync && t.lyrics ? '<button type="button" class="mu-tool mu-follow" data-do="follow" aria-pressed="' + follow + '" title="страница едет за строкой, которая поётся">следить за текстом</button>' : '') + NPVol.html() +
               '<span class="mu-skip"><button type="button" class="mu-tool" data-do="prev" aria-label="предыдущая песня"' + (idx > 0 ? '' : ' disabled') + '>‹ пред.</button>' +
               '<button type="button" class="mu-tool" data-do="next" aria-label="следующая песня"' + (idx < a.tracks.length - 1 ? '' : ' disabled') + '>след. ›</button></span></div></div>' +
           '</div>'
@@ -1156,6 +1174,12 @@
     const rowT = row && a ? a.tracks.find(x => x.id === row.dataset.id) : null;
     if (d === 'play' && rowT) { toggle(a, rowT); return; }
     if (d === 'song-play' && tr) { toggle(a, tr); return; }
+    if (d === 'follow') {
+      follow = !follow; try { localStorage.setItem('np-follow', follow ? '1' : ''); } catch (er) {}
+      el.setAttribute('aria-pressed', String(follow));
+      if (follow) { userScrolled = 0; const on = lineEl(litLine); if (on) glideTo(on); }
+      return;
+    }
     if (d === 'prev' || d === 'next') { const i = a.tracks.indexOf(tr), n = a.tracks[i + (d === 'next' ? 1 : -1)]; if (n) { if (playing && playing.t.id === tr.id && playable(n)) play(a, n); go('t', n.id); } return; }
     if (d === 'dock-toggle' && playing) { toggle(playing.a, playing.t); return; }
     if (d === 'dock-next') { step(1); return; }
