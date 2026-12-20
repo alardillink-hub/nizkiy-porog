@@ -2415,7 +2415,7 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 .mu-sleeve--big .mu-disc { translate: 24% 0; }
 .mu-album.is-spinning .mu-disc { animation: mu-spin 2.2s linear infinite; }
 @keyframes mu-spin { to { rotate: 360deg; } }
-.mu-cover-tools { display: flex; gap: 1rem; margin-top: 1rem; }
+.mu-cover-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 1rem; }
 .mu-title { margin: 0; font-size: clamp(2rem, 4.6vw, 3.6rem); line-height: 1.04; letter-spacing: -0.02em; font-weight: 700; color: #f1ebdf; text-wrap: balance; overflow-wrap: anywhere; }
 .mu-meta { margin: 0.9rem 0 0; color: var(--text-dim); font-size: 0.88rem; font-variant-numeric: tabular-nums; }
 .mu-year { width: 5ch; padding: 0 0 2px; font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px dashed #555; }
@@ -4497,3 +4497,11 @@ html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
 .mu-scrub-row .mu-follow + .np-vol { margin-left: 0; }
 /* щупальца из дыры под обложкой — во весь экран, в слое осколков, над дырой */
 .sh-tent { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; }
+
+/* цвет альбома в редакторе: образец + подпись, как остальные кнопки у обложки */
+.mu-acc-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-dim); cursor: pointer; }
+.mu-acc-pick input { width: 22px; height: 22px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 50%; background: none; cursor: pointer; }
+.mu-acc-pick input::-webkit-color-swatch-wrapper { padding: 0; }
+.mu-acc-pick input::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.mu-acc-pick input::-moz-color-swatch { border: 0; border-radius: 50%; }
+.mu-acc-pick:hover { color: var(--text); }

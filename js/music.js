@@ -385,8 +385,8 @@
         // затем остаётся почти цвет фона
         const fade = Math.min(1, (now - viz.age[i]) / 450), e0 = viz.e[i];
         x.lineJoin = 'round';
-        x.strokeStyle = viz.dry[i] ? deadDry : deadCol; x.globalAlpha = Math.min(1, fade * 1.4);
-        x.lineWidth = viz.dry[i] ? Math.max(1.4, gap * 0.55) : Math.max(1, gap * 0.36); x.stroke();
+        x.strokeStyle = viz.dry[i] ? deadDry : deadCol; x.globalAlpha = 0.5 * Math.min(1, fade * 1.4);
+        x.lineWidth = Math.max(1, gap * 0.36); x.stroke();
         if (fade < 1) {
           busy = true; const k = 1 - fade;
           x.globalCompositeOperation = 'lighter'; x.strokeStyle = acc;
@@ -997,7 +997,10 @@
         '<div class="mu-album-art">' +
           '<div class="mu-stage"><div class="mu-sleeve mu-sleeve--big mu-3d' + (coverBusy === a.id ? ' is-uploading' : '') + '">' + coverHtml(a, 'mu-cover') + '<span class="mu-glare" aria-hidden="true"></span><span class="mu-disc" aria-hidden="true"></span>' + (coverBusy === a.id ? '<span class="mu-cover-busy" role="status">загружаю на Диск…</span>' : '') + '</div></div>' +
           (ed ? '<div class="mu-cover-tools"><button type="button" class="mu-tool" data-do="cover"' + (coverBusy === a.id ? ' disabled' : '') + '>' + (a.cover ? 'сменить обложку' : 'добавить обложку') + '</button>' +
-            (a.cover && coverBusy !== a.id ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') + '</div>' : '') +
+            (a.cover && coverBusy !== a.id ? '<button type="button" class="mu-tool" data-do="cover-del">убрать</button>' : '') +
+            // свой цвет альбома: кнопка «плей», живые волоски, пройденная часть дорожки
+            '<label class="mu-acc-pick" title="цвет альбома: кнопка «плей», волоски, дорожка"><input type="color" data-acc value="' + esc(/^#[0-9a-f]{6}$/i.test(a.accent || '') ? a.accent : '#d4af37') + '" aria-label="цвет альбома"><span>цвет</span></label>' +
+            (a.cover ? '<button type="button" class="mu-tool" data-do="acc-auto">цвет из обложки</button>' : '') + '</div>' : '') +
         '</div>' +
         '<div class="mu-album-body">' +
           (ed && a.draft && window.DraftUI ? '<div class="mu-draft">' + DraftUI.chip('mu-dchip', 'альбом не опубликован', 'Альбом слышите только вы', 'Опубликовать альбом', ' data-do="album-pub"') + '</div>' : '') +
@@ -1301,6 +1304,14 @@
     }
     if ((d === 'album-pub' || d === 'album-hide') && a) { setAlbumDraft(a, d === 'album-hide'); return; }
     if (d === 'cover' && a) { setCover(a); return; }
+    if (d === 'acc-auto' && a && a.cover) {
+      // заново из обложки; картинка с Диска может не дать прочесть свои точки — тогда скажем
+      const img = new Image(); img.crossOrigin = 'anonymous';
+      img.onload = () => { const c = accentFrom(img); if (c) { a.accent = c; applyAccent(a); changed(true); toast('Цвет взят из обложки'); } else toast('Не получилось взять цвет из обложки — выберите вручную'); };
+      img.onerror = () => toast('Не получилось взять цвет из обложки — выберите вручную');
+      img.src = a.cover + (a.cover.startsWith('data:') ? '' : (a.cover.includes('?') ? '&' : '?') + 'cors=1');
+      return;
+    }
     if (d === 'cover-del' && a) { a.cover = ''; a.accent = ''; changed(true); return; }
     if (d === 'track-add' && a) { const t = { id: uid('t'), title: 'Новая песня', dur: 0, audio: null, desc: '', lyrics: '', sync: null }; a.tracks.push(t); changed(false); go('t', t.id);
       // название сразу в правке — видно, что песня появилась, и можно печатать
@@ -1559,6 +1570,11 @@
 
   // правка на месте: название, год, описание
   function onInput(e) {
+    if (e.target.matches && e.target.matches('input[data-acc]') && isEd()) {
+      const a = route.a ? findAlbum(route.a) : null;
+      if (a) { a.accent = e.target.value.toLowerCase(); applyAccent(a); changed(false); }
+      return;
+    }
     const el = e.target.closest('[data-field]');
     if (!el || !isEd()) return;
     const f = el.dataset.field;
