@@ -273,7 +273,7 @@
   const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
   function vizReset(N, id) {
     // мёртвый волосок — цепочка из SEG звеньев: углы A, скорости W, свой изгиб в покое R (как у водоросли)
-    Object.assign(viz, { id, N, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
+    Object.assign(viz, { id, N, dry: new Uint8Array(N), spd: new Float32Array(N), lag: new Float32Array(N), lastDry: 0, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
   }
   function drawWave() {
     const c = $('.mu-wave', view);
@@ -328,10 +328,16 @@
         if (d < -0.3 && e * maxL > 3) {
           viz.dead[i] = 1; viz.age[i] = now;
           const sw0 = Math.atan2(Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + viz.push[i], Math.max(4, e * maxL));
-          // изгиб в покое: S-образный, у каждого свой — висит не верёвкой, а увядшей водорослью
-          const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28;
+          // отмирают неравномерно: у каждого своя задержка и своя скорость падения
+          viz.lag[i] = Math.random() < 0.35 ? 80 + Math.random() * 380 : 0;
+          viz.spd[i] = 0.55 + Math.random() * 0.9;
+          // усохшие идут пятнами: после усохшего следующий чаще тоже усыхает, иначе — редко
+          viz.dry[i] = Math.random() < (viz.lastDry ? 0.55 : 0.1) ? 1 : 0; viz.lastDry = viz.dry[i];
+          // изгиб в покое: S-образный, у каждого свой — висит не верёвкой, а увядшей водорослью;
+          // усохший — скрючен дугой в одну сторону
+          const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28, curl = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.25);
           // стартует с того же наклона, что был у живого, и уже чуть согнутым — без подмены на прямую палку
-          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = sw0 - 0.12 * k; viz.W[j] = -1.2 - 0.5 * k; viz.R[j] = amp * Math.sin(ph0 + k * 1.25); }
+          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = sw0 - 0.12 * k; viz.W[j] = -1.2 - 0.5 * k; viz.R[j] = viz.dry[i] ? curl * (k + 0.6) : amp * Math.sin(ph0 + k * 1.25); }
         }
         else if (e > 0.012) {
           busy = true;
@@ -349,12 +355,16 @@
       if (viz.dead[i]) {
         // мёртвый волосок: звенья клонятся влево и вниз (к −π); кончик мягче и быстрее, поэтому сначала
         // сгибается верх, потом валится весь; в покое держит свой изгиб
-        const L = viz.L[i], sl = L / SEG;
+        // усохший ещё и съёживается — до трёх четвертей длины
+        const shr = viz.dry[i] ? 1 - 0.28 * Math.min(1, (now - viz.age[i]) / 1600) : 1;
+        if (viz.dry[i] && shr > 0.721) busy = true;
+        const L = viz.L[i] * shr, sl = L / SEG, held = now - viz.age[i] < viz.lag[i];
         let px = cx, py = base, prevA = 0, moving = false;
         x.beginPath(); x.moveTo(px, py);
         for (let k = 0; k < SEG; k++) {
           const j = i * SEG + k, tgt = -Math.PI + viz.R[j] + viz.push[i] * 0.03;
-          const K = SEG_K[k];
+          const K = SEG_K[k] * viz.spd[i];
+          if (held) { prevA = viz.A[j]; const a = viz.A[j], nx = px + Math.sin(a) * sl, ny = py - Math.cos(a) * sl; x.lineTo(nx, ny); px = nx; py = ny; moving = true; continue; }
           // пружина к цели + связь с предыдущим звеном (не ломается углом) + вязкость
           viz.W[j] += (K * (tgt - viz.A[j]) * 0.35 + 6 * (prevA - viz.A[j]) * (k ? 1 : 0) - 2.2 * viz.W[j]) * dt;
           viz.A[j] += viz.W[j] * dt;
@@ -368,7 +378,7 @@
         const fade = Math.min(1, (now - viz.age[i]) / 450);
         if (fade < 1) busy = true;
         x.strokeStyle = acc; x.globalAlpha = 0.85 * (1 - fade); x.lineWidth = Math.max(1.2, gap * 0.42); x.lineJoin = 'round'; if (fade < 1) x.stroke();
-        x.strokeStyle = 'rgb(170, 165, 156)'; x.globalAlpha = 0.24 * fade;
+        x.strokeStyle = viz.dry[i] ? 'rgb(112, 92, 68)' : 'rgb(170, 165, 156)'; x.globalAlpha = (viz.dry[i] ? 0.3 : 0.24) * fade; if (viz.dry[i]) x.lineWidth = Math.max(1.4, gap * 0.55);
         x.lineWidth = Math.max(1, gap * 0.36); x.lineJoin = 'round';
         x.stroke();
         x.globalAlpha = 1;
