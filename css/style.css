@@ -4495,3 +4495,5 @@ html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
 .mu-follow { margin-left: auto; margin-right: 0.4rem; }
 .mu-follow[aria-pressed="true"] { color: var(--mu-acc); }
 .mu-scrub-row .mu-follow + .np-vol { margin-left: 0; }
+/* щупальца из дыры под обложкой — во весь экран, в слое осколков, над дырой */
+.sh-tent { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; pointer-events: none; }

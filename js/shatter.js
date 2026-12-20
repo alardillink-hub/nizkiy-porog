@@ -422,3 +422,108 @@
   watch();
   window.NPShatter = { states, _crack: crack, _svg: crackSvg, _seam: seamSvg };
 })();
+
+// ── Щупальца из дыры под обложкой ──
+// На резких громких местах песни (событие np-beat из плеера) из дыры выстреливают длинные чёрные нити:
+// пучками в 2–5 сторон, не дальше полутора ширин обложки. Часть сразу прячется, часть шарит вокруг и уползает.
+(function () {
+  const tents = [];
+  let cv = null, cx = null, raf = 0, lastBurst = 0;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function layer() {
+    const host = (window.NPMgla && NPMgla.world && NPMgla.world()) || document.getElementById('sh-world');
+    if (!host) return null;
+    if (!cv) { cv = document.createElement('canvas'); cv.className = 'sh-tent'; cv.setAttribute('aria-hidden', 'true'); cx = cv.getContext('2d'); }
+    // над дырой, под осколками
+    const holeLast = [...host.querySelectorAll('.sh-hole-box')].pop();
+    if (cv.parentNode !== host || cv.previousElementSibling !== holeLast) { if (holeLast) holeLast.after(cv); else host.prepend(cv); }
+    const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return cv;
+  }
+  function coverRect() {
+    const st = document.querySelector('#music .mu-stage--small');
+    if (!st || !st.querySelector('img.mu-cover')) return null;
+    const r = st.getBoundingClientRect();
+    return r.width && r.bottom > 0 && r.top < innerHeight ? r : null;
+  }
+  document.addEventListener('np-beat', e => {
+    const now = performance.now();
+    if (reduce() || now - lastBurst < 800 || tents.length > 10) return;
+    const r = coverRect(); if (!r || !layer()) return;
+    lastBurst = now;
+    const s = (e.detail && e.detail.s) || 0.8, cxp = r.left + r.width / 2, cyp = r.top + r.height / 2, side = r.width;
+    // сколько сторон: обычно 2–3, изредка 4–5; стороны — в одном секторе, не во все разом
+    const nG = Math.random() < 0.12 ? 4 + (Math.random() < 0.4 ? 1 : 0) : 2 + (Math.random() < 0.45 ? 1 : 0);
+    const center = rnd(0, Math.PI * 2), spread = rnd(1.4, 2.6);
+    for (let g = 0; g < nG; g++) {
+      const ang = center + (nG === 1 ? 0 : (g / (nG - 1) - 0.5) * spread) + rnd(-0.2, 0.2);
+      const n = 1 + Math.floor(Math.random() * (Math.random() < 0.5 ? 2 : 3));
+      for (let k = 0; k < n; k++) {
+        const a = ang + rnd(-0.22, 0.22);
+        // корень — внутри дыры, ближе к краю в свою сторону
+        const bx = cxp + Math.cos(a) * side * rnd(0.1, 0.38), by = cyp + Math.sin(a) * side * rnd(0.1, 0.38);
+        const L = side * rnd(0.7, 1.5) * (0.7 + 0.3 * s);
+        tents.push({ bx, by, a, a0: a, L, len: 0, t0: now + rnd(0, 90), mode: Math.random() < 0.45 ? 'snap' : 'probe',
+          hold: rnd(500, 1500), w: rnd(2.6, 4.4), ph: rnd(0, 6.28), f: rnd(5, 9), state: 'out', ox: cxp, oy: cyp });
+      }
+    }
+    if (!raf) raf = requestAnimationFrame(frame);
+  });
+  function frame(now) {
+    raf = 0;
+    if (!layer()) { tents.length = 0; return; }
+    const r = coverRect();
+    cx.clearRect(0, 0, innerWidth, innerHeight);
+    for (let i = tents.length - 1; i >= 0; i--) {
+      const t = tents[i], age = now - t.t0;
+      if (age < 0) continue;
+      // обложка уехала прокруткой — корни едут за ней
+      if (r) { const ncx = r.left + r.width / 2, ncy = r.top + r.height / 2; t.bx += ncx - t.ox; t.by += ncy - t.oy; t.ox = ncx; t.oy = ncy; }
+      if (t.state === 'out') {
+        // выстрел: резко, с перехлёстом
+        const k = Math.min(1, age / 170);
+        t.len = t.L * (1 - Math.pow(1 - k, 3)) * (1 + 0.08 * Math.sin(k * Math.PI));
+        if (k >= 1) { t.state = t.mode === 'snap' ? 'in' : 'probe'; t.ts = now; }
+      } else if (t.state === 'probe') {
+        // шарит: кончик ищет, длина дышит
+        const u = (now - t.ts) / 1000;
+        t.a = t.a0 + 0.5 * Math.sin(u * 2.1 + t.ph) * Math.sin(u * 0.9);
+        t.len = t.L * (0.8 + 0.2 * Math.sin(u * 3.3 + t.ph));
+        if (now - t.ts > t.hold) { t.state = 'in'; t.ts = now; t.lenIn = t.len; }
+      } else {
+        // назад: первые — мгновенно, шарившие — уползают
+        const dur = t.mode === 'snap' ? 140 : 650, k = Math.min(1, (now - t.ts) / dur);
+        t.len = (t.lenIn || t.L) * (1 - (t.mode === 'snap' ? k * k : k * (2 - k)));
+        if (k >= 1) { tents.splice(i, 1); continue; }
+      }
+      draw(t, now);
+      // кончик раздвигает мглу — чёрная нить проступает на просвете, а не тонет в тьме
+      if (t.state !== 'in' && window.NPMgla && NPMgla.stir && ((t.st = (t.st || 0) + 1) % 3 === 0)) {
+        const ex = t.bx + Math.cos(t.a) * t.len, ey = t.by + Math.sin(t.a) * t.len;
+        NPMgla.stir(ex, ey, Math.cos(t.a) * 160, Math.sin(t.a) * 160, 0.35, 34);
+      }
+    }
+    if (tents.length) raf = requestAnimationFrame(frame); else cx.clearRect(0, 0, innerWidth, innerHeight);
+  }
+  function draw(t, now) {
+    const S = 18, T = now / 1000, pts = [];
+    const ca = Math.cos(t.a), sa = Math.sin(t.a);
+    for (let s = 0; s <= S; s++) {
+      const u = s / S, d = u * t.len;
+      // извивается волной, бегущей к кончику; кончик гуляет сильнее
+      const wv = Math.sin(u * t.f - T * 9 + t.ph) * (2 + u * u * 16) + Math.sin(u * 2.3 + T * 3 + t.ph) * u * 10;
+      pts.push([t.bx + ca * d - sa * wv, t.by + sa * d + ca * wv]);
+    }
+    cx.lineCap = 'round'; cx.lineJoin = 'round';
+    for (let s = 0; s < S; s++) {
+      const u = s / S, wdt = t.w * (1 - u) + 0.4;
+      cx.beginPath(); cx.moveTo(pts[s][0], pts[s][1]); cx.lineTo(pts[s + 1][0], pts[s + 1][1]);
+      // едва заметный холодный ореол — чтобы чёрное читалось и на чёрном
+      cx.strokeStyle = 'rgba(150, 160, 175, 0.16)'; cx.lineWidth = wdt + 2.4; cx.stroke();
+      cx.strokeStyle = '#020203'; cx.lineWidth = wdt; cx.stroke();
+    }
+  }
+})();

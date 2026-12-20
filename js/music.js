@@ -273,7 +273,7 @@
   const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
   function vizReset(N, id) {
     // мёртвый волосок — цепочка из SEG звеньев: углы A, скорости W, свой изгиб в покое R (как у водоросли)
-    Object.assign(viz, { id, N, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
+    Object.assign(viz, { id, N, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
   }
   function drawWave() {
     const c = $('.mu-wave', view);
@@ -321,13 +321,16 @@
           tg = Math.max(0, Math.min(1, v * env * jit * 1.15));
         }
         const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
-        viz.L[i] = Math.max(viz.L[i], e * maxL);
-        // цвет ушёл: бегунок позади, а свечение спало до половины — волосок отмирает и начинает падать
-        if (d < -1.5 && viz.L[i] > 4 && e * maxL < viz.L[i] * 0.5) {
-          viz.dead[i] = 1;
+        viz.pk[i] = Math.max(viz.pk[i], e);
+        viz.L[i] = viz.pk[i] * maxL;
+        // цвет ушёл: бегунок позади и свечение только начало спадать — волосок отмирает той длины, какой был
+        if (d < -0.6 && viz.L[i] > 4 && e < viz.pk[i] * 0.88) {
+          viz.dead[i] = 1; viz.age[i] = now;
+          const sw0 = Math.atan2(Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + viz.push[i], Math.max(4, e * maxL));
           // изгиб в покое: S-образный, у каждого свой — висит не верёвкой, а увядшей водорослью
           const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28;
-          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = -0.05 * k; viz.W[j] = -0.3 - 0.25 * k; viz.R[j] = amp * Math.sin(ph0 + k * 1.25); }
+          // стартует с того же наклона, что был у живого, и уже чуть согнутым — без подмены на прямую палку
+          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = sw0 - 0.12 * k; viz.W[j] = -0.3 - 0.25 * k; viz.R[j] = amp * Math.sin(ph0 + k * 1.25); }
         }
         else if (e > 0.012) {
           busy = true;
@@ -360,12 +363,35 @@
           px = nx; py = ny; prevA = a;
         }
         if (moving) busy = true;
+        // искра на кончике гаснет не сразу
+        const ga = 1 - (now - viz.age[i]) / 600;
+        if (ga > 0) { busy = true; x.save(); x.globalAlpha = 0.5 * ga; x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(px, py, 1.6, 0, 6.283); x.fill(); x.restore(); }
         const fall = Math.min(1, Math.abs(viz.A[i * SEG]) / 2.4); // пока падает — ещё чуть тёплый
         x.strokeStyle = fall < 1 ? acc : 'rgb(170, 165, 156)';
         x.globalAlpha = fall < 1 ? 0.5 * (1 - fall) + 0.22 : 0.24;
         x.lineWidth = Math.max(1, gap * 0.36); x.lineJoin = 'round';
         x.stroke();
         x.globalAlpha = 1;
+      }
+    }
+    // конвульсии: изредка какой-нибудь мёртвый волосок дёргается
+    if (live && Math.random() < dt * 1.6) {
+      const cands = []; for (let i = 0; i < Math.min(N, Math.floor(ph)); i++) if (viz.dead[i] && now - viz.age[i] > 1500) cands.push(i);
+      if (cands.length) {
+        const i = cands[Math.floor(Math.random() * cands.length)], s = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 4);
+        for (let k = 1; k < SEG; k++) viz.W[i * SEG + k] += s * (k / SEG) * (Math.random() * 0.6 + 0.7) * (k % 2 ? 1 : -0.6);
+      }
+    }
+    // резкий и громкий момент песни — сигнал для щупалец из дыры под обложкой
+    if (live && peaks) {
+      const ci = Math.min(N - 1, Math.floor(ph));
+      if (ci !== viz.lastBar) {
+        if (viz.lastBar >= 0 && ci === viz.lastBar + 1) {
+          let avg = 0; for (let k = 1; k <= 4; k++) avg += peaks[Math.max(0, ci - k)] / 4;
+          const v = peaks[ci], jump = v - avg;
+          if ((v > 0.72 && jump > 0.18) || (v > 0.93 && v >= peaks[Math.max(0, ci - 1)])) document.dispatchEvent(new CustomEvent('np-beat', { detail: { s: Math.min(1, v * 0.6 + jump) } }));
+        }
+        viz.lastBar = ci;
       }
     }
     // бегунок — светящаяся точка; блум вокруг мерцает, пока песня играет
