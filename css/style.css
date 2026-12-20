@@ -2497,7 +2497,7 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 .mu-player.is-loading .mu-spin { display: block; }
 .mu-player.is-loading .mu-i-play, .mu-player.is-loading .mu-i-pause { display: none !important; }
 .mu-scrub { flex: 1; min-width: 0; }
-.mu-wave { display: block; width: 100%; height: 84px; cursor: pointer; touch-action: none; border-radius: 3px; }
+.mu-wave { display: block; width: 100%; height: 110px; cursor: pointer; touch-action: none; border-radius: 3px; }
 .mu-wave:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 3px; }
 .mu-scrub-row { display: flex; justify-content: space-between; align-items: center; margin-top: 0.4rem; }
 .mu-time { font-size: 0.8rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }

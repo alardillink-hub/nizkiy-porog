@@ -266,9 +266,13 @@
     } catch (e) {}
   }
   // Живая дорожка: тонкая линия времени, из которой у бегунка вырастают светящиеся столбики звука.
-  // Они качаются, гаснут позади и раздвигают мглу вокруг — тьма потом сама затягивает след.
+  // Они качаются и раздвигают мглу вокруг; там, откуда ушёл цвет, волосок отмирает: сереет и безвольно
+  // повисает под черту той же длины. Курсор, касаясь, их шевелит.
   // Высоту берём из пиков самого файла (живой анализ звука ломается на чужих адресах файлов).
-  const viz = { e: null, id: null, t: 0, raf: 0, stirAge: 0 };
+  const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
+  function vizReset(N, id) {
+    Object.assign(viz, { id, N, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), th: new Float32Array(N), om: new Float32Array(N), th2: new Float32Array(N), push: new Float32Array(N) });
+  }
   function drawWave() {
     const c = $('.mu-wave', view);
     if (!c || !route.t) return;
@@ -283,47 +287,69 @@
     const isCur = playing && playing.t.id === route.t, live = isCur && !audio.paused;
     const p = isCur && audio.duration ? audio.currentTime / audio.duration : 0;
     const acc = getComputedStyle(root).getPropertyValue('--mu-acc').trim() || '#d4af37';
-    const N = peaks ? peaks.length : 90, base = Math.round(h * 0.7), gap = w / N;
-    if (!viz.e || viz.e.length !== N || viz.id !== route.t) { viz.e = new Float32Array(N); viz.id = route.t; }
+    const N = peaks ? peaks.length : 90, base = Math.round(h * 0.5), gap = w / N, maxL = base - 6;
+    if (viz.id !== route.t || viz.N !== N) vizReset(N, route.t);
     const now = performance.now(), dt = Math.min(0.05, (now - (viz.t || now)) / 1000); viz.t = now;
     const T = now / 1000, ph = p * N;
-    // линия времени: пройденное — светлее, впереди — тускло; рядом еле видный рельеф песни
+    // курсор у дорожки: где он сейчас и как быстро ведут
+    const cmx = viz.mx, cmy = viz.my, cvx = now - viz.mt < 120 ? viz.mvx : 0;
+    // линия времени: пройденное — цветом альбома, впереди — тускло
     x.lineCap = 'round';
-    x.globalCompositeOperation = 'source-over';
-    for (let i = 0; i < N; i++) {
-      const v = peaks ? peaks[i] : 0.1, cx = (i + 0.5) * gap;
-      x.fillStyle = i < ph ? 'rgba(216, 211, 200, 0.22)' : 'rgba(216, 211, 200, 0.12)';
-      const hh = 1 + v * h * 0.09;
-      x.fillRect(cx - 0.5, base - hh, 1, hh);
-    }
     x.fillStyle = 'rgba(216, 211, 200, 0.18)'; x.fillRect(0, base, w, 1);
     x.fillStyle = acc; x.globalAlpha = 0.75; x.fillRect(0, base, p * w, 1); x.globalAlpha = 1;
-    // столбики: у бегунка в полную силу, впереди чуть предчувствия, позади медленно гаснут
-    let alive = false;
+    let busy = false;
     for (let i = 0; i < N; i++) {
-      const d = i + 0.5 - ph;
-      let tg = 0;
-      if (live) {
-        const env = d > 0 ? Math.exp(-d * d / 2.2) * 0.55 : Math.exp(d / 4.5);
-        const v = peaks ? peaks[i] : 0.5;
-        // дрожание в такт: несоизмеримые волны, чтобы столбики жили, а не стояли
-        const jit = 0.72 + 0.28 * Math.sin(T * 9.1 + i * 1.7) * Math.sin(T * 5.3 + i * 0.6);
-        tg = Math.max(0, Math.min(1, v * env * jit * 1.15));
+      const d = i + 0.5 - ph, cx = (i + 0.5) * gap;
+      // перемотали назад — впереди бегунка мёртвых нет, всё снова может вырасти
+      if (d > 0.5 && viz.dead[i]) { viz.dead[i] = 0; viz.L[i] = 0; viz.e[i] = 0; viz.th[i] = viz.om[i] = viz.th2[i] = 0; }
+      // касание курсора: толчок пропорционален скорости мыши и близости
+      const near = Math.abs(cmx - cx) < 16 && cmy > base - maxL - 8 && cmy < base + maxL + 8 ? 1 - Math.abs(cmx - cx) / 16 : 0;
+      if (near && cvx) { viz.om[i] += cvx * 0.0016 * near; viz.push[i] += cvx * 0.035 * near; }
+      viz.push[i] *= Math.max(0, 1 - dt * 3.2);
+      if (Math.abs(viz.push[i]) > 0.05) busy = true;
+      if (!viz.dead[i]) {
+        let tg = 0;
+        if (live) {
+          const env = d > 0 ? Math.exp(-d * d / 2.2) * 0.55 : Math.exp(d / 4.5);
+          const v = peaks ? peaks[i] : 0.5;
+          const jit = 0.72 + 0.28 * Math.sin(T * 9.1 + i * 1.7) * Math.sin(T * 5.3 + i * 0.6);
+          tg = Math.max(0, Math.min(1, v * env * jit * 1.15));
+        }
+        const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
+        viz.L[i] = Math.max(viz.L[i], e * maxL);
+        // цвет ушёл: бегунок позади, а свечение спало до половины — волосок отмирает и начинает падать
+        if (d < -1.5 && viz.L[i] > 4 && e * maxL < viz.L[i] * 0.5) { viz.dead[i] = 1; { const sg = Math.random() < 0.5 ? -1 : 1; viz.th[i] = viz.th2[i] = sg * (0.25 + Math.random() * 0.3); viz.om[i] = sg * (0.4 + Math.random() * 0.8); } }
+        else if (e > 0.012) {
+          busy = true;
+          const len = e * maxL;
+          const sway = Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i];
+          const tipX = cx + sway, tipY = base - len;
+          const path = () => { x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(cx - sway * 0.6, base - len * 0.55, tipX, tipY); };
+          x.globalCompositeOperation = 'lighter';
+          x.strokeStyle = acc; x.globalAlpha = 0.16 * e + 0.04; x.lineWidth = Math.max(3, gap * 1.6); path(); x.stroke();
+          x.globalAlpha = 0.55 + 0.45 * e; x.lineWidth = Math.max(1.2, gap * 0.42); path(); x.stroke();
+          x.globalAlpha = 0.35 * e; x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(tipX, tipY, 1 + e * 1.4, 0, 6.283); x.fill();
+          x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+        }
       }
-      const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
-      if (e < 0.012) continue;
-      alive = true;
-      const cx = (i + 0.5) * gap, len = e * (base - 6);
-      const sway = Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5;
-      const tipX = cx + sway, tipY = base - len;
-      const path = () => { x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(cx - sway * 0.6, base - len * 0.55, tipX, tipY); };
-      x.globalCompositeOperation = 'lighter';
-      x.strokeStyle = acc; x.globalAlpha = 0.16 * e + 0.04; x.lineWidth = Math.max(3, gap * 1.6); path(); x.stroke();
-      x.globalAlpha = 0.55 + 0.45 * e; x.lineWidth = Math.max(1.2, gap * 0.42); path(); x.stroke();
-      x.globalAlpha = 0.35 * e; x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(tipX, tipY, 1 + e * 1.4, 0, 6.283); x.fill();
-      x.globalAlpha = 1;
+      if (viz.dead[i]) {
+        // мёртвый волосок: маятник от верха (0) к низу (π), вторая половина отстаёт — гнётся безвольно
+        const L = viz.L[i];
+        viz.om[i] += (10 * Math.sin(viz.th[i]) - 2.4 * viz.om[i]) * dt;
+        viz.th[i] += viz.om[i] * dt;
+        viz.th2[i] += (viz.th[i] - viz.th2[i]) * Math.min(1, dt * 5);
+        if (Math.abs(viz.om[i]) > 0.01 || Math.abs(viz.th[i] - viz.th2[i]) > 0.01) busy = true;
+        const a1 = viz.th[i], a2 = viz.th2[i] + viz.push[i] * 0.02;
+        const mxp = cx + Math.sin(a1) * L * 0.5, myp = base - Math.cos(a1) * L * 0.5;
+        const tx = mxp + Math.sin(a2) * L * 0.5, ty = myp - Math.cos(a2) * L * 0.5;
+        const fall = Math.min(1, Math.abs(a1) / 2.2); // пока падает — ещё чуть тёплый
+        x.strokeStyle = fall < 1 ? acc : 'rgb(170, 165, 156)';
+        x.globalAlpha = fall < 1 ? 0.5 * (1 - fall) + 0.22 : 0.24;
+        x.lineWidth = Math.max(1, gap * 0.36);
+        x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(mxp, myp, tx, ty); x.stroke();
+        x.globalAlpha = 1;
+      }
     }
-    x.globalCompositeOperation = 'source-over';
     // бегунок — светящаяся точка; блум вокруг мерцает, пока песня играет
     if (isCur) {
       const px = p * w, py = base + 0.5;
@@ -344,13 +370,21 @@
       for (let k = -1; k <= 1; k++) {
         const i = Math.max(0, Math.min(N - 1, Math.round(ph - 1 + k * 2))), e = viz.e[i];
         if (e < 0.15) continue;
-        const sx = r.left + (i + 0.5) * gap, sy = r.top + base - e * (base - 6);
+        const sx = r.left + (i + 0.5) * gap, sy = r.top + base - e * maxL;
         NPMgla.stir(sx, sy, Math.sin(T * 2.3 + i) * 40, -60 - 120 * e, 0.12 + 0.3 * e, 26 + 40 * e);
       }
     }
-    // столбики догорают и после паузы — дорисовываем, пока не погаснут
-    if (alive && !live && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
+    // догорают, падают и качаются и без песни — дорисовываем, пока всё не успокоится
+    if (busy && !live && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
   }
+  // курсор над дорожкой — запоминаем положение и скорость, волоски сами решат, задело ли их
+  addEventListener('pointermove', e => {
+    if (!view || !e.target.matches || !e.target.matches('.mu-wave')) { viz.mx = -1e4; return; }
+    const r = e.target.getBoundingClientRect(), nx = e.clientX - r.left, ny = e.clientY - r.top, now = performance.now();
+    if (viz.mt && now - viz.mt < 100 && viz.mx > -1e3) viz.mvx = (nx - viz.mx) / Math.max(8, now - viz.mt) * 16;
+    viz.mx = nx; viz.my = ny; viz.mt = now;
+    if (audio.paused && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
+  }, { passive: true });
 
   // текущее время → кадр интерфейса
   let raf = 0;
