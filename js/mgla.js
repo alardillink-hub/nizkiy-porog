@@ -700,6 +700,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   }
 
   // ── Цикл ──
+  let warpK = 1, warpStart = 0, warpEnd = 0;
+  // k — во сколько раз быстрее в пике, ms — длительность всего горба
+  function warp(k, ms) { const now = performance.now(); warpK = Math.max(1, Math.min(4, k)); warpStart = now; warpEnd = now + ms; lastInput = now; wake(); }
   let raf = 0, last = 0, placeAge = 0, skip = false, perfN = 0, perfSum = 0;
   function wake() { if (!raf && on && !document.hidden && !frozen) { last = performance.now(); raf = requestAnimationFrame(frame); } }
   function frame(now) {
@@ -717,20 +720,25 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
         perfN = 0; perfSum = 0;
       }
     }
-    const dt = Math.min(0.033, (now - last) / 1000); last = now; time += dt * (0.55 + 0.45 * M.unrest);
-    moodStep(dt);
+    const dt0 = Math.min(0.033, (now - last) / 1000); last = now;
+    // ускорение времени (камера едет к строке песни): плавный горб — разгон и возврат к обычному ходу
+    let wk = 1;
+    if (now < warpEnd) { const u = (now - warpStart) / (warpEnd - warpStart); wk = 1 + (warpK - 1) * Math.sin(Math.PI * Math.min(1, Math.max(0, u))); }
+    const dt = dt0 * wk;
+    time += dt * (0.55 + 0.45 * M.unrest);
+    moodStep(dt0);
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
     const busy = now - lastInput < 240000 || pending.length || back.length; // медленный возврат тьмы должен успеть дойти до конца
     brush(dt);
     while (pending.length) splat(...pending.shift());
     flushBack(now);
-    if (busy) step(dt);
+    if (busy) { const n = Math.ceil(wk - 0.01); for (let i = 0; i < n; i++) step(dt / n); } // большой шаг жидкость не держит — дробим
     // экран сменился — мгла переезжает в тот же кадр, а не через полсекунды
     if (++placeAge >= 2) { placeAge = 0; place(); if (!on) return; }
     render();
     // маску для пыли — через кадр: глаз не заметит, а видеокарте легче
     if (++maskAge >= 5) { maskAge = 0; readMask(); } // чтение с видеокарты останавливает её конвейер — реже
-    drawDust(now, dt * 60);
+    drawDust(now, dt * 60, wk);
     frozenTs = now;
     raf = requestAnimationFrame(frame);
   }
@@ -751,5 +759,5 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     pending.push([nx, ny, vx / innerWidth * 60 * 18, -vy / innerHeight * 60 * 18, amt, r]);
     lastInput = performance.now(); wake();
   }
-  window.NPMgla = { place, mood, moodNow: () => Object.assign({}, M), skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
+  window.NPMgla = { warp, place, mood, moodNow: () => Object.assign({}, M), skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
 })();

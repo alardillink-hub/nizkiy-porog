@@ -265,6 +265,10 @@
       drawWave();
     } catch (e) {}
   }
+  // Живая дорожка: тонкая линия времени, из которой у бегунка вырастают светящиеся столбики звука.
+  // Они качаются, гаснут позади и раздвигают мглу вокруг — тьма потом сама затягивает след.
+  // Высоту берём из пиков самого файла (живой анализ звука ломается на чужих адресах файлов).
+  const viz = { e: null, id: null, t: 0, raf: 0, stirAge: 0 };
   function drawWave() {
     const c = $('.mu-wave', view);
     if (!c || !route.t) return;
@@ -276,16 +280,64 @@
     const x = c.getContext('2d');
     x.setTransform(dpr, 0, 0, dpr, 0, 0);
     x.clearRect(0, 0, w, h);
-    const isCur = playing && playing.t.id === route.t;
+    const isCur = playing && playing.t.id === route.t, live = isCur && !audio.paused;
     const p = isCur && audio.duration ? audio.currentTime / audio.duration : 0;
     const acc = getComputedStyle(root).getPropertyValue('--mu-acc').trim() || '#d4af37';
-    const N = peaks ? peaks.length : 90, bw = w / N;
+    const N = peaks ? peaks.length : 90, base = Math.round(h * 0.7), gap = w / N;
+    if (!viz.e || viz.e.length !== N || viz.id !== route.t) { viz.e = new Float32Array(N); viz.id = route.t; }
+    const now = performance.now(), dt = Math.min(0.05, (now - (viz.t || now)) / 1000); viz.t = now;
+    const T = now / 1000, ph = p * N;
+    // линия времени: пройденное — светлее, впереди — тускло; рядом еле видный рельеф песни
+    x.lineCap = 'round';
+    x.globalCompositeOperation = 'source-over';
     for (let i = 0; i < N; i++) {
-      const v = peaks ? Math.max(0.06, peaks[i]) : 0.08;
-      const bh = Math.max(2, v * (h - 4));
-      x.fillStyle = (i + 0.5) / N <= p ? acc : 'rgba(216, 211, 200, 0.28)';
-      x.fillRect(i * bw + bw * 0.18, (h - bh) / 2, Math.max(1, bw * 0.64), bh);
+      const v = peaks ? peaks[i] : 0.1, cx = (i + 0.5) * gap;
+      x.fillStyle = i < ph ? 'rgba(216, 211, 200, 0.22)' : 'rgba(216, 211, 200, 0.12)';
+      const hh = 1 + v * h * 0.09;
+      x.fillRect(cx - 0.5, base - hh, 1, hh);
     }
+    x.fillStyle = 'rgba(216, 211, 200, 0.18)'; x.fillRect(0, base, w, 1);
+    x.fillStyle = acc; x.globalAlpha = 0.75; x.fillRect(0, base, p * w, 1); x.globalAlpha = 1;
+    // столбики: у бегунка в полную силу, впереди чуть предчувствия, позади медленно гаснут
+    let alive = false;
+    for (let i = 0; i < N; i++) {
+      const d = i + 0.5 - ph;
+      let tg = 0;
+      if (live) {
+        const env = d > 0 ? Math.exp(-d * d / 2.2) * 0.55 : Math.exp(d / 4.5);
+        const v = peaks ? peaks[i] : 0.5;
+        // дрожание в такт: несоизмеримые волны, чтобы столбики жили, а не стояли
+        const jit = 0.72 + 0.28 * Math.sin(T * 9.1 + i * 1.7) * Math.sin(T * 5.3 + i * 0.6);
+        tg = Math.max(0, Math.min(1, v * env * jit * 1.15));
+      }
+      const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
+      if (e < 0.012) continue;
+      alive = true;
+      const cx = (i + 0.5) * gap, len = e * (base - 6);
+      const sway = Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5;
+      const tipX = cx + sway, tipY = base - len;
+      const path = () => { x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(cx - sway * 0.6, base - len * 0.55, tipX, tipY); };
+      x.globalCompositeOperation = 'lighter';
+      x.strokeStyle = acc; x.globalAlpha = 0.16 * e + 0.04; x.lineWidth = Math.max(3, gap * 1.6); path(); x.stroke();
+      x.globalAlpha = 0.55 + 0.45 * e; x.lineWidth = Math.max(1.2, gap * 0.42); path(); x.stroke();
+      x.globalAlpha = 0.35 * e; x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(tipX, tipY, 1 + e * 1.4, 0, 6.283); x.fill();
+      x.globalAlpha = 1;
+    }
+    x.globalCompositeOperation = 'source-over';
+    if (isCur) { x.fillStyle = acc; x.beginPath(); x.arc(p * w, base + 0.5, 3, 0, 6.283); x.fill(); }
+    // мглу вокруг раздвигают самые сильные столбики у бегунка
+    if (live && window.NPMgla && NPMgla.stir && ++viz.stirAge >= 4) {
+      viz.stirAge = 0;
+      const r = c.getBoundingClientRect();
+      for (let k = -1; k <= 1; k++) {
+        const i = Math.max(0, Math.min(N - 1, Math.round(ph - 1 + k * 2))), e = viz.e[i];
+        if (e < 0.15) continue;
+        const sx = r.left + (i + 0.5) * gap, sy = r.top + base - e * (base - 6);
+        NPMgla.stir(sx, sy, Math.sin(T * 2.3 + i) * 40, -60 - 120 * e, 0.12 + 0.3 * e, 26 + 40 * e);
+      }
+    }
+    // столбики догорают и после паузы — дорисовываем, пока не погаснут
+    if (alive && !live && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
   }
 
   // текущее время → кадр интерфейса
@@ -335,6 +387,8 @@
     if (Math.abs(target - from) < 2) return;
     if (glide) { glide.to = target; return; }
     glide = { from, to: target, t0: performance.now(), box };
+    // пока камера едет к строке — время мглы и частиц ускоряется, потом возвращается
+    if (window.NPMgla && NPMgla.warp && audio && !audio.paused) NPMgla.warp(2.6, 1500);
     const D = 900, ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
     (function step(now) {
       if (!glide) return;

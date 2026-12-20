@@ -2497,7 +2497,7 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 .mu-player.is-loading .mu-spin { display: block; }
 .mu-player.is-loading .mu-i-play, .mu-player.is-loading .mu-i-pause { display: none !important; }
 .mu-scrub { flex: 1; min-width: 0; }
-.mu-wave { display: block; width: 100%; height: 58px; cursor: pointer; touch-action: none; border-radius: 3px; }
+.mu-wave { display: block; width: 100%; height: 84px; cursor: pointer; touch-action: none; border-radius: 3px; }
 .mu-wave:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 3px; }
 .mu-scrub-row { display: flex; justify-content: space-between; align-items: center; margin-top: 0.4rem; }
 .mu-time { font-size: 0.8rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
@@ -4476,10 +4476,10 @@ html[data-theme="light"] .episode-item.active small { color: rgba(138, 112, 32, 
   -webkit-appearance: none; appearance: none; width: 0; height: 18px; margin: 0; padding: 0; opacity: 0;
   background: transparent; cursor: pointer; transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s;
 }
-.np-vol:hover .np-vol-r, .np-vol:focus-within .np-vol-r, .np-vol-r:active { width: 76px; opacity: 1; }
-.np-vol-r::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: linear-gradient(to right, currentColor var(--p, 100%), rgba(255, 255, 255, 0.16) var(--p, 100%)); }
-.np-vol-r::-moz-range-track { height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.16); }
-.np-vol-r::-moz-range-progress { height: 2px; background: currentColor; }
+.np-vol:hover .np-vol-r, .np-vol:has(:focus-visible) .np-vol-r, .np-vol-r:active { width: 76px; opacity: 1; }
+.np-vol-r::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: linear-gradient(to right, rgba(236, 233, 226, 0.75) var(--p, 100%), rgba(255, 255, 255, 0.22) var(--p, 100%)); }
+.np-vol-r::-moz-range-track { height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.22); }
+.np-vol-r::-moz-range-progress { height: 2px; background: rgba(236, 233, 226, 0.75); }
 .np-vol-r::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: var(--text, #eee); border: 0; }
 .np-vol-r::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--text, #eee); border: 0; }
 .np-vol-r:focus-visible { outline: none; }
