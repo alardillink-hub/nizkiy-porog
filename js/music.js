@@ -1603,9 +1603,12 @@
   function start(work) {
     W = work;
     npTitle(work.name);
+    // название песни — шрифтом названия проекта (если он выбран)
+    const wf = window.NPTitleFont && NPTitleFont(work.font);
     root = document.createElement('section');
     root.id = 'music';
     root.setAttribute('aria-label', work.name);
+    if (wf) root.style.setProperty('--wf', wf);
     root.innerHTML = '<div class="mu-bg" aria-hidden="true"></div><main class="mu-view" tabindex="-1"></main>' +
       '<p class="mu-status" role="status" hidden></p><div class="mu-dock" hidden></div>';
     document.body.appendChild(root);

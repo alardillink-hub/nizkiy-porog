@@ -4505,3 +4505,6 @@ html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
 .mu-acc-pick input::-webkit-color-swatch { border: 0; border-radius: 50%; }
 .mu-acc-pick input::-moz-color-swatch { border: 0; border-radius: 50%; }
 .mu-acc-pick:hover { color: var(--text); }
+
+/* названия песни и альбома — шрифтом названия проекта */
+#music .mu-song .mu-title, #music .mu-album .mu-title { font-family: var(--wf, inherit); }

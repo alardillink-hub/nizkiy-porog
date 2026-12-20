@@ -79,6 +79,7 @@
   const TITLE_FONTS = [{"g": "Пишмашинка, моно", "f": [["", "Courier Prime (как сейчас)"], ["ibm-plex-mono", "IBM Plex Mono"], ["pt-mono", "PT Mono"]]}, {"g": "Антиква", "f": [["playfair-display", "Playfair Display"], ["cormorant-garamond", "Cormorant Garamond"], ["pt-serif", "PT Serif"], ["lora", "Lora"]]}, {"g": "Гротески", "f": [["unbounded", "Unbounded"], ["manrope", "Manrope"], ["montserrat", "Montserrat"], ["rubik", "Rubik"]]}, {"g": "Декоративные", "f": [["ruslan-display", "Ruslan Display"], ["kurale", "Kurale"], ["underdog", "Underdog"], ["yeseva-one", "Yeseva One"], ["oranienbaum", "Oranienbaum"]]}];
   const fontName = id => { for (const g of TITLE_FONTS) for (const f of g.f) if (f[0] === id) return f[1]; return ''; };
   const fontCss = id => { const n = id && fontName(id); return n ? "'T " + n + "', var(--font-mono, monospace)" : ''; };
+  window.NPTitleFont = fontCss; // музыке — чтобы название песни шло шрифтом проекта
   function fontField(cur) {
     return '<label class="wf-f"><span>Шрифт названия</span><select name="font">' + TITLE_FONTS.map(g => '<optgroup label="' + g.g + '">' +
       g.f.map(f => '<option value="' + f[0] + '"' + (f[0] === (cur || '') ? ' selected' : '') + (f[0] ? ' style="font-family:' + esc(fontCss(f[0])) + '"' : '') + '>' + f[1] + '</option>').join('') + '</optgroup>').join('') +
