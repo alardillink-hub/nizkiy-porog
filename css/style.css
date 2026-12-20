@@ -271,7 +271,7 @@ body::after {
   top: 0;
   height: 100%;
   width: 340px;
-  background: #0e0e12;
+  background: var(--menu-bg);
   transform: translateX(-105%);
   transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
   z-index: 45;
@@ -288,7 +288,7 @@ body::after {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: linear-gradient(to bottom, #0e0e12 70%, rgba(14,14,18,0));
+  background: linear-gradient(to bottom, var(--menu-bg) 70%, transparent);
   font-size: 0.85rem;
   letter-spacing: 0.2em;
   color: var(--accent);
@@ -4488,3 +4488,5 @@ html[data-theme="light"] .np-vol-r::-webkit-slider-runnable-track { background: 
 html[data-theme="light"] .np-vol-r::-webkit-slider-thumb { background: #1c1c1a; }
 .mu-scrub-row .np-vol { margin-left: auto; margin-right: 0.6rem; }
 .mu-dock .np-vol { margin: 0 2px; }
+/* панель сцен — того же тона, что панель эпизодов (раньше была синеватой) */
+html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
