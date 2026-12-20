@@ -435,9 +435,9 @@
     const host = (window.NPMgla && NPMgla.world && NPMgla.world()) || document.getElementById('sh-world');
     if (!host) return null;
     if (!cv) { cv = document.createElement('canvas'); cv.className = 'sh-tent'; cv.setAttribute('aria-hidden', 'true'); cx = cv.getContext('2d'); }
-    // над дырой, под осколками
-    const holeLast = [...host.querySelectorAll('.sh-hole-box')].pop();
-    if (cv.parentNode !== host || cv.previousElementSibling !== holeLast) { if (holeLast) holeLast.after(cv); else host.prepend(cv); }
+    // самым нижним в слое: дыра с её градиентом лежит поверх — корни щупалец прячутся в ней,
+    // видно только то, что вылезло за край; осколки и обложка — выше всего этого
+    if (host.firstChild !== cv) host.prepend(cv);
     const dpr = Math.min(2, devicePixelRatio || 1), W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
