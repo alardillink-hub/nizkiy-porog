@@ -322,15 +322,16 @@
         }
         const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
         viz.pk[i] = Math.max(viz.pk[i], e);
-        viz.L[i] = viz.pk[i] * maxL;
+        viz.L[i] = e * maxL;
         // цвет ушёл: бегунок позади и свечение только начало спадать — волосок отмирает той длины, какой был
-        if (d < -0.6 && viz.L[i] > 4 && e < viz.pk[i] * 0.88) {
+        // бегунок прошёл — волосок отмирает сразу, той высоты, до какой успел дорасти
+        if (d < -0.3 && e * maxL > 3) {
           viz.dead[i] = 1; viz.age[i] = now;
           const sw0 = Math.atan2(Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + viz.push[i], Math.max(4, e * maxL));
           // изгиб в покое: S-образный, у каждого свой — висит не верёвкой, а увядшей водорослью
           const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28;
           // стартует с того же наклона, что был у живого, и уже чуть согнутым — без подмены на прямую палку
-          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = sw0 - 0.12 * k; viz.W[j] = -0.3 - 0.25 * k; viz.R[j] = amp * Math.sin(ph0 + k * 1.25); }
+          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = sw0 - 0.12 * k; viz.W[j] = -1.2 - 0.5 * k; viz.R[j] = amp * Math.sin(ph0 + k * 1.25); }
         }
         else if (e > 0.012) {
           busy = true;
@@ -363,12 +364,11 @@
           px = nx; py = ny; prevA = a;
         }
         if (moving) busy = true;
-        // искра на кончике гаснет не сразу
-        const ga = 1 - (now - viz.age[i]) / 600;
-        if (ga > 0) { busy = true; x.save(); x.globalAlpha = 0.5 * ga; x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(px, py, 1.6, 0, 6.283); x.fill(); x.restore(); }
-        const fall = Math.min(1, Math.abs(viz.A[i * SEG]) / 2.4); // пока падает — ещё чуть тёплый
-        x.strokeStyle = fall < 1 ? acc : 'rgb(170, 165, 156)';
-        x.globalAlpha = fall < 1 ? 0.5 * (1 - fall) + 0.22 : 0.24;
+        // цвет уходит плавно, но быстро — за 0,45 с от золота к серому
+        const fade = Math.min(1, (now - viz.age[i]) / 450);
+        if (fade < 1) busy = true;
+        x.strokeStyle = acc; x.globalAlpha = 0.85 * (1 - fade); x.lineWidth = Math.max(1.2, gap * 0.42); x.lineJoin = 'round'; if (fade < 1) x.stroke();
+        x.strokeStyle = 'rgb(170, 165, 156)'; x.globalAlpha = 0.24 * fade;
         x.lineWidth = Math.max(1, gap * 0.36); x.lineJoin = 'round';
         x.stroke();
         x.globalAlpha = 1;

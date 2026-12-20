@@ -467,7 +467,7 @@
         const bx = cxp + Math.cos(a) * side * rnd(0.1, 0.38), by = cyp + Math.sin(a) * side * rnd(0.1, 0.38);
         const L = side * rnd(0.7, 1.5) * (0.7 + 0.3 * s);
         tents.push({ bx, by, a, a0: a, L, len: 0, t0: now + rnd(0, 90), mode: Math.random() < 0.45 ? 'snap' : 'probe',
-          hold: rnd(500, 1500), w: rnd(2.6, 4.4), ph: rnd(0, 6.28), f: rnd(5, 9), state: 'out', ox: cxp, oy: cyp });
+          hold: rnd(500, 1500), w: rnd(1.5, 2.3), ph: rnd(0, 6.28), f: rnd(5, 9), state: 'out', ox: cxp, oy: cyp });
       }
     }
     if (!raf) raf = requestAnimationFrame(frame);
@@ -519,10 +519,8 @@
     }
     cx.lineCap = 'round'; cx.lineJoin = 'round';
     for (let s = 0; s < S; s++) {
-      const u = s / S, wdt = t.w * (1 - u) + 0.4;
+      const u = s / S, wdt = t.w * (1 - 0.65 * u) + 0.3;
       cx.beginPath(); cx.moveTo(pts[s][0], pts[s][1]); cx.lineTo(pts[s + 1][0], pts[s + 1][1]);
-      // едва заметный холодный ореол — чтобы чёрное читалось и на чёрном
-      cx.strokeStyle = 'rgba(150, 160, 175, 0.16)'; cx.lineWidth = wdt + 2.4; cx.stroke();
       cx.strokeStyle = '#020203'; cx.lineWidth = wdt; cx.stroke();
     }
   }
