@@ -269,9 +269,11 @@
   // Они качаются и раздвигают мглу вокруг; там, откуда ушёл цвет, волосок отмирает: сереет и безвольно
   // повисает под черту той же длины. Курсор, касаясь, их шевелит.
   // Высоту берём из пиков самого файла (живой анализ звука ломается на чужих адресах файлов).
+  const SEG = 5, SEG_K = [6, 8, 10.5, 13, 16]; // звенья от корня к кончику: кончик мягче и быстрее — вянет сверху
   const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
   function vizReset(N, id) {
-    Object.assign(viz, { id, N, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), th: new Float32Array(N), om: new Float32Array(N), th2: new Float32Array(N), push: new Float32Array(N) });
+    // мёртвый волосок — цепочка из SEG звеньев: углы A, скорости W, свой изгиб в покое R (как у водоросли)
+    Object.assign(viz, { id, N, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
   }
   function drawWave() {
     const c = $('.mu-wave', view);
@@ -301,10 +303,13 @@
     for (let i = 0; i < N; i++) {
       const d = i + 0.5 - ph, cx = (i + 0.5) * gap;
       // перемотали назад — впереди бегунка мёртвых нет, всё снова может вырасти
-      if (d > 0.5 && viz.dead[i]) { viz.dead[i] = 0; viz.L[i] = 0; viz.e[i] = 0; viz.th[i] = viz.om[i] = viz.th2[i] = 0; }
+      if (d > 0.5 && viz.dead[i]) { viz.dead[i] = 0; viz.L[i] = 0; viz.e[i] = 0; }
       // касание курсора: толчок пропорционален скорости мыши и близости
       const near = Math.abs(cmx - cx) < 16 && cmy > base - maxL - 8 && cmy < base + maxL + 8 ? 1 - Math.abs(cmx - cx) / 16 : 0;
-      if (near && cvx) { viz.om[i] += cvx * 0.0016 * near; viz.push[i] += cvx * 0.035 * near; }
+      if (near && cvx) {
+        viz.push[i] = Math.max(-16, Math.min(16, viz.push[i] + cvx * 0.7 * near));
+        if (viz.dead[i]) for (let k = 0; k < SEG; k++) viz.W[i * SEG + k] += cvx * 0.09 * near * (0.4 + k * 0.3);
+      }
       viz.push[i] *= Math.max(0, 1 - dt * 3.2);
       if (Math.abs(viz.push[i]) > 0.05) busy = true;
       if (!viz.dead[i]) {
@@ -318,7 +323,12 @@
         const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
         viz.L[i] = Math.max(viz.L[i], e * maxL);
         // цвет ушёл: бегунок позади, а свечение спало до половины — волосок отмирает и начинает падать
-        if (d < -1.5 && viz.L[i] > 4 && e * maxL < viz.L[i] * 0.5) { viz.dead[i] = 1; { const sg = Math.random() < 0.5 ? -1 : 1; viz.th[i] = viz.th2[i] = sg * (0.25 + Math.random() * 0.3); viz.om[i] = sg * (0.4 + Math.random() * 0.8); } }
+        if (d < -1.5 && viz.L[i] > 4 && e * maxL < viz.L[i] * 0.5) {
+          viz.dead[i] = 1;
+          // изгиб в покое: S-образный, у каждого свой — висит не верёвкой, а увядшей водорослью
+          const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28;
+          for (let k = 0; k < SEG; k++) { const j = i * SEG + k; viz.A[j] = -0.05 * k; viz.W[j] = -0.3 - 0.25 * k; viz.R[j] = amp * Math.sin(ph0 + k * 1.25); }
+        }
         else if (e > 0.012) {
           busy = true;
           const len = e * maxL;
@@ -333,20 +343,28 @@
         }
       }
       if (viz.dead[i]) {
-        // мёртвый волосок: маятник от верха (0) к низу (π), вторая половина отстаёт — гнётся безвольно
-        const L = viz.L[i];
-        viz.om[i] += (10 * Math.sin(viz.th[i]) - 2.4 * viz.om[i]) * dt;
-        viz.th[i] += viz.om[i] * dt;
-        viz.th2[i] += (viz.th[i] - viz.th2[i]) * Math.min(1, dt * 5);
-        if (Math.abs(viz.om[i]) > 0.01 || Math.abs(viz.th[i] - viz.th2[i]) > 0.01) busy = true;
-        const a1 = viz.th[i], a2 = viz.th2[i] + viz.push[i] * 0.02;
-        const mxp = cx + Math.sin(a1) * L * 0.5, myp = base - Math.cos(a1) * L * 0.5;
-        const tx = mxp + Math.sin(a2) * L * 0.5, ty = myp - Math.cos(a2) * L * 0.5;
-        const fall = Math.min(1, Math.abs(a1) / 2.2); // пока падает — ещё чуть тёплый
+        // мёртвый волосок: звенья клонятся влево и вниз (к −π); кончик мягче и быстрее, поэтому сначала
+        // сгибается верх, потом валится весь; в покое держит свой изгиб
+        const L = viz.L[i], sl = L / SEG;
+        let px = cx, py = base, prevA = 0, moving = false;
+        x.beginPath(); x.moveTo(px, py);
+        for (let k = 0; k < SEG; k++) {
+          const j = i * SEG + k, tgt = -Math.PI + viz.R[j] + viz.push[i] * 0.03;
+          const K = SEG_K[k];
+          // пружина к цели + связь с предыдущим звеном (не ломается углом) + вязкость
+          viz.W[j] += (K * (tgt - viz.A[j]) * 0.35 + 6 * (prevA - viz.A[j]) * (k ? 1 : 0) - 2.2 * viz.W[j]) * dt;
+          viz.A[j] += viz.W[j] * dt;
+          if (Math.abs(viz.W[j]) > 0.02) moving = true;
+          const a = viz.A[j], nx = px + Math.sin(a) * sl, ny = py - Math.cos(a) * sl;
+          x.quadraticCurveTo(px + Math.sin(a) * sl * 0.5 + Math.cos(a) * 0.6, py - Math.cos(a) * sl * 0.5, nx, ny);
+          px = nx; py = ny; prevA = a;
+        }
+        if (moving) busy = true;
+        const fall = Math.min(1, Math.abs(viz.A[i * SEG]) / 2.4); // пока падает — ещё чуть тёплый
         x.strokeStyle = fall < 1 ? acc : 'rgb(170, 165, 156)';
         x.globalAlpha = fall < 1 ? 0.5 * (1 - fall) + 0.22 : 0.24;
-        x.lineWidth = Math.max(1, gap * 0.36);
-        x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(mxp, myp, tx, ty); x.stroke();
+        x.lineWidth = Math.max(1, gap * 0.36); x.lineJoin = 'round';
+        x.stroke();
         x.globalAlpha = 1;
       }
     }
