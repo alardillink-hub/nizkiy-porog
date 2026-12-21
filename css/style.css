@@ -2477,19 +2477,22 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 .mu-song-top { display: flex; align-items: flex-end; gap: 1.6rem; }
 .mu-sleeve--small { width: clamp(96px, 16vw, 148px); flex: none; }
 .mu-song-n { margin: 0 0 0.5rem; color: var(--text-dim); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-.mu-player { display: flex; align-items: center; gap: 1.4rem; margin: 2.6rem 0 0; }
+.mu-player { display: flex; align-items: flex-start; gap: 0.5rem; margin: 2.6rem 0 0; }
+/* плей-стоп — знак без круга, цветом альбома; его центр стоит ровно на линии времени (она в середине холста 110 px),
+   почти вплотную к её началу — кнопка и дорожка читаются одним целым */
 .mu-big-play {
-  position: relative; flex: none; display: grid; place-items: center; width: 68px; height: 68px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
-  color: #121214; background: var(--mu-acc);
-  box-shadow: 0 10px 28px -8px color-mix(in srgb, var(--mu-acc) 70%, transparent);
-  transition: transform 0.15s ease;
+  position: relative; flex: none; display: grid; place-items: center start; width: 34px; height: 40px; margin-top: 35px; padding: 0;
+  border: 0; border-radius: 8px; background: none; cursor: pointer; color: var(--mu-acc);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--mu-acc) 45%, transparent));
+  transition: transform 0.15s ease, filter 0.2s ease, color 0.2s ease;
 }
-.mu-big-play:active { transform: scale(0.96); }
-.mu-big-play:focus-visible { outline: 2px solid #f1ebdf; outline-offset: 3px; }
+.mu-big-play:hover { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--mu-acc) 75%, transparent)); color: color-mix(in srgb, var(--mu-acc) 70%, #fff); }
+.mu-big-play:active { transform: scale(0.92); }
+.mu-big-play:focus-visible { outline: 1px solid var(--mu-acc); outline-offset: 2px; }
 .mu-big-play > * { grid-area: 1 / 1; }
 .mu-big-play .mu-i-pause, .mu-player.is-playing .mu-big-play .mu-i-play { display: none; }
 .mu-player.is-playing .mu-big-play .mu-i-pause { display: block; }
-.mu-big-play .mu-i-play { translate: 2px 0; }
+.mu-big-play .mu-i-play { translate: -1px 0; } /* левый край знака — по левому краю колонки (обложка, заголовок) */
 .mu-spin { display: none; width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(0, 0, 0, 0.55); border-right-color: transparent; animation: mu-spin 0.8s linear infinite; }
 .mu-player.is-loading .mu-spin { display: block; }
 .mu-player.is-loading .mu-i-play, .mu-player.is-loading .mu-i-pause { display: none !important; }
@@ -2497,6 +2500,8 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 .mu-wave { display: block; width: calc(100% + 40px); margin: 0 -20px; height: 110px; cursor: pointer; touch-action: none; border-radius: 3px; }
 .mu-wave:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 3px; }
 .mu-scrub-row { display: flex; justify-content: space-between; align-items: center; margin-top: 0.4rem; }
+/* время и кнопки — ближе к линии: нижняя часть холста только для свисающих мёртвых волосков, они почти цвета фона и не мешают */
+.mu-player .mu-scrub-row { position: relative; margin-top: -28px; }
 .mu-time { font-size: 0.8rem; color: var(--text-dim); font-variant-numeric: tabular-nums; }
 .mu-skip { display: inline-flex; gap: 1rem; }
 .mu-embed { margin: 2.4rem 0 0; border-radius: 10px; overflow: hidden; background: #111; }
@@ -2570,7 +2575,7 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
   .mu-album-art { position: relative; top: 0; max-width: 320px; }
   .mu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.2rem 1.4rem; }
   .mu-player { gap: 1rem; }
-  .mu-big-play { width: 58px; height: 58px; }
+  .mu-big-play { width: 32px; height: 36px; margin-top: 37px; }
   .mu-row { grid-template-columns: 2.4rem minmax(0, 1fr) auto; }
   .mu-row-tools { grid-column: 2 / -1; }
 }

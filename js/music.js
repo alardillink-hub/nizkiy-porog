@@ -1178,8 +1178,8 @@
         (playable(t) ?
           '<div class="mu-player' + (cur && !audio.paused ? ' is-playing' : '') + (cur && loadingId === t.id ? ' is-loading' : '') + '">' +
             '<button type="button" class="mu-big-play" data-do="song-play" aria-label="' + (cur && !audio.paused ? 'пауза' : 'играть') + '">' +
-              '<svg class="mu-i-play" width="22" height="22" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 1.6v8.8L10.6 6z" fill="currentColor"/></svg>' +
-              '<svg class="mu-i-pause" width="22" height="22" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.8 1.8h2.4v8.4H2.8zM6.8 1.8h2.4v8.4H6.8z" fill="currentColor"/></svg>' +
+              '<svg class="mu-i-play" width="18" height="18" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 1.6v8.8L10.6 6z" fill="currentColor"/></svg>' +
+              '<svg class="mu-i-pause" width="16" height="16" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 1.8h1.9v8.4H3.2zM6.9 1.8h1.9v8.4H6.9z" fill="currentColor"/></svg>' +
               '<span class="mu-spin" aria-hidden="true"></span>' +
             '</button>' +
             '<div class="mu-scrub"><canvas class="mu-wave" role="slider" tabindex="0" aria-label="перемотка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>' +
