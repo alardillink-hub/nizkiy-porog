@@ -281,6 +281,61 @@
   }
   // качание живого волоска: своя частота, вперёд по ходу песни клонится сильнее, чем назад
   const swayOf = (i, e, T) => Math.sin(T * 2.3 * viz.fq[i] + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i] + e * 4;
+  // ── Второй вид дорожки — «самописец»: бегунок — перо, оно дрожит по громкости и процарапывает запись
+  // на закопчённой ленте. Позади остаётся борозда; свежая ещё тёплая, остывает до серого. Выбор вида — vizMode.
+  let vizMode = 'hairs'; try { vizMode = localStorage.getItem('np-viz') === 'pen' ? 'pen' : 'hairs'; } catch (e) {}
+  const pen = { id: null, w: 0, lo: null, hi: null, hot: null, y: 0, vy: 0, last: -1, st: 0 };
+  function drawPen(x, o) {
+    const { w, h, isCur, live, p, acc, peaks, base, now, dt, T, c } = o;
+    const W = Math.max(1, Math.round(w)), amp0 = Math.min(30, base - 8), DN = 0.7; // вниз — короче: там строка времени
+    if (pen.id !== route.t || pen.w !== W) {
+      Object.assign(pen, { id: route.t, w: W, lo: new Float32Array(W), hi: new Float32Array(W), hot: new Float32Array(W), last: -1, y: 0, vy: 0 });
+    }
+    const px = Math.min(W - 1, Math.floor(p * W));
+    const ampAt = k => { const v = peaks ? peaks[Math.min(peaks.length - 1, Math.floor(k / W * peaks.length))] : 0.5; return amp0 * (0.12 + 0.88 * Math.sqrt(v)); };
+    // открыли песню посреди игры — уже записанное не пустое: дописываем по громкости, как будто перо там прошло
+    if (isCur && pen.last < 0 && px > 0) {
+      for (let k = 0; k < px; k++) { const a = ampAt(k) * (0.45 + 0.55 * Math.random()); pen.lo[k] = -a * DN * (0.5 + 0.5 * Math.random()); pen.hi[k] = a * (0.6 + 0.4 * Math.random()); }
+      pen.last = px;
+    }
+    // перемотали назад — запись впереди пера стирается
+    if (pen.last > px) { for (let k = px + 1; k <= pen.last; k++) { pen.lo[k] = pen.hi[k] = pen.hot[k] = 0; } pen.last = px; }
+    if (live) {
+      // перо: рывками к случайной цели в пределах громкости, с отдачей — как стрелка сейсмографа
+      const a = ampAt(px);
+      if (Math.random() < dt * 38) pen.tg = (Math.random() * 2 - 1) * a * (Math.random() < 0.15 ? 1 : 0.65);
+      pen.vy += ((pen.tg || 0) - pen.y) * 900 * dt - pen.vy * 26 * dt;
+      pen.y = Math.max(-amp0 * DN, Math.min(amp0, pen.y + pen.vy * dt));
+      // кадр перескочил через несколько столбцов — перо успело там подёргаться: дописываем дрожь, а не одну и ту же черту
+      for (let k = Math.max(0, pen.last + 1); k < px; k++) { const a = ampAt(k) * (0.3 + 0.7 * Math.random()); pen.lo[k] = -a * DN * Math.random(); pen.hi[k] = a * Math.random(); pen.hot[k] = now; }
+      pen.lo[px] = Math.min(0, pen.y); pen.hi[px] = Math.max(0, pen.y);
+      pen.lo[px] = Math.min(pen.lo[px], pen.y); pen.hi[px] = Math.max(pen.hi[px], pen.y); pen.hot[px] = now;
+      pen.last = px;
+      if (window.NPMgla && NPMgla.stir && ++pen.st >= 5 && Math.abs(pen.y) > amp0 * 0.4) {
+        pen.st = 0; const r = c.getBoundingClientRect();
+        NPMgla.stir(r.left + WPAD + px, r.top + base - pen.y, 0, -pen.vy * 0.3, 0.25, 30);
+      }
+    }
+    // лента: тонкая линия; запись — вертикальные царапины, свежие тёплые, остывшие — серые
+    x.fillStyle = 'rgba(216, 211, 200, 0.14)'; x.fillRect(0, base, w, 1);
+    const light = document.documentElement.dataset.theme === 'light';
+    for (let k = 0; k <= Math.min(pen.last, W - 1); k++) {
+      const lo = pen.lo[k], hi = pen.hi[k]; if (hi - lo < 0.5) continue;
+      const age = (now - pen.hot[k]) / 1500, warm = pen.hot[k] && age < 1 ? 1 - age : 0;
+      x.fillStyle = light ? 'rgba(40, 38, 34, 0.55)' : 'rgba(205, 200, 190, ' + (0.32 + 0.1 * (k % 3 === 0)) + ')';
+      x.fillRect(k, base - hi, 1, hi - lo);
+      if (warm) { x.globalAlpha = warm * 0.9; x.fillStyle = acc; x.fillRect(k, base - hi, 1, hi - lo); x.globalAlpha = 1; }
+    }
+    // перо: тонкий рычаг сверху наискось и острый кончик на записи
+    if (isCur) {
+      const tx = p * w, ty = base - pen.y;
+      x.strokeStyle = light ? 'rgba(30, 28, 26, 0.7)' : 'rgba(230, 225, 214, 0.75)'; x.lineWidth = 1;
+      x.beginPath(); x.moveTo(tx + 26, 2); x.lineTo(tx, ty); x.stroke();
+      x.fillStyle = acc; x.beginPath(); x.arc(tx, ty, live ? 1.8 : 1.4, 0, 6.283); x.fill();
+    }
+    if (!live && Math.abs(pen.vy) > 1 && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
+    if (!live) pen.vy *= 0.8;
+  }
   function drawWave() {
     const c = $('.mu-wave', view);
     if (!c || !route.t) return;
@@ -303,6 +358,7 @@
     if (viz.id !== route.t || viz.N !== N) vizReset(N, route.t);
     const now = performance.now(), dt = Math.min(0.05, (now - (viz.t || now)) / 1000); viz.t = now;
     const T = now / 1000, ph = p * N;
+    if (vizMode === 'pen') { drawPen(x, { w, h, isCur, live, p, acc, peaks, base, now, dt, T, c }); return; }
     // курсор у дорожки: где он сейчас и как быстро ведут
     const cmx = viz.mx, cmy = viz.my, cvx = now - viz.mt < 120 ? viz.mvx : 0;
     // линия времени: пройденное — цветом альбома, впереди — тускло
@@ -1183,7 +1239,7 @@
               '<span class="mu-spin" aria-hidden="true"></span>' +
             '</button>' +
             '<div class="mu-scrub"><canvas class="mu-wave" role="slider" tabindex="0" aria-label="перемотка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>' +
-            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' + (t.sync && t.lyrics ? '<button type="button" class="mu-tool mu-follow" data-do="follow" aria-pressed="' + follow + '" title="страница едет за строкой, которая поётся">следить за текстом</button>' : '') + NPVol.html() +
+            '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' + (isEd() ? '<button type="button" class="mu-tool mu-vizmode" data-do="vizmode" title="вид дорожки — пока выбираем">' + (vizMode === 'pen' ? 'самописец' : 'волоски') + '</button>' : '') + (t.sync && t.lyrics ? '<button type="button" class="mu-tool mu-follow" data-do="follow" aria-pressed="' + follow + '" title="страница едет за строкой, которая поётся">следить за текстом</button>' : '') + NPVol.html() +
               '<span class="mu-skip"><button type="button" class="mu-tool" data-do="prev" aria-label="предыдущая песня"' + (idx > 0 ? '' : ' disabled') + '>‹ пред.</button>' +
               '<button type="button" class="mu-tool" data-do="next" aria-label="следующая песня"' + (idx < a.tracks.length - 1 ? '' : ' disabled') + '>след. ›</button></span></div></div>' +
           '</div>'
@@ -1344,6 +1400,10 @@
     const rowT = row && a ? a.tracks.find(x => x.id === row.dataset.id) : null;
     if (d === 'play' && rowT) { toggle(a, rowT); return; }
     if (d === 'song-play' && tr) { toggle(a, tr); return; }
+    if (d === 'vizmode') {
+      vizMode = vizMode === 'pen' ? 'hairs' : 'pen'; try { localStorage.setItem('np-viz', vizMode); } catch (er) {}
+      el.textContent = vizMode === 'pen' ? 'самописец' : 'волоски'; drawWave(); return;
+    }
     if (d === 'follow') {
       follow = !follow; try { localStorage.setItem('np-follow', follow ? '1' : ''); } catch (er) {}
       el.setAttribute('aria-pressed', String(follow));
