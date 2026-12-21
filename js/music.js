@@ -327,7 +327,7 @@
           const a = d > 0 ? 1 - d / 1.6 : d > -1 ? 1 : 1 - 0.12 * (-d - 1);
           const v = peaks ? peaks[i] : 0.5;
           const jit = 0.74 + 0.26 * Math.sin(T * 13 * viz.fq[i] + i * 2.1) * Math.sin(T * 7.7 + i * 0.6);
-          tg = Math.max(0, Math.min(1.3, (0.28 + 0.72 * v) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
+          tg = Math.max(0, Math.min(1.3, (0.5 + 0.65 * Math.sqrt(v)) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
         }
         // пружина с перехлёстом: рывок вверх и дрожь, а не медленное всплывание
         viz.v[i] += ((tg - viz.e[i]) * 320 - viz.v[i] * (tg > 0 ? 17 : 24)) * dt;
@@ -466,7 +466,7 @@
       const r = c.getBoundingClientRect();
       for (let k = -1; k <= 1; k++) {
         const i = Math.max(0, Math.min(N - 1, Math.round(ph - 1 + k * 2))), e = viz.e[i];
-        if (e < 0.15) continue;
+        if (e < 0.1) continue;
         const sx = r.left + WPAD + (i + 0.5) * gap, sy = r.top + base - e * maxL;
         NPMgla.stir(sx, sy, Math.sin(T * 2.3 + i) * 40, -60 - 120 * e, 0.12 + 0.3 * e, 26 + 40 * e);
       }
