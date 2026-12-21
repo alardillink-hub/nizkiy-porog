@@ -327,7 +327,7 @@
           const a = d > 0 ? 1 - d / 1.6 : d > -1 ? 1 : 1 - 0.12 * (-d - 1);
           const v = peaks ? peaks[i] : 0.5;
           const jit = 0.74 + 0.26 * Math.sin(T * 13 * viz.fq[i] + i * 2.1) * Math.sin(T * 7.7 + i * 0.6);
-          tg = Math.max(0, Math.min(1.3, (0.5 + 0.65 * Math.sqrt(v)) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
+          tg = Math.max(0, Math.min(1.3, (0.7 + 0.75 * Math.sqrt(v)) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
         }
         // пружина с перехлёстом: рывок вверх и дрожь, а не медленное всплывание
         viz.v[i] += ((tg - viz.e[i]) * 320 - viz.v[i] * (tg > 0 ? 17 : 24)) * dt;
