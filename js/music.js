@@ -307,7 +307,9 @@
       pen.vy += ((pen.tg || 0) - pen.y) * 900 * dt - pen.vy * 26 * dt;
       pen.y = Math.max(-amp0 * DN, Math.min(amp0, pen.y + pen.vy * dt));
       // кадр перескочил через несколько столбцов — перо успело там подёргаться: дописываем дрожь, а не одну и ту же черту
-      for (let k = Math.max(0, pen.last + 1); k < px; k++) { const a = ampAt(k) * (0.3 + 0.7 * Math.random()); pen.lo[k] = -a * DN * Math.random(); pen.hi[k] = a * Math.random(); pen.hot[k] = now; }
+      // большой скачок — это перемотка: перепрыгнутое дописываем холодным, без свечения
+      const jump = px - pen.last > 12;
+      for (let k = Math.max(0, pen.last + 1); k < px; k++) { const a = ampAt(k) * (0.3 + 0.7 * Math.random()); pen.lo[k] = -a * DN * Math.random(); pen.hi[k] = a * Math.random(); pen.hot[k] = jump ? 0 : now; }
       pen.lo[px] = Math.min(0, pen.y); pen.hi[px] = Math.max(0, pen.y);
       pen.lo[px] = Math.min(pen.lo[px], pen.y); pen.hi[px] = Math.max(pen.hi[px], pen.y); pen.hot[px] = now;
       pen.last = px;
@@ -331,9 +333,10 @@
     if (warmCols.length) {
       x.save(); x.globalCompositeOperation = 'lighter'; x.fillStyle = acc;
       // блум — одним проходом с размытой тенью по группам яркости (дёшево, а не тень на каждый столбик)
-      x.shadowColor = acc; x.shadowBlur = 14;
-      for (let band = 0; band < 3; band++) {
-        const lo0 = band / 3, hi0 = (band + 1) / 3; x.globalAlpha = 0.55 * hi0; x.beginPath();
+      x.shadowColor = acc; x.shadowBlur = 20;
+      // 8 ступеней яркости — затухание без заметных рывков
+      for (let band = 0; band < 8; band++) {
+        const lo0 = band / 8, hi0 = (band + 1) / 8; x.globalAlpha = Math.min(1, 1.1 * hi0); x.beginPath();
         for (let j = 0; j < warmCols.length; j += 2) { const k = warmCols[j], wv = warmCols[j + 1]; if (wv > lo0 && wv <= hi0) x.rect(k - 0.5, base - pen.hi[k], 2, pen.hi[k] - pen.lo[k]); }
         x.fill();
       }
