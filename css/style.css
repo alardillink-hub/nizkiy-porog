@@ -4510,3 +4510,6 @@ html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
 
 /* названия песни и альбома — шрифтом названия проекта */
 #music .mu-song .mu-title, #music .mu-album .mu-title { font-family: var(--wf, inherit); }
+/* переключатель вида дорожки — в правой группе настроек, а не впритык ко времени: время слева одно, настройки справа вместе */
+.mu-scrub-row .mu-vizmode { margin-left: auto; margin-right: 1rem; }
+.mu-scrub-row .mu-vizmode + .mu-follow { margin-left: 0; }
