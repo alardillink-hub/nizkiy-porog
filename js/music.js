@@ -272,11 +272,12 @@
   const WPAD = 20;
   const SEG = 5, SEG_K = [6, 8, 10.5, 13, 16]; // звенья от корня к кончику: кончик мягче и быстрее — вянет сверху
   const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
+  window.NPViz = viz; // для отладки дорожки
   function vizReset(N, id) {
     // мёртвый волосок — цепочка из SEG звеньев: углы A, скорости W, свой изгиб в покое R (как у водоросли)
     const hm = new Float32Array(N), fq = new Float32Array(N);
     for (let i = 0; i < N; i++) { hm[i] = Math.random() < 0.12 ? 1.25 + Math.random() * 0.25 : 0.65 + Math.random() * 0.55; fq[i] = 0.7 + Math.random() * 0.8; }
-    Object.assign(viz, { hm, fq, v: new Float32Array(N), kick: 0, emb: [], dry: new Uint8Array(N), spd: new Float32Array(N), lag: new Float32Array(N), lastDry: 0, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
+    Object.assign(viz, { id, N, hm, fq, v: new Float32Array(N), kick: 0, emb: [], dry: new Uint8Array(N), spd: new Float32Array(N), lag: new Float32Array(N), lastDry: 0, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
   }
   // качание живого волоска: своя частота, вперёд по ходу песни клонится сильнее, чем назад
   const swayOf = (i, e, T) => Math.sin(T * 2.3 * viz.fq[i] + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i] + e * 4;
@@ -327,11 +328,11 @@
           const a = d > 0 ? 1 - d / 1.6 : d > -1 ? 1 : 1 - 0.12 * (-d - 1);
           const v = peaks ? peaks[i] : 0.5;
           const jit = 0.85 + 0.15 * Math.sin(T * 4 * viz.fq[i] + i * 2.1);
-          tg = Math.max(0, Math.min(1.3, (0.7 + 0.75 * Math.sqrt(v)) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
+          tg = Math.max(0, Math.min(1.3, (0.35 + 0.6 * Math.sqrt(v)) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
         }
         // пружина с перехлёстом: рывок вверх и дрожь, а не медленное всплывание
         // быстрый подъём, медленный спад — без пружины: она на частых кадрах дрожала и не давала вырасти
-        viz.e[i] = Math.max(0, Math.min(1.3, viz.e[i] + (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 9 : 3))));
+        viz.e[i] = Math.max(0, Math.min(1.1, viz.e[i] + (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 9 : 3))));
         const e = viz.e[i];
         viz.pk[i] = Math.max(viz.pk[i], e);
         viz.L[i] = e * maxL;
