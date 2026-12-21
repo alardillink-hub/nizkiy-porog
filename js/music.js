@@ -274,8 +274,12 @@
   const viz = { id: null, t: 0, raf: 0, stirAge: 0, mx: -1e4, my: -1e4, mvx: 0, mt: 0 };
   function vizReset(N, id) {
     // мёртвый волосок — цепочка из SEG звеньев: углы A, скорости W, свой изгиб в покое R (как у водоросли)
-    Object.assign(viz, { id, N, dry: new Uint8Array(N), spd: new Float32Array(N), lag: new Float32Array(N), lastDry: 0, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
+    const hm = new Float32Array(N), fq = new Float32Array(N);
+    for (let i = 0; i < N; i++) { hm[i] = Math.random() < 0.12 ? 1.25 + Math.random() * 0.25 : 0.65 + Math.random() * 0.55; fq[i] = 0.7 + Math.random() * 0.8; }
+    Object.assign(viz, { hm, fq, v: new Float32Array(N), kick: 0, emb: [], dry: new Uint8Array(N), spd: new Float32Array(N), lag: new Float32Array(N), lastDry: 0, pk: new Float32Array(N), age: new Float32Array(N), lastBar: -1, e: new Float32Array(N), L: new Float32Array(N), dead: new Uint8Array(N), A: new Float32Array(N * SEG), W: new Float32Array(N * SEG), R: new Float32Array(N * SEG), push: new Float32Array(N) });
   }
+  // качание живого волоска: своя частота, вперёд по ходу песни клонится сильнее, чем назад
+  const swayOf = (i, e, T) => Math.sin(T * 2.3 * viz.fq[i] + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i] + e * 4;
   function drawWave() {
     const c = $('.mu-wave', view);
     if (!c || !route.t) return;
@@ -317,18 +321,23 @@
       if (Math.abs(viz.push[i]) > 0.05) busy = true;
       if (!viz.dead[i]) {
         let tg = 0;
-        if (live) {
-          const env = d > 0 ? Math.exp(-d * d / 2.2) * 0.55 : Math.exp(d / 4.5);
+        if (live && d < 1.6 && d > -4) {
+          // выстреливает, когда бегунок уже рядом, и держится, пока он над ним; громкие места — выше, у каждого свой рост
+          // впереди — выстреливает, у бегунка — в полную силу, позади ещё пару мгновений горит и пляшет
+          const a = d > 0 ? 1 - d / 1.6 : d > -1 ? 1 : 1 - 0.12 * (-d - 1);
           const v = peaks ? peaks[i] : 0.5;
-          const jit = 0.72 + 0.28 * Math.sin(T * 9.1 + i * 1.7) * Math.sin(T * 5.3 + i * 0.6);
-          tg = Math.max(0, Math.min(1, v * env * jit * 1.15));
+          const jit = 0.74 + 0.26 * Math.sin(T * 13 * viz.fq[i] + i * 2.1) * Math.sin(T * 7.7 + i * 0.6);
+          tg = Math.max(0, Math.min(1.3, (0.28 + 0.72 * v) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
         }
-        const e = viz.e[i] += (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 14 : 2.6));
+        // пружина с перехлёстом: рывок вверх и дрожь, а не медленное всплывание
+        viz.v[i] += ((tg - viz.e[i]) * 320 - viz.v[i] * (tg > 0 ? 17 : 24)) * dt;
+        viz.e[i] = Math.max(0, Math.min(1.45, viz.e[i] + viz.v[i] * dt));
+        const e = viz.e[i];
         viz.pk[i] = Math.max(viz.pk[i], e);
         viz.L[i] = e * maxL;
         // цвет ушёл: бегунок позади и свечение только начало спадать — волосок отмирает той длины, какой был
         // бегунок прошёл — волосок отмирает сразу, той высоты, до какой успел дорасти
-        if (d < -0.3 && e * maxL > 3) {
+        if (d < -4 && e * maxL > 3) {
           viz.dead[i] = 1; viz.age[i] = now;
           // отмирают неравномерно: у каждого своя задержка и своя скорость падения
           viz.lag[i] = Math.random() < 0.35 ? 80 + Math.random() * 380 : 0;
@@ -340,7 +349,7 @@
           const amp = 0.25 + Math.random() * 0.35, ph0 = Math.random() * 6.28, curl = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.25);
           // стартует с того же наклона, что был у живого, и уже чуть согнутым — без подмены на прямую палку
           // звенья встают ровно по той кривой, какой волосок был живым, — никакого скачка формы в миг смерти
-          const swN = Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i], lenN = e * maxL;
+          const swN = swayOf(i, e, T), lenN = e * maxL;
           const qx = u => 2 * (1 - u) * u * (-swN * 0.6) + u * u * swN, qy = u => -(2 * (1 - u) * u * lenN * 0.55 + u * u * lenN);
           for (let k = 0; k < SEG; k++) {
             const j = i * SEG + k, u0 = k / SEG, u1 = (k + 1) / SEG;
@@ -350,8 +359,10 @@
         }
         else if (e > 0.012) {
           busy = true;
-          const len = e * maxL;
-          const sway = Math.sin(T * 2.3 + i * 0.9) * (2 + e * 7) + Math.sin(T * 4.1 + i * 0.37) * 1.5 + viz.push[i];
+          const len = Math.min(e, 1.45) * maxL;
+          const sway = swayOf(i, e, T);
+          // искры с кончиков сильных волосков — летят вверх и гаснут
+          if (live && e > 0.55 && viz.emb.length < 50 && Math.random() < dt * 4 * e) viz.emb.push({ x: cx + sway, y: base - len, vx: (Math.random() - 0.3) * 18, vy: -25 - Math.random() * 45 * e, t: now, life: 500 + Math.random() * 700 });
           const tipX = cx + sway, tipY = base - len;
           const path = () => { x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(cx - sway * 0.6, base - len * 0.55, tipX, tipY); };
           x.globalCompositeOperation = 'lighter';
@@ -418,16 +429,29 @@
         if (viz.lastBar >= 0 && ci === viz.lastBar + 1) {
           let avg = 0; for (let k = 1; k <= 4; k++) avg += peaks[Math.max(0, ci - k)] / 4;
           const v = peaks[ci], jump = v - avg;
+          if ((v > 0.72 && jump > 0.18) || (v > 0.93 && v >= peaks[Math.max(0, ci - 1)])) viz.kick = 1;
           if ((v > 0.72 && jump > 0.18) || (v > 0.93 && v >= peaks[Math.max(0, ci - 1)])) document.dispatchEvent(new CustomEvent('np-beat', { detail: { s: Math.min(1, v * 0.6 + jump) } }));
         }
         viz.lastBar = ci;
       }
     }
+    viz.kick = Math.max(0, viz.kick - dt * 2.5);
+    if (viz.emb.length) {
+      busy = true;
+      x.globalCompositeOperation = 'lighter'; x.fillStyle = acc;
+      viz.emb = viz.emb.filter(p => {
+        const k = (now - p.t) / p.life; if (k >= 1) return false;
+        p.vy *= 1 - dt * 0.8; p.x += (p.vx + Math.sin((now + p.t) / 170) * 10) * dt; p.y += p.vy * dt;
+        x.globalAlpha = (1 - k) * 0.85; x.beginPath(); x.arc(p.x, p.y, 0.6 + (1 - k) * 0.9, 0, 6.283); x.fill();
+        return true;
+      });
+      x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
+    }
     // бегунок — светящаяся точка; блум вокруг мерцает, пока песня играет
     if (isCur) {
       const px = p * w, py = base + 0.5;
       const fl = live ? 0.62 + 0.22 * Math.sin(T * 7.3) * Math.sin(T * 3.1 + 1) + 0.16 * Math.sin(T * 17.9) : 0.45;
-      const R = 9 + 7 * fl;
+      const R = (9 + 7 * fl) * (1 + 0.8 * viz.kick);
       x.globalCompositeOperation = 'lighter';
       const gr = x.createRadialGradient(px, py, 0, px, py, R);
       gr.addColorStop(0, 'rgba(255, 246, 220,' + (0.9 * fl).toFixed(3) + ')');
@@ -450,6 +474,40 @@
     // догорают, падают и качаются и без песни — дорисовываем, пока всё не успокоится
     if (busy && !live && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
   }
+  // Значок «играет» в списке песен — те же волоски в миниатюре: пучок из пяти, растут из черты
+  // по громкости текущего места песни, светятся и качаются
+  let eqRaf = 0;
+  const eqHm = [0.75, 1.1, 0.9, 1.25, 0.7], eqV = new Float32Array(5), eqE = new Float32Array(5);
+  function eqTick() {
+    eqRaf = 0;
+    const cs = view ? view.querySelectorAll('.mu-row.is-playing .mu-eq') : [];
+    if (!cs.length || audio.paused) return;
+    const T = performance.now() / 1000, pk = playing && peaksCache.get(playing.t.id);
+    const p = audio.duration ? audio.currentTime / audio.duration : 0;
+    const v = pk ? pk[Math.min(pk.length - 1, Math.floor(p * pk.length))] : 0.6;
+    const acc = getComputedStyle(root).getPropertyValue('--mu-acc').trim() || '#d4af37';
+    for (let k = 0; k < 5; k++) {
+      const tg = (0.3 + 0.7 * v) * eqHm[k] * (0.6 + 0.4 * Math.abs(Math.sin(T * (5 + k * 1.7) + k * 2.1)));
+      eqV[k] += ((tg - eqE[k]) * 320 - eqV[k] * 16) / 60; eqE[k] = Math.max(0, Math.min(1.3, eqE[k] + eqV[k] / 60));
+    }
+    cs.forEach(c => {
+      const x = c.getContext('2d'), W = c.width, H = c.height, base = H - 4;
+      x.clearRect(0, 0, W, H); x.lineCap = 'round';
+      x.fillStyle = acc; x.globalAlpha = 0.5; x.fillRect(4, base, W - 8, 1.5);
+      for (let k = 0; k < 5; k++) {
+        const cx = 9 + k * 7.5, e = eqE[k], len = e * (base - 4), sw = Math.sin(T * 2.6 + k * 1.3) * (2 + e * 4) + e * 2.5;
+        const path = () => { x.beginPath(); x.moveTo(cx, base); x.quadraticCurveTo(cx - sw * 0.6, base - len * 0.55, cx + sw, base - len); };
+        x.globalCompositeOperation = 'lighter'; x.strokeStyle = acc;
+        x.globalAlpha = 0.18 * e + 0.05; x.lineWidth = 5; path(); x.stroke();
+        x.globalAlpha = 0.6 + 0.4 * Math.min(1, e); x.lineWidth = 1.8; path(); x.stroke();
+        x.globalAlpha = 0.45 * Math.min(1, e); x.fillStyle = '#fff6dc'; x.beginPath(); x.arc(cx + sw, base - len, 1.6, 0, 6.283); x.fill();
+        x.globalCompositeOperation = 'source-over';
+      }
+      x.globalAlpha = 1;
+    });
+    eqRaf = requestAnimationFrame(eqTick);
+  }
+  audio.addEventListener('play', () => { if (!eqRaf) eqRaf = requestAnimationFrame(eqTick); });
   // курсор над дорожкой — запоминаем положение и скорость, волоски сами решат, задело ли их
   addEventListener('pointermove', e => {
     if (!view || !e.target.matches || !e.target.matches('.mu-wave')) { viz.mx = -1e4; return; }
@@ -864,6 +922,7 @@
     updateDock();
     initTilt();
     if (lb) lb.rebind();
+    if (!audio.paused && !eqRaf) eqRaf = requestAnimationFrame(eqTick);
     // вкладка: песня — проект, альбом — проект, или просто проект
     const ft = route.t && findTrack(route.t), fa = route.a && findAlbum(route.a);
     npTitle(ft ? ft.t.title : fa ? fa.title : '', W && W.name);
@@ -1030,7 +1089,7 @@
         '<span class="mu-num">' + (i + 1) + '</span>' +
         '<svg class="mu-i-play" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor"/></svg>' +
         '<svg class="mu-i-pause" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2h2.2v8H3zM6.8 2H9v8H6.8z" fill="currentColor"/></svg>' +
-        '<span class="mu-eq" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<canvas class="mu-eq" width="48" height="36" aria-hidden="true"></canvas>' +
       '</button>' +
       '<a class="mu-row-title" href="#/t/' + esc(t.id) + '">' + esc(t.title) + (t._ref && !t._ref.missing && ed ? '<span class="mu-ext mu-refmark" title="та же песня, что в «' + esc(t._ref.album) + '» — правится там">' + REF_ICON + esc(t._ref.album) + '</span>' : t._ref && t._ref.missing ? '<span class="mu-ext">песня удалена</span>' : '') + (t.audio && t.audio.type === 'link' ? '<span class="mu-ext">' + esc(hostName(t.audio.url)) + '</span>' : '') + (!t.audio ? '<span class="mu-ext">без звука</span>' : '') + '</a>' +
       '<span class="mu-dur">' + (t.dur ? fmt(t.dur) : '') + '</span>' +

@@ -2442,17 +2442,14 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 .mu-row:hover .mu-row-play:not(:disabled) .mu-i-play, .mu-row-play:focus-visible .mu-i-play { display: block; color: #f1ebdf; }
 .mu-row-play:focus-visible { outline: 2px solid var(--mu-acc); outline-offset: 1px; }
 .mu-row.is-playing .mu-num, .mu-row.is-paused .mu-num { display: none; }
-.mu-row.is-playing .mu-eq { display: flex; }
+.mu-row.is-playing .mu-eq { display: block; }
 .mu-row.is-playing:hover .mu-eq { display: none; }
 .mu-row.is-playing:hover .mu-i-pause { display: block; color: #f1ebdf; }
 .mu-row.is-playing:hover .mu-i-play { display: none !important; }
 .mu-row.is-paused .mu-i-play { display: block; color: var(--mu-acc); }
 .mu-row.is-loading .mu-num { display: none; }
 .mu-row.is-loading .mu-row-play::after { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--mu-acc); border-right-color: transparent; animation: mu-spin 0.8s linear infinite; grid-area: 1 / 1; }
-.mu-eq { gap: 2px; align-items: flex-end; height: 12px; }
-.mu-eq i { width: 3px; background: var(--mu-acc); animation: mu-eq 0.9s ease-in-out infinite alternate; }
-.mu-eq i:nth-child(2) { animation-delay: -0.3s; } .mu-eq i:nth-child(3) { animation-delay: -0.6s; }
-@keyframes mu-eq { from { height: 3px; } to { height: 12px; } }
+.mu-eq { width: 24px; height: 18px; }
 .mu-row-title { min-width: 0; padding: 0.7rem 0; color: #e6e0d4; text-decoration: none; font-size: 1rem; overflow-wrap: anywhere; }
 .mu-row.is-playing .mu-row-title, .mu-row.is-paused .mu-row-title { color: var(--mu-acc); }
 .mu-row-title:hover, .mu-row-title:focus-visible { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, var(--mu-acc) 70%, transparent); outline: none; }
@@ -2579,7 +2576,7 @@ html.music-mode:not(.mu-on-song) #comments-toggle { display: none !important; }
 }
 @media (hover: none) { .mu-tile-link .mu-disc { translate: 12% 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .mu-album.is-spinning .mu-disc, .mu-eq i { animation: none; }
+  .mu-album.is-spinning .mu-disc { animation: none; }
   .mu-disc, .mu-ly-line { transition: none; }
 }
 html[data-theme="light"] #music { color: #2a2824; }
