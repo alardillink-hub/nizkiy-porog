@@ -5,6 +5,7 @@
 // поэтому тьма возвращается языками и клубами, а не ровной тенью. Слой лежит под содержимым
 // страницы: текст и кнопки всегда поверх. Тёмная тема; без анимаций (prefers-reduced-motion) — выключено.
 (function () {
+  const TOP_ON = false; // верхний слой тьмы поверх текста — выключен
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const canvas = document.createElement('canvas');
   canvas.id = 'mgla';
@@ -420,6 +421,7 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   // Рисуется в той же жидкости и копируется на свой холст поверх текста (под кнопками и панелями).
   const top = document.createElement('canvas');
   top.id = 'mgla-top'; top.setAttribute('aria-hidden', 'true');
+  if (typeof TOP_ON === 'undefined' || !TOP_ON) top.style.display = 'none';
   const tctx = top.getContext('2d');
   const SIDE_SETS = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0], [1, 0, 0, 1], [0, 1, 0, 1], [1, 0, 1, 0], [1, 1, 0, 0], [0, 1, 1, 0]];
   const sides = SIDE_SETS[Math.floor(Math.random() * SIDE_SETS.length)];
@@ -436,7 +438,11 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     if (!r.width) return [0, 0, 0, 0];
     return [Math.max(0, r.left - 12) / innerWidth, 0, Math.min(innerWidth, r.right + 12) / innerWidth, 1];
   }
+  // верхний слой тьмы (поверх текста и интерфейса) выключен по просьбе автора: глубина всегда 0,
+  // слой не рисуется и не копируется; включить — вернуть TOP_ON = true
+  if (!TOP_ON) top.style.display = 'none';
   function creepNow(now) {
+    if (!TOP_ON) return 0;
     const t = (now - pausedTotal - (frozen ? now - frozenAt : 0) - T0 - WAIT) / 1000;
     if (t <= 0) return 0;
     // очень медленно: заметно — через несколько минут, почти вся глубина — минут через пятнадцать

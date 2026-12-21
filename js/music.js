@@ -569,6 +569,7 @@
       const tg = (0.3 + 0.7 * v) * eqHm[k] * (0.6 + 0.4 * Math.abs(Math.sin(T * (5 + k * 1.7) + k * 2.1)));
       eqV[k] += ((tg - eqE[k]) * 320 - eqV[k] * 16) / 60; eqE[k] = Math.max(0, Math.min(1.3, eqE[k] + eqV[k] / 60));
     }
+    if (vizMode === 'pen') { eqPen(cs, v, acc); eqRaf = requestAnimationFrame(eqTick); return; }
     cs.forEach(c => {
       const x = c.getContext('2d'), W = c.width, H = c.height, base = H - 4;
       x.clearRect(0, 0, W, H); x.lineCap = 'round';
@@ -585,6 +586,36 @@
       x.globalAlpha = 1;
     });
     eqRaf = requestAnimationFrame(eqTick);
+  }
+  // самописец в миниатюре: лента бежит влево, перо у правого края дёргается по громкости,
+  // свежая запись светится цветом альбома и остывает до серого
+  const eqTr = { hi: new Float32Array(40), lo: new Float32Array(40), y: 0, vy: 0, tg: 0, acc: 0, t: 0 };
+  function eqPen(cs, v, acc) {
+    const now = performance.now(), dt = Math.min(0.05, (now - (eqTr.t || now)) / 1000); eqTr.t = now;
+    if (Math.random() < dt * 30) eqTr.tg = (Math.random() * 2 - 1) * (0.3 + 0.7 * Math.sqrt(v));
+    eqTr.vy += (eqTr.tg - eqTr.y) * 900 * dt - eqTr.vy * 26 * dt; eqTr.y = Math.max(-1, Math.min(1, eqTr.y + eqTr.vy * dt));
+    // лента сдвигается на один столбик примерно 40 раз в секунду
+    eqTr.acc += dt * 40;
+    while (eqTr.acc >= 1) { eqTr.acc -= 1; eqTr.hi.copyWithin(0, 1); eqTr.lo.copyWithin(0, 1); eqTr.hi[39] = 0; eqTr.lo[39] = 0; }
+    eqTr.hi[39] = Math.max(eqTr.hi[39], eqTr.y); eqTr.lo[39] = Math.min(eqTr.lo[39], eqTr.y);
+    cs.forEach(c => {
+      const x = c.getContext('2d'), W = c.width, H = c.height, mid = H / 2, A = H / 2 - 3, x0 = 2;
+      x.clearRect(0, 0, W, H);
+      x.fillStyle = 'rgba(216, 211, 200, 0.18)'; x.fillRect(0, mid, W, 1);
+      for (let k = 0; k < 40; k++) {
+        const hi = eqTr.hi[k], lo = eqTr.lo[k]; if (hi - lo < 0.02) continue;
+        const warm = Math.pow(k / 39, 3), px = x0 + k * 1.05;
+        x.fillStyle = 'rgba(205, 200, 190, 0.4)'; x.globalAlpha = 1; x.fillRect(px, mid - hi * A, 1, (hi - lo) * A || 1);
+        x.globalCompositeOperation = 'lighter'; x.fillStyle = acc; x.globalAlpha = warm; x.fillRect(px, mid - hi * A, 1, (hi - lo) * A || 1);
+        x.globalAlpha = warm * 0.25; x.fillRect(px - 1, mid - hi * A - 1, 3, (hi - lo) * A + 2);
+        x.globalCompositeOperation = 'source-over';
+      }
+      x.globalAlpha = 1;
+      // перо
+      const tx = x0 + 39 * 1.05, ty = mid - eqTr.y * A;
+      x.strokeStyle = 'rgba(230, 225, 214, 0.7)'; x.lineWidth = 1; x.beginPath(); x.moveTo(tx + 6, 1); x.lineTo(tx, ty); x.stroke();
+      x.fillStyle = acc; x.beginPath(); x.arc(tx, ty, 1.6, 0, 6.283); x.fill();
+    });
   }
   audio.addEventListener('play', () => { if (!eqRaf) eqRaf = requestAnimationFrame(eqTick); });
   // курсор над дорожкой — запоминаем положение и скорость, волоски сами решат, задело ли их
