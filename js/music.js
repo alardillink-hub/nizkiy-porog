@@ -319,12 +319,27 @@
     // лента: тонкая линия; запись — вертикальные царапины, свежие тёплые, остывшие — серые
     x.fillStyle = 'rgba(216, 211, 200, 0.14)'; x.fillRect(0, base, w, 1);
     const light = document.documentElement.dataset.theme === 'light';
+    const warmCols = [];
     for (let k = 0; k <= Math.min(pen.last, W - 1); k++) {
       const lo = pen.lo[k], hi = pen.hi[k]; if (hi - lo < 0.5) continue;
-      const age = (now - pen.hot[k]) / 1500, warm = pen.hot[k] && age < 1 ? 1 - age : 0;
       x.fillStyle = light ? 'rgba(40, 38, 34, 0.55)' : 'rgba(205, 200, 190, ' + (0.32 + 0.1 * (k % 3 === 0)) + ')';
       x.fillRect(k, base - hi, 1, hi - lo);
-      if (warm) { x.globalAlpha = warm * 0.9; x.fillStyle = acc; x.fillRect(k, base - hi, 1, hi - lo); x.globalAlpha = 1; }
+      const age = (now - pen.hot[k]) / 2600;
+      if (pen.hot[k] && age < 1) warmCols.push(k, (1 - age) * (1 - age));
+    }
+    // только что записанное светится: цвет альбома и блум, затухают плавно за 2,6 с
+    if (warmCols.length) {
+      x.save(); x.globalCompositeOperation = 'lighter'; x.fillStyle = acc;
+      // блум — одним проходом с размытой тенью по группам яркости (дёшево, а не тень на каждый столбик)
+      x.shadowColor = acc; x.shadowBlur = 14;
+      for (let band = 0; band < 3; band++) {
+        const lo0 = band / 3, hi0 = (band + 1) / 3; x.globalAlpha = 0.55 * hi0; x.beginPath();
+        for (let j = 0; j < warmCols.length; j += 2) { const k = warmCols[j], wv = warmCols[j + 1]; if (wv > lo0 && wv <= hi0) x.rect(k - 0.5, base - pen.hi[k], 2, pen.hi[k] - pen.lo[k]); }
+        x.fill();
+      }
+      x.shadowBlur = 0;
+      for (let j = 0; j < warmCols.length; j += 2) { const k = warmCols[j]; x.globalAlpha = warmCols[j + 1] * 0.95; x.fillRect(k, base - pen.hi[k], 1, pen.hi[k] - pen.lo[k]); }
+      x.restore();
     }
     // перо: тонкий рычаг сверху наискось и острый кончик на записи
     if (isCur) {
