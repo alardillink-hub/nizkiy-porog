@@ -329,18 +329,22 @@
       const age = (now - pen.hot[k]) / 2600;
       if (pen.hot[k] && age < 1) warmCols.push(k, (1 - age) * (1 - age));
     }
-    // только что записанное светится: цвет альбома и блум, затухают плавно за 2,6 с
+    // только что записанное светится: цвет альбома и блум; у каждого столбика своя яркость — затухание
+    // непрерывное. Блум — те же столбики на маленьком холсте (в 4 раза меньше), растянутые обратно: мягкое
+    // размытие без ступенек и без дорогой тени на каждый столбик
     if (warmCols.length) {
-      x.save(); x.globalCompositeOperation = 'lighter'; x.fillStyle = acc;
-      // блум — одним проходом с размытой тенью по группам яркости (дёшево, а не тень на каждый столбик)
-      x.shadowColor = acc; x.shadowBlur = 20;
-      // 8 ступеней яркости — затухание без заметных рывков
-      for (let band = 0; band < 8; band++) {
-        const lo0 = band / 8, hi0 = (band + 1) / 8; x.globalAlpha = Math.min(1, 1.1 * hi0); x.beginPath();
-        for (let j = 0; j < warmCols.length; j += 2) { const k = warmCols[j], wv = warmCols[j + 1]; if (wv > lo0 && wv <= hi0) x.rect(k - 0.5, base - pen.hi[k], 2, pen.hi[k] - pen.lo[k]); }
-        x.fill();
+      const S = 4, gw = Math.ceil((w + 2 * WPAD) / S), gh = Math.ceil(h / S);
+      if (!pen.g) { pen.g = document.createElement('canvas'); pen.gx = pen.g.getContext('2d'); }
+      if (pen.g.width !== gw || pen.g.height !== gh) { pen.g.width = gw; pen.g.height = gh; }
+      const g = pen.gx; g.clearRect(0, 0, gw, gh); g.fillStyle = acc;
+      for (let j = 0; j < warmCols.length; j += 2) {
+        const k = warmCols[j], wv = warmCols[j + 1];
+        g.globalAlpha = wv; g.fillRect((k + WPAD) / S - 0.5, (base - pen.hi[k]) / S - 0.5, 1.5, (pen.hi[k] - pen.lo[k]) / S + 1);
       }
-      x.shadowBlur = 0;
+      x.save(); x.globalCompositeOperation = 'lighter'; x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+      x.globalAlpha = 0.9; x.drawImage(pen.g, -WPAD - S, -S, gw * S + 2 * S, gh * S + 2 * S);
+      x.globalAlpha = 0.6; x.drawImage(pen.g, -WPAD - 2 * S, -2 * S, gw * S + 4 * S, gh * S + 4 * S);
+      x.fillStyle = acc;
       for (let j = 0; j < warmCols.length; j += 2) { const k = warmCols[j]; x.globalAlpha = warmCols[j + 1] * 0.95; x.fillRect(k, base - pen.hi[k], 1, pen.hi[k] - pen.lo[k]); }
       x.restore();
     }
