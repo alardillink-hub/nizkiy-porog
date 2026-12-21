@@ -326,12 +326,12 @@
           // впереди — выстреливает, у бегунка — в полную силу, позади ещё пару мгновений горит и пляшет
           const a = d > 0 ? 1 - d / 1.6 : d > -1 ? 1 : 1 - 0.12 * (-d - 1);
           const v = peaks ? peaks[i] : 0.5;
-          const jit = 0.74 + 0.26 * Math.sin(T * 13 * viz.fq[i] + i * 2.1) * Math.sin(T * 7.7 + i * 0.6);
+          const jit = 0.85 + 0.15 * Math.sin(T * 4 * viz.fq[i] + i * 2.1);
           tg = Math.max(0, Math.min(1.3, (0.7 + 0.75 * Math.sqrt(v)) * viz.hm[i] * (d > 0 ? a * a : a) * jit * (1 + 0.5 * viz.kick)));
         }
         // пружина с перехлёстом: рывок вверх и дрожь, а не медленное всплывание
-        viz.v[i] += ((tg - viz.e[i]) * 320 - viz.v[i] * (tg > 0 ? 17 : 24)) * dt;
-        viz.e[i] = Math.max(0, Math.min(1.45, viz.e[i] + viz.v[i] * dt));
+        // быстрый подъём, медленный спад — без пружины: она на частых кадрах дрожала и не давала вырасти
+        viz.e[i] = Math.max(0, Math.min(1.3, viz.e[i] + (tg - viz.e[i]) * Math.min(1, dt * (tg > viz.e[i] ? 9 : 3))));
         const e = viz.e[i];
         viz.pk[i] = Math.max(viz.pk[i], e);
         viz.L[i] = e * maxL;
