@@ -289,7 +289,7 @@
     const { w, h, isCur, live, p, acc, peaks, base, now, dt, T, c } = o;
     const W = Math.max(1, Math.round(w)), amp0 = Math.min(30, base - 8), DN = 0.7; // вниз — короче: там строка времени
     if (pen.id !== route.t || pen.w !== W) {
-      Object.assign(pen, { id: route.t, w: W, lo: new Float32Array(W), hi: new Float32Array(W), hot: new Float32Array(W), last: -1, y: 0, vy: 0 });
+      Object.assign(pen, { id: route.t, w: W, lo: new Float32Array(W), hi: new Float32Array(W), hot: new Float32Array(W), er: new Float32Array(W), eraseTo: -1, last: -1, y: 0, vy: 0 });
     }
     const px = Math.min(W - 1, Math.floor(p * W));
     const ampAt = k => { const v = peaks ? peaks[Math.min(peaks.length - 1, Math.floor(k / W * peaks.length))] : 0.5; return amp0 * (0.12 + 0.88 * Math.sqrt(v)); };
@@ -299,7 +299,12 @@
       pen.last = px;
     }
     // перемотали назад — запись впереди пера стирается
-    if (pen.last > px) { for (let k = px + 1; k <= pen.last; k++) { pen.lo[k] = pen.hi[k] = pen.hot[k] = 0; } pen.last = px; }
+    // перемотали назад — запись впереди пера не исчезает разом, а быстро растворяется справа налево
+    if (pen.last > px) {
+      const span = pen.last - px;
+      for (let k = px + 1; k <= pen.last; k++) if (!pen.er[k]) pen.er[k] = now + (pen.last - k) / span * 320 + Math.random() * 60;
+      pen.eraseTo = Math.max(pen.eraseTo, pen.last); pen.last = px;
+    }
     if (live) {
       // перо: рывками к случайной цели в пределах громкости, с отдачей — как стрелка сейсмографа
       const a = ampAt(px);
@@ -310,6 +315,7 @@
       // большой скачок — это перемотка: перепрыгнутое дописываем холодным, без свечения
       const jump = px - pen.last > 12;
       for (let k = Math.max(0, pen.last + 1); k < px; k++) { const a = ampAt(k) * (0.3 + 0.7 * Math.random()); pen.lo[k] = -a * DN * Math.random(); pen.hi[k] = a * Math.random(); pen.hot[k] = jump ? 0 : now; }
+      for (let k = Math.max(0, pen.last + 1); k <= px; k++) pen.er[k] = 0; // перо пишет поверх растворяющегося — новое не гасим
       pen.lo[px] = Math.min(0, pen.y); pen.hi[px] = Math.max(0, pen.y);
       pen.lo[px] = Math.min(pen.lo[px], pen.y); pen.hi[px] = Math.max(pen.hi[px], pen.y); pen.hot[px] = now;
       pen.last = px;
@@ -322,9 +328,21 @@
     x.fillStyle = 'rgba(216, 211, 200, 0.14)'; x.fillRect(0, base, w, 1);
     const light = document.documentElement.dataset.theme === 'light';
     const warmCols = [];
-    for (let k = 0; k <= Math.min(pen.last, W - 1); k++) {
-      const lo = pen.lo[k], hi = pen.hi[k]; if (hi - lo < 0.5) continue;
-      x.fillStyle = light ? 'rgba(40, 38, 34, 0.55)' : 'rgba(205, 200, 190, ' + (0.32 + 0.1 * (k % 3 === 0)) + ')';
+    let erasing = false;
+    for (let k = 0; k <= Math.min(Math.max(pen.last, pen.eraseTo), W - 1); k++) {
+      let lo = pen.lo[k], hi = pen.hi[k]; if (hi - lo < 0.5) continue;
+      let ea = 1;
+      if (pen.er[k]) {
+        const f = (now - pen.er[k]) / 260;
+        if (f >= 1) { pen.lo[k] = pen.hi[k] = pen.hot[k] = pen.er[k] = 0; continue; }
+        erasing = true;
+        if (f > 0) {
+          // рассыпается: тускнеет, оседает к линии, редеет
+          if (Math.random() < f * 0.7) continue;
+          ea = 1 - f; const sh = 1 - f * 0.7; hi *= sh; lo *= sh;
+        }
+      }
+      x.fillStyle = light ? 'rgba(40, 38, 34, ' + (0.55 * ea).toFixed(3) + ')' : 'rgba(205, 200, 190, ' + ((0.32 + 0.1 * (k % 3 === 0)) * ea).toFixed(3) + ')';
       x.fillRect(k, base - hi, 1, hi - lo);
       const age = (now - pen.hot[k]) / 2600;
       if (pen.hot[k] && age < 1) warmCols.push(k, (1 - age) * (1 - age));
@@ -355,7 +373,8 @@
       x.beginPath(); x.moveTo(tx + 26, 2); x.lineTo(tx, ty); x.stroke();
       x.fillStyle = acc; x.beginPath(); x.arc(tx, ty, live ? 1.8 : 1.4, 0, 6.283); x.fill();
     }
-    if (!live && Math.abs(pen.vy) > 1 && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
+    if (!erasing) pen.eraseTo = -1;
+    if ((erasing || (!live && Math.abs(pen.vy) > 1)) && !live && !viz.raf) viz.raf = requestAnimationFrame(() => { viz.raf = 0; drawWave(); });
     if (!live) pen.vy *= 0.8;
   }
   function drawWave() {
