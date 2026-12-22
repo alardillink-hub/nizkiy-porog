@@ -1864,7 +1864,8 @@ function imagePut_(b) {
    Рабочая копия — в кэше скрипта (быстро для «вживую»), на Диск пишется не чаще раза в 30 секунд
    и по расписанию; раз в 15 минут — снимок в «версии доски». */
 const BOARD_CHUNK = 40000;
-const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1, char: 1, cfg: 1 };
+// text — надпись на поле, img — картинка, box — лист (картинки, заголовки, текст), cmt — комментарий и ответы в ветке
+const BOARD_TYPES = { frame: 1, card: 1, plate: 1, gun: 1, link: 1, char: 1, cfg: 1, text: 1, img: 1, box: 1, cmt: 1 };
 
 function boardKey_(scope) { return String(scope).replace(/[^A-Za-z0-9]/g, '_'); }
 function boardAuth_(b) {
@@ -1990,7 +1991,8 @@ function boardSync_(b, trusted) {
   const since = Number(b.since) || 0;
   const known = c.get(rk);
   // ничего не прислали и у нас та же версия — отвечаем сразу, не трогая доску
-  if (!incoming.length && known != null && since > 0 && since === Number(known)) return { ok: true, rev: since, els: [], people: people };
+  // types — какие элементы доски этот скрипт хранит: по нему сайт понимает, что скрипт уже обновлён
+  if (!incoming.length && known != null && since > 0 && since === Number(known)) return { ok: true, rev: since, els: [], people: people, types: Object.keys(BOARD_TYPES) };
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -2016,7 +2018,7 @@ function boardSync_(b, trusted) {
     c.put(rk, String(d.rev), 21600);
     const full = since <= 0 || since > d.rev;
     const els = Object.keys(d.els).map(function (k) { return d.els[k]; }).filter(function (e) { return full || (e.r || 0) > since; });
-    return { ok: true, rev: d.rev, els: els, full: full, people: people, who: auth.who };
+    return { ok: true, rev: d.rev, els: els, full: full, people: people, who: auth.who, types: Object.keys(BOARD_TYPES) };
   } finally { lock.releaseLock(); }
 }
 function boardFlushNow_(b) {
@@ -2107,7 +2109,9 @@ function boardText_(scope, d, opt) {
   const TYPE = { rhyme: 'рифма', contrast: 'контраст', motif: 'повтор мотива', ref: 'отсылка', other: 'связь' };
   const STAGE = { load: 'заряд', remind: 'напоминание', fire: 'выстрел', set: 'заводка', call: 'повтор', turn: 'переворот', hint: 'намёк', show: 'зритель узнаёт', hero: 'герой узнаёт' };
   const TRK = { gun: 'ружьё', run: 'повтор', fact: 'факт' };
-  const name = function (e) { if (!e) return '?'; if (e.t === 'card') return 'сцена «' + (e.title || 'без названия') + '»'; if (e.t === 'plate') return 'плашка ' + e.id; return e.t + ' ' + e.id; };
+  // размеченный текст надписей, листов и комментариев — простым текстом
+  const plainH = function (h) { return String(h || '').replace(/<br\s*\/?>|<\/div>/gi, ' / ').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/(\s*\/\s*)+$/, '').trim(); };
+  const name = function (e) { if (!e) return '?'; if (e.t === 'card') return 'сцена «' + (e.title || 'без названия') + '»'; if (e.t === 'plate') return 'плашка ' + e.id; if (e.t === 'text') return 'надпись «' + plainH(e.html).slice(0, 40) + '»'; if (e.t === 'img') return 'картинка ' + e.id; if (e.t === 'box') return 'лист ' + e.id; return e.t + ' ' + e.id; };
   const out = [];
   out.push('# Доска сценария: ' + boardName_(scope));
   out.push('Версия ' + d.rev + '. Идентификаторы элементов — в квадратных скобках.');
@@ -2150,6 +2154,26 @@ function boardText_(scope, d, opt) {
   if (loose.length) { out.push(''); out.push('## Карточки вне рамок'); loose.forEach(cardBlock); }
   const free = opt.ep ? [] : of('plate').filter(function (p) { return !p.card || !by[p.card]; });
   if (free.length) { out.push(''); out.push('## Плашки на поле'); free.forEach(function (p) { out.push(plateLine(p, '')); }); }
+  if (!opt.ep) {
+    const texts = of('text'), boxes = of('box'), imgs = of('img');
+    if (texts.length) { out.push(''); out.push('## Надписи на поле'); texts.forEach(function (t) { out.push('- [' + t.id + '] ' + plainH(t.html)); }); }
+    if (boxes.length) {
+      out.push(''); out.push('## Листы');
+      boxes.forEach(function (b) {
+        out.push('- [' + b.id + '] лист:');
+        (b.blocks || []).forEach(function (x) { out.push('  - ' + (x.k === 'img' ? 'картинка ' + (x.src || '') : (x.k === 'h' ? 'заголовок: ' : x.k === 'sub' ? 'подзаголовок: ' : '') + plainH(x.html))); });
+      });
+    }
+    if (imgs.length) { out.push(''); out.push('## Картинки на поле'); imgs.forEach(function (im) { out.push('- [' + im.id + '] ' + (im.alt ? '«' + im.alt + '» ' : '') + (im.src || '')); }); }
+    const cms = of('cmt').filter(function (c) { return !c.re; });
+    if (cms.length) {
+      out.push(''); out.push('## Комментарии');
+      cms.forEach(function (c) {
+        out.push('- [' + c.id + '] ' + (c.by || 'редактор') + (c.on && by[c.on] ? ' — к: ' + name(by[c.on]) : '') + (c.done ? ' (решено)' : '') + ': ' + plainH(c.html));
+        of('cmt').filter(function (r) { return r.re === c.id; }).sort(function (a, b) { return (a.at || 0) - (b.at || 0); }).forEach(function (r) { out.push('  - ' + (r.by || 'редактор') + ': ' + plainH(r.html)); });
+      });
+    }
+  }
   const guns = of('gun');
   [['gun', 'Ружья'], ['run', 'Повторы и коллбэки'], ['fact', 'Что знает зритель']].forEach(function (kd) {
     const gs = guns.filter(function (g) { return (g.kind || 'gun') === kd[0]; });

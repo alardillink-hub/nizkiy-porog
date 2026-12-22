@@ -113,7 +113,7 @@
   const all = t => [...els.values()].filter(e => e.t === t);
   // на доске что-то нарисовано (персонажи и настройки проходов не в счёт)
   let sepQ = 0, keepFrame = ''; // развести рамки после раскладки (см. separateFrames)
-  const drawn = () => [...els.values()].some(e => e.t === 'card' || e.t === 'frame' || e.t === 'plate');
+  const drawn = () => [...els.values()].some(e => e.t === 'card' || e.t === 'frame' || e.t === 'plate' || e.t === 'text' || e.t === 'img' || e.t === 'box');
   const undoStack = [], redoStack = [];
   let tx = null, txTimer = 0;
   function record(id) {
@@ -209,6 +209,7 @@
       els.set(e.id, e); touched = true;
     });
     if (touched && loaded) motion.flip = true; // правки второго редактора — тоже доезжают, а не прыгают
+    if (r.types) srvTypes = new Set(r.types);
     rev = r.rev;
     if (!loaded) setTimeout(() => { motion.quiet = false; }, 400); // первая загрузка — без анимации
     loaded = true;
@@ -237,8 +238,9 @@
         '<button type="button" class="bd-btn bd-ur" data-a="undo" title="отменить последнее действие (Ctrl+Z)" aria-label="отменить" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5h6.7a3.5 3.5 0 0 1 0 7H7"/></svg></button>' +
         '<button type="button" class="bd-btn bd-ur" data-a="redo" title="вернуть отменённое (Ctrl+Y)" aria-label="вернуть" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.2 6.5H6.5a3.5 3.5 0 0 0 0 7H9"/></svg></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
-        '<button type="button" class="bd-btn" data-a="addmenu" aria-haspopup="menu" title="сцена (N), заметка (T), эпизод (F)"><span class="bd-t">+ добавить</span></button>' +
+        '<button type="button" class="bd-btn" data-a="addmenu" aria-haspopup="menu" title="сцена (N), заметка (T), надпись (W), картинка (I), лист (B), эпизод (F)"><span class="bd-t">+ добавить</span></button>' +
         '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
+        '<button type="button" class="bd-btn" data-a="cmmode" aria-pressed="false" title="комментарий (C): щёлкните по месту или блоку на доске"><span class="bd-t">комментарий</span><span class="bd-cm-n" hidden></span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
         '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="ружья Чехова, а ещё повторы и коллбэки, что знает зритель (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
         '<button type="button" class="bd-btn" data-a="chars" aria-pressed="false" title="персонажи: чего хотят, во что верят, как говорят"><span class="bd-t">персонажи</span></button>' +
@@ -266,7 +268,8 @@
       '</div>' +
     '</div>' +
     '<div class="bd-zoom"><button type="button" class="bd-btn bd-ico" data-a="zout" aria-label="мельче (−)">−</button><button type="button" class="bd-btn bd-zv" data-a="fit" title="вся доска (0)">100%</button><button type="button" class="bd-btn bd-ico" data-a="zin" aria-label="крупнее (+)">+</button><span class="bd-zhint">рамка — выделить · Space или средняя кнопка — двигать · Ctrl+колесо — масштаб</span></div>' +
-    '<p class="bd-modehint" role="status" hidden>Связь: щёлкните плашку или сцену, потом вторую · Esc — выйти</p>' +
+    '<p class="bd-modehint" role="status" hidden>Связь: тяните от любого блока к другому · Esc — выйти</p>' +
+    '<p class="bd-modehint bd-cmhint" role="status" hidden>Щёлкните, где оставить комментарий: на блоке он поедет вместе с ним · Esc — отмена</p>' +
     '<canvas class="bd-mini" width="200" height="130" aria-label="мини-карта доски"></canvas>' +
     '<aside class="bd-side" hidden></aside>' +
     '<div class="bd-pop" role="dialog" hidden></div>';
@@ -301,12 +304,13 @@
   // границы доски — по содержимому с запасом: увести её в пустоту нельзя, а растёт она вместе с содержимым
   let cbox = null;
   function contentBox() {
-    const rs = [...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card || !get(p.card))].map(e => nodeRect(e.id)).filter(Boolean);
+    const rs = [...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card || !get(p.card)), ...[...els.values()].filter(isBlk)].map(e => nodeRect(e.id)).filter(Boolean);
     if (!rs.length) return null;
     const x0 = Math.min(...rs.map(r => r.x)), y0 = Math.min(...rs.map(r => r.y)), x1 = Math.max(...rs.map(r => r.x + r.w)), y1 = Math.max(...rs.map(r => r.y + r.h));
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
-  const minZ = () => { const r = vp.getBoundingClientRect(); return cbox && r.width ? Math.max(0.03, Math.min(0.12, 0.9 * Math.min(r.width / cbox.w, r.height / cbox.h))) : 0.12; };
+  // отодвинуть «камеру» можно далеко, как в Miro: надписей уже не прочесть, но видно, где что лежит
+  const minZ = () => 0.02;
   function clampView() {
     if (!cbox || drag && drag.kind !== 'pan') return;
     const r = vp.getBoundingClientRect(), z = view.z, m = Math.min(r.width, r.height) * 0.35;
@@ -331,6 +335,7 @@
     drawMini();
     if (!tipEl.hidden) tipPlace();
     if (!ctb.hidden) { const c = ctbCard(); if (c) placeCtb(c, true); } // при движении камеры сторона панели не меняется
+    if (isOpen()) { renderPins(); placeCpop(); if (!fbar.hidden) placeFbar(); }
   }
   // рамка по данным и по своим карточкам (кроме тех, что сейчас переносят)
   function frameRect(f, skip) {
@@ -488,7 +493,7 @@
   selBar.className = 'bd-selbar'; selBar.hidden = true; selBar.setAttribute('role', 'toolbar'); selBar.setAttribute('aria-label', 'выбранное');
   root.appendChild(selBar);
   function updateSelBar() {
-    const ids = [...sel].filter(id => { const e = get(id); return e && (e.t === 'card' || e.t === 'plate'); });
+    const ids = [...sel].filter(id => { const e = get(id); return e && (e.t === 'card' || e.t === 'plate' || isBlk(e)); });
     const nC = ids.filter(id => get(id).t === 'card').length;
     if (ids.length < 2) { selBar.hidden = true; return; }
     const h = '<span class="bd-selbar-n">Выбрано: ' + ids.length + '</span>' +
@@ -500,7 +505,7 @@
   }
   function toWorld(cx, cy) { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
   // ступени масштаба: мелко внизу, где меняется раскладка, и около 100 %, где читают
-  const ZOOMS = [0.12, 0.15, 0.2, 0.25, 0.3, 0.36, 0.42, 0.5, 0.58, 0.67, 0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.25, 2.5];
+  const ZOOMS = [0.02, 0.03, 0.05, 0.08, 0.12, 0.15, 0.2, 0.25, 0.3, 0.36, 0.42, 0.5, 0.58, 0.67, 0.75, 0.85, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2, 2.25, 2.5];
   const zoomStep = (z, dir) => dir > 0 ? (ZOOMS.find(v => v > z * 1.01) || ZOOMS[ZOOMS.length - 1]) : ([...ZOOMS].reverse().find(v => v < z / 1.01) || Math.max(minZ(), z * 0.8));
   function zoomTo(cx, cy, z, anim) {
     z = Math.max(minZ(), Math.min(2.5, z));
@@ -542,7 +547,7 @@
   function fitTo(b, maxZ, anim) {
     if (!b) return;
     const r = vp.getBoundingClientRect(), pad = 60;
-    const z = Math.max(0.03, Math.min(maxZ || 1.2, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
+    const z = Math.max(0.02, Math.min(maxZ || 1.2, (r.width - pad * 2) / b.w, (r.height - pad * 2) / b.h));
     moveView({ z, x: (r.width - b.w * z) / 2 - b.x * z, y: (r.height - b.h * z) / 2 - b.y * z }, anim);
   }
   // крупно — начало первого эпизода, чтобы карточки читались; вся доска — клавиша 0
@@ -983,6 +988,7 @@
     frames.forEach(f => { frameNode(f); seen.add(f.id); });
     all('card').forEach(c => { const n = cardNode(c); seen.add(c.id); platesOf(c).forEach(p => seen.add(p.id)); n.classList.toggle('is-hit', hits.has(c.id)); });
     all('plate').filter(p => !p.card || !get(p.card)).forEach(p => { if (p.card && !get(p.card)) p = Object.assign({}, p, { card: '' }); plateNode(p); seen.add(p.id); });
+    [...els.values()].filter(isBlk).forEach(e => { blkNode(e); seen.add(e.id); });
     nodes.forEach((n, id) => { if (!seen.has(id)) { nodes.delete(id); exitNode(n); } });
     // карточки: свободно — по своим координатам; в рамке с дорожками — по дорожкам
     all('card').forEach(c => {
@@ -1017,6 +1023,11 @@
     updateCtb();
     updateUndoBtns();
     drawMini();
+    if (!isOpen()) return;
+    renderPins();
+    placeFbar();
+    if (!cpop.hidden) { if (cmOpen && !get(cmOpen)) closeThread(); else if (cmOpen && !cpop.contains(document.activeElement)) showThread(); else placeCpop(); }
+    if (side.dataset.panel === 'cmts' && !side.hidden && !side.contains(document.activeElement)) renderCmts();
   }
   function lanesOf(f) {
     const cs = cardsIn(f.id);
@@ -1324,6 +1335,7 @@
     q = (q || '').trim().toLowerCase();
     if (q) {
       els.forEach(e => {
+        if (e.t === 'text' || e.t === 'box' || (e.t === 'cmt' && !e.re)) { const tx = richText(e.t === 'box' ? (e.blocks || []).map(b => b.html || '').join(' ') : e.html).toLowerCase(); if (e.t !== 'cmt' && tx.includes(q)) { hits.add(e.id); hitList.push(e); } return; }
         if (e.t !== 'card' && e.t !== 'plate' && e.t !== 'frame') return;
         const txt = [e.title, e.place, e.text, e.who && e.who.join ? e.who.join(' ') : e.who, e.from, e.to, e.goal, e.conflict, e.outcome, e.label].filter(Boolean).join(' ').toLowerCase();
         if (txt.includes(q)) { hits.add(e.id); hitList.push(e); }
@@ -1889,6 +1901,7 @@
       if (e.t === 'plate' && e.card) { const c = get(e.card); if (c) patch(c.id, { order: (c.order || []).filter(x => x !== id) }); }
       if (e.t === 'frame') cardsIn(id).forEach(c => patch(c.id, { frame: '' }));
       if (e.t === 'gun') all('plate').forEach(p => { if ((p.marks || []).some(m => m.g === id)) patch(p.id, { marks: p.marks.filter(m => m.g !== id) }); });
+      cmDetach(id);
       all('link').forEach(l => { if (l.a === id || l.b === id || (e.t === 'card' && platesOf(e).some(p => p.id === l.a || p.id === l.b))) remove(l.id); });
       remove(id);
     }));
@@ -1911,6 +1924,7 @@
     if (panel === 'versions') renderVersions();
     if (panel === 'ai') renderAi();
     if (panel === 'help') renderHelp();
+    if (panel === 'cmts') renderCmts();
   }
   function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach], [data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
   const SIDE_TABS = { coach: 'помощник', guns: 'ружья', chars: 'персонажи', help: 'справка' };
@@ -2097,9 +2111,10 @@
     const ch = e.target.closest('.bd-ch');
     if (f && ch) { charPatch(ch.dataset.name, { [f.dataset.f]: f.textContent }); changed(); }
   });
-  side.addEventListener('change', e => { if (e.target.matches('[data-a=chname]')) charRename(e.target.closest('.bd-ch').dataset.name, e.target.value); });
+  side.addEventListener('change', e => { if (e.target.matches('[data-cm-sd]')) { prefs.cmDone = e.target.checked; savePrefs(); renderPins(); return; } if (e.target.matches('[data-a=chname]')) charRename(e.target.closest('.bd-ch').dataset.name, e.target.value); });
   side.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-a=chname]')) { e.preventDefault(); e.target.blur(); } });
   side.addEventListener('click', async e => {
+    const cg = e.target.closest('[data-a=cmgo]'); if (cg) { cmGo(cg.dataset.id); return; }
     const b = e.target.closest('[data-a]');
     if (!b) return;
     const a = b.dataset.a;
@@ -2168,6 +2183,8 @@
     if (was) ctb.style.visibility = '';
   }
   function placeCtb(c, keep) {
+    // совсем издалека (меньше 10 %) карточка — точка, панель при ней только закрывает доску
+    if (view.z < 0.1) { ctb.style.visibility = 'hidden'; return; }
     const n = nodes.get(c.id);
     if (!n) return;
     const r = n.getBoundingClientRect(), pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
@@ -2755,12 +2772,15 @@
   function moreMenu(el) {
     const fsel = [...sel].map(get).some(e => e && e.t === 'frame');
     pop(el, menu([{ h: 'экспорт' }, { m: 'png:all', t: 'вся доска — картинка' }, { m: 'png:view', t: 'что на экране — картинка' }, fsel ? { m: 'png:frame', t: 'выбранная рамка — картинка' } : null, { m: 'pdf:all', t: 'вся доска — PDF' }, '-',
+      { h: 'комментарии' }, { m: 'cmts', t: 'все комментарии', d: 'список веток: открытые и решённые' }, { m: 'cmdone', t: 'показывать решённые на доске', on: !!prefs.cmDone }, '-',
       { m: 'versions', t: 'версии доски', d: 'вернуть доску, какой она была раньше' }, { m: 'ai', t: 'нейросеть на доске', d: 'выдать ключ, чтобы нейросеть читала и правила доску' }, { m: 'help', t: 'как устроена доска' }].filter(Boolean)), b => {
       hidePop();
       const [k, v] = b.dataset.m.split(':');
       if (k === 'png') exportImage(v, false);
       if (k === 'pdf') exportImage(v, true);
       if (k === 'versions' || k === 'ai' || k === 'help') openSide(k);
+      if (k === 'cmts') openSide('cmts');
+      if (k === 'cmdone') { prefs.cmDone = !prefs.cmDone; savePrefs(); renderPins(); toast(prefs.cmDone ? 'Решённые комментарии видны — серыми флажками' : 'Решённые комментарии спрятаны'); }
     });
   }
 
@@ -2803,6 +2823,813 @@
     if (e.key === 'Enter' && !e.shiftKey && f.tagName === 'SPAN') { e.preventDefault(); f.blur(); }
   });
 
+  // ── Надписи, картинки, листы ─────────────────────────────
+  // Как в Miro: надпись ставится в любое место поля, картинка — сама по себе или в лист, лист —
+  // столбик из заголовков, подзаголовков, текста и картинок (картинки можно ставить рядом). Текст
+  // правится с начертанием, цветом и размером. От любого блока тянется связь к любому другому.
+  const BLK = { text: 1, img: 1, box: 1 };
+  const isBlk = e => !!(e && BLK[e.t]);
+  // какие элементы хранит скрипт доски: старый скрипт новых не знает и молча их выбросит
+  let srvTypes = null;
+  const newOk = () => !!(srvTypes && srvTypes.has('cmt'));
+  function needScript() {
+    if (newOk()) return false;
+    toast(srvTypes ? 'Надписи, картинки, листы и комментарии заработают после обновления скрипта доски: Code.gs → «Начать развёртывание» → «Управление» → новая версия.' : 'Доска ещё не связалась с сервером — подождите пару секунд');
+    return true;
+  }
+  const RT_SIZES = [12, 14, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128];
+  const RT_COLORS = [['', 'как текст'], ['#9a9282', 'серый'], ['#d4af37', 'золотой'], ['#d0574a', 'красный'], ['#c9785a', 'рыжий'], ['#8fb070', 'зелёный'], ['#6fa8a0', 'бирюзовый'], ['#7f9cc9', 'синий'], ['#a58fd0', 'фиолетовый']];
+  const BX_KINDS = { h: 'заголовок', sub: 'подзаголовок', p: 'текст' };
+
+  // ── чистка размеченного текста: только начертание, цвет, размер, ссылки (и картинки в комментариях)
+  const RT_TAG = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', STRIKE: 's', DEL: 's', BR: 'br', DIV: 'div', P: 'div', H1: 'div', H2: 'div', H3: 'div', H4: 'div', H5: 'div', H6: 'div', BLOCKQUOTE: 'div', PRE: 'div', LI: 'div', TR: 'div', SPAN: 'span', FONT: 'span', A: 'a', IMG: 'img' };
+  const RT_COL = /^(#[0-9a-f]{3,8}|rgba?\(\s*[\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+\s*(,\s*[\d.]+\s*)?\))$/i;
+  const FONT_PX = { 1: 10, 2: 13, 3: 16, 4: 18, 5: 24, 6: 32, 7: 48 };
+  function cleanRich(html, opt) {
+    const doc = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
+    const out = document.createElement('div');
+    const walk = (src, dst) => [...src.childNodes].forEach(n => {
+      if (n.nodeType === 3) { dst.appendChild(document.createTextNode(n.nodeValue)); return; }
+      if (n.nodeType !== 1) return;
+      const tag = RT_TAG[n.tagName];
+      if (!tag) { if (!/^(SCRIPT|STYLE|IFRAME|OBJECT|EMBED|TEMPLATE|SVG|MATH|HEAD|TITLE|META|LINK)$/.test(n.tagName)) walk(n, dst); return; }
+      if (tag === 'br') { dst.appendChild(document.createElement('br')); return; }
+      if (tag === 'img') {
+        const src0 = String(n.getAttribute('src') || '');
+        if (!(opt && opt.img) || !/^https:\/\//i.test(src0)) return;
+        const im = document.createElement('img'); im.src = src0; im.alt = String(n.getAttribute('alt') || '').slice(0, 200); im.loading = 'lazy';
+        dst.appendChild(im); return;
+      }
+      if (tag === 'a') {
+        const href = String(n.getAttribute('href') || '');
+        if (!/^https?:\/\//i.test(href)) { walk(n, dst); return; }
+        const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        walk(n, a); dst.appendChild(a); return;
+      }
+      let el = document.createElement(tag), inner = el;
+      // цвет и размер, повешенные на любой тег (браузер ставит их и на <b>), — отдельным span снаружи
+      if (tag !== 'span' && tag !== 'div' && n.style && (n.style.color || n.style.fontSize)) {
+        const sp = document.createElement('span');
+        if (n.style.color && RT_COL.test(n.style.color.trim())) sp.style.color = n.style.color.trim();
+        if (/px$/.test(n.style.fontSize || '')) { const v = parseFloat(n.style.fontSize); if (v >= 6 && v <= 400) sp.style.fontSize = Math.round(v) + 'px'; }
+        if (sp.getAttribute('style')) { sp.appendChild(el); dst.appendChild(sp); walk(n, el); return; }
+      }
+      if (tag === 'span' || tag === 'div') {
+        const st = n.style || {}, col = (st.color || n.getAttribute('color') || '').trim();
+        let fs = parseFloat(st.fontSize) || 0;
+        if (!fs && n.tagName === 'FONT' && n.getAttribute('size')) fs = FONT_PX[n.getAttribute('size')] || 0;
+        if (/px$/.test(st.fontSize || '') || n.tagName === 'FONT') { if (fs >= 6 && fs <= 400) el.style.fontSize = Math.round(fs) + 'px'; }
+        if (col && RT_COL.test(col)) el.style.color = col;
+        // начертание, заданное стилем, — тегами (так его потом можно снять кнопкой)
+        const wrap = t => { const w = document.createElement(t); inner.appendChild(w); inner = w; };
+        if (/^(bold|[6-9]00)$/.test(st.fontWeight || '')) wrap('b');
+        if (st.fontStyle === 'italic') wrap('i');
+        if (/underline/.test(st.textDecoration || st.textDecorationLine || '')) wrap('u');
+        if (/line-through/.test(st.textDecoration || st.textDecorationLine || '')) wrap('s');
+        if (tag === 'span' && !el.getAttribute('style') && inner === el) { walk(n, dst); return; } // пустой span не нужен
+      }
+      walk(n, inner);
+      dst.appendChild(el);
+    });
+    walk(doc.body, out);
+    let h = out.innerHTML.replace(/(<br>\s*){3,}/g, '<br><br>');
+    // в одной строке данных — не больше 7500 знаков: если разметка не влезла, остаётся чистый текст
+    if (h.length > 7500) h = esc(out.textContent.slice(0, 7000)).replace(/\n/g, '<br>');
+    return h;
+  }
+  const richText = html => { const d = document.createElement('div'); d.innerHTML = html || ''; return d.textContent || ''; };
+  function setRich(el, html) {
+    if (!el || document.activeElement === el) return;
+    const h = cleanRich(html, { img: el.dataset.img === '1' });
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
+  }
+
+  // ── узлы блоков
+  function blkNode(e) {
+    let n = nodes.get(e.id);
+    if (!n || n.dataset.t !== e.t) {
+      if (n) n.remove();
+      n = document.createElement('div');
+      n.className = 'bd-blk k-' + e.t;
+      n.dataset.id = e.id; n.dataset.t = e.t; n.dataset.fresh = '1';
+      if (e.t === 'text') n.innerHTML = '<div class="bd-rt bd-txt" data-rt="html" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true" aria-label="надпись" data-ph="Надпись"></div>';
+      else if (e.t === 'img') n.innerHTML = '<img class="bd-img" alt="" draggable="false" decoding="async">';
+      else n.innerHTML = '<div class="bd-bx"></div><div class="bd-bx-add" role="group" aria-label="добавить в лист">' +
+        Object.keys(BX_KINDS).map(k => '<button type="button" data-a="bxadd" data-k="' + k + '">+ ' + BX_KINDS[k] + '</button>').join('') +
+        '<button type="button" data-a="bxadd" data-k="img">+ картинка</button></div>';
+      n.insertAdjacentHTML('beforeend', '<span class="bd-dot" data-dot title="потяните, чтобы связать" aria-hidden="true"></span><span class="bd-bres" data-bres title="тяните — шире или уже" aria-hidden="true"></span>');
+      layer.appendChild(n);
+      nodes.set(e.id, n);
+    }
+    n.style.left = (e.x || 0) + 'px'; n.style.top = (e.y || 0) + 'px';
+    if (e.t === 'text') {
+      n.style.width = e.w ? e.w + 'px' : '';
+      n.classList.toggle('is-auto', !e.w);
+      const t = $('.bd-txt', n);
+      t.style.fontSize = (e.fs || 24) + 'px'; t.style.color = e.co || ''; t.style.textAlign = e.al || '';
+      setRich(t, e.html);
+    } else if (e.t === 'img') {
+      n.style.width = (e.w || 320) + 'px';
+      const im = $('.bd-img', n);
+      im.style.aspectRatio = e.ar ? String(1 / e.ar) : '';
+      if (e.src && im.getAttribute('src') !== e.src) im.src = e.src;
+      im.alt = e.alt || '';
+    } else {
+      n.style.width = (e.w || 380) + 'px';
+      renderBox(n, e);
+    }
+    n.classList.toggle('is-sel', sel.has(e.id));
+    n.classList.toggle('is-hit', hits.has(e.id));
+    return n;
+  }
+  const bxItemHtml = b => b.k === 'img'
+    ? '<figure class="bd-bx-i k-img" data-bid="' + b.id + '"><img alt="" draggable="false" decoding="async"><span class="bd-bx-grip" data-bgrip title="тяните, чтобы переставить" aria-hidden="true">' + I.grip + '</span><button type="button" class="bd-ico bd-bx-m" data-a="bxmenu" aria-label="картинка: действия">' + I.more + '</button></figure>'
+    : '<div class="bd-bx-i k-' + b.k + '" data-bid="' + b.id + '"><span class="bd-bx-grip" data-bgrip title="тяните, чтобы переставить" aria-hidden="true">' + I.grip + '</span><div class="bd-rt" data-rt="b" contenteditable="true" spellcheck="true" role="textbox" aria-label="' + BX_KINDS[b.k] + '" data-ph="' + (b.k === 'h' ? 'Заголовок' : b.k === 'sub' ? 'Подзаголовок' : 'Текст') + '"></div><button type="button" class="bd-ico bd-bx-m" data-a="bxmenu" aria-label="' + BX_KINDS[b.k] + ': действия">' + I.more + '</button></div>';
+  function renderBox(n, e) {
+    const list = $('.bd-bx', n), items = e.blocks || [];
+    const sig = items.map(b => b.id + ':' + b.k + (b.row ? 'r' : '')).join('|');
+    if (list.dataset.sig !== sig) {
+      const old = new Map($$('[data-bid]', list).map(x => [x.dataset.bid, x]));
+      const frag = document.createDocumentFragment();
+      let row = null, prevImg = false;
+      items.forEach(b => {
+        let el = old.get(b.id);
+        if (!el || !el.classList.contains('k-' + b.k)) { const t = document.createElement('div'); t.innerHTML = bxItemHtml(b); el = t.firstChild; }
+        if (b.k === 'img') {
+          // картинки подряд с пометкой «рядом» — в одну строку, высоты выравниваются по пропорциям
+          if (!(b.row && prevImg && row)) { row = document.createElement('div'); row.className = 'bd-bx-row'; frag.appendChild(row); }
+          row.appendChild(el); prevImg = true;
+        } else { frag.appendChild(el); row = null; prevImg = false; }
+      });
+      list.textContent = '';
+      list.appendChild(frag);
+      list.dataset.sig = sig;
+    }
+    items.forEach(b => {
+      const el = $('[data-bid="' + b.id + '"]', list);
+      if (!el) return;
+      if (b.k === 'img') {
+        const im = $('img', el);
+        if (b.src && im.getAttribute('src') !== b.src) im.src = b.src;
+        im.style.aspectRatio = b.ar ? String(1 / b.ar) : '';
+        el.style.flexGrow = String(b.ar ? 1 / b.ar : 1);
+      } else setRich($('.bd-rt', el), b.html);
+    });
+    n.classList.toggle('is-empty', !items.length);
+  }
+
+  // ── создание
+  const textSizeHere = () => { const want = 22 / Math.max(view.z, 0.05); return RT_SIZES.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a, 24); };
+  function newText(x, y, html) {
+    if (needScript()) return null;
+    const t = act(() => create({ id: uid('t'), t: 'text', x: Math.round(x), y: Math.round(y), html: html || '', fs: textSizeHere() }));
+    setTimeout(() => editRich($('.bd-txt', nodes.get(t.id)), true), 40);
+    return t;
+  }
+  function newBox(x, y) {
+    if (needScript()) return null;
+    const k = Math.max(1, Math.min(4, 1 / Math.max(view.z, 0.25)));
+    const b = act(() => create({ id: uid('x'), t: 'box', x: Math.round(x), y: Math.round(y), w: Math.round(380 * k), blocks: [{ id: uid('b'), k: 'h', html: '' }, { id: uid('b'), k: 'p', html: '' }] }));
+    setTimeout(() => { const n = nodes.get(b.id), r = n && $('.bd-rt', n); if (r) editRich(r, true); }, 40);
+    return b;
+  }
+  // правка размеченного текста: фокус и курсор (в конец или в точку щелчка)
+  function editRich(el, end, cx, cy) {
+    if (!el) return;
+    el.focus();
+    const sl = getSelection(), rng = cx != null && document.caretRangeFromPoint ? document.caretRangeFromPoint(cx, cy) : null;
+    sl.removeAllRanges();
+    if (rng && el.contains(rng.startContainer)) sl.addRange(rng);
+    else { const r = document.createRange(); r.selectNodeContents(el); if (end) r.collapse(false); sl.addRange(r); }
+    placeFbar();
+  }
+  function saveRich(el) {
+    const host = el.closest('[data-id]'), e = host && get(host.dataset.id);
+    if (!e) return;
+    const html = cleanRich(el.innerHTML);
+    el.dataset.h = html;
+    if (e.t === 'text') { if (html !== (e.html || '')) patch(e.id, { html }); return; }
+    if (e.t === 'box') {
+      const bid = el.closest('[data-bid]').dataset.bid;
+      const blocks = (e.blocks || []).map(b => b.id === bid ? Object.assign({}, b, { html }) : b);
+      if (JSON.stringify(blocks) !== JSON.stringify(e.blocks || [])) patch(e.id, { blocks });
+    }
+  }
+  layer.addEventListener('input', e => { const r = e.target.closest && e.target.closest('[data-rt]'); if (r) saveRich(r); });
+  // пустая надпись, которую покинули, исчезает (как в Miro)
+  layer.addEventListener('focusout', e => {
+    const r = e.target.closest && e.target.closest('.bd-txt');
+    setTimeout(placeFbar, 0);
+    if (!r) return;
+    const host = r.closest('[data-id]'), t = host && get(host.dataset.id);
+    if (t && t.t === 'text' && !richText(t.html).trim() && !$('img', r)) act(() => remove(t.id));
+  });
+  layer.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('[data-rt]')) placeFbar(); });
+  document.addEventListener('selectionchange', () => { if (isOpen() && document.activeElement && document.activeElement.closest && document.activeElement.closest('#board [data-rt]')) fbarState(); });
+  layer.addEventListener('keydown', e => {
+    const r = e.target.closest && e.target.closest('[data-rt]');
+    if (!r) return;
+    if (e.key === 'Escape') { e.stopPropagation(); r.blur(); const h = r.closest('[data-id]'); if (h) select(h.dataset.id); return; }
+    // в листе Enter в конце заголовка — следующий кусок текстом
+    if (e.key === 'Enter' && !e.shiftKey && r.dataset.rt === 'b') {
+      const it = r.closest('[data-bid]'), box = get(r.closest('[data-id]').dataset.id);
+      const bi = (box.blocks || []).findIndex(b => b.id === it.dataset.bid), cur = box.blocks[bi];
+      if (cur && cur.k !== 'p') {
+        e.preventDefault();
+        saveRich(r);
+        // дальше уже пустой текст — в него; нет — новый
+        const nx = box.blocks[bi + 1];
+        if (nx && nx.k === 'p' && !richText(nx.html).trim()) { editRich($('[data-bid="' + nx.id + '"] .bd-rt', nodes.get(box.id)), true); return; }
+        const nb = { id: uid('b'), k: 'p', html: '' }, blocks = get(box.id).blocks.slice(); blocks.splice(bi + 1, 0, nb);
+        act(() => patch(box.id, { blocks }));
+        setTimeout(() => editRich($('[data-bid="' + nb.id + '"] .bd-rt', nodes.get(box.id)), true), 30);
+      }
+    }
+    // стереть пустой кусок листа — Backspace в начале
+    if (e.key === 'Backspace' && r.dataset.rt === 'b' && !r.textContent && !$('img', r)) {
+      const it = r.closest('[data-bid]'), box = get(r.closest('[data-id]').dataset.id), bi = (box.blocks || []).findIndex(b => b.id === it.dataset.bid);
+      if (box.blocks.length > 1) {
+        e.preventDefault();
+        const prev = box.blocks.slice(0, bi).reverse().find(b => b.k !== 'img');
+        act(() => patch(box.id, { blocks: box.blocks.filter(b => b.id !== it.dataset.bid) }));
+        if (prev) setTimeout(() => editRich($('[data-bid="' + prev.id + '"] .bd-rt', nodes.get(box.id)), true), 30);
+      }
+    }
+  }, true);
+  // вставка в надпись: картинка — картинкой (в лист — следующим куском, на поле — рядом), разметка — чищеной
+  layer.addEventListener('paste', e => {
+    const r = e.target.closest && e.target.closest('[data-rt]');
+    if (!r) return;
+    const cd = e.clipboardData || window.clipboardData;
+    const files = [...(cd.files || [])].filter(f => /^image\//.test(f.type));
+    e.preventDefault();
+    if (files.length) {
+      const host = get(r.closest('[data-id]').dataset.id);
+      if (host.t === 'box') addBoxImages(host, files, r.closest('[data-bid]').dataset.bid);
+      else { const b = boxOf(host); addImages(files, { x: b.x + b.w + 40, y: b.y }); }
+      return;
+    }
+    const h = cd.getData('text/html');
+    if (h) document.execCommand('insertHTML', false, cleanRich(h));
+    else document.execCommand('insertText', false, cd.getData('text/plain'));
+  });
+
+  // ── картинки: уменьшить, если огромная, и положить на Диск
+  function imgSize(src) {
+    return new Promise(res => { const im = new Image(); im.onload = () => res({ w: im.naturalWidth, h: im.naturalHeight }); im.onerror = () => res(null); im.src = src; });
+  }
+  async function upImage(file) {
+    const local = URL.createObjectURL(file);
+    try {
+      const sz = await imgSize(local);
+      if (!sz) throw new Error('not image');
+      let input = file;
+      // больше 2 МБ или 2400 точек по стороне — ужимаем до 2400 (гифку не трогаем: потеряет движение)
+      if (!/gif/.test(file.type) && (file.size > 2e6 || Math.max(sz.w, sz.h) > 2400)) { const d = await urlToDataUrl(local, 2400); if (d) input = d; }
+      const r = await driveImage(input, file.name || 'картинка');
+      return r && r.url ? { src: r.url, ar: sz.h / sz.w, w: sz.w } : null;
+    } catch (e) { return null; } finally { URL.revokeObjectURL(local); }
+  }
+  // временная картинка на месте будущей, пока грузится
+  function upGhost(x, y, w) {
+    const g = document.createElement('div'); g.className = 'bd-upghost'; g.style.left = x + 'px'; g.style.top = y + 'px'; g.style.width = w + 'px';
+    g.innerHTML = '<span>загружаю картинку…</span>'; guideEl.appendChild(g); return g;
+  }
+  async function addImages(files, at) {
+    if (needScript()) return;
+    files = [...files].filter(f => /^image\//.test(f.type)).slice(0, 12);
+    if (!files.length) return;
+    const k = Math.max(1, 1 / Math.max(view.z, 0.2));
+    let x = at.x, made = [];
+    await Promise.all(files.map(async (f, i) => {
+      const gx = x + i * 40 / view.z, gy = at.y + i * 40 / view.z, g = upGhost(gx, gy, 320 * k);
+      const r = await upImage(f);
+      g.remove();
+      if (!r) { toast('Картинка «' + (f.name || '') + '» не загрузилась — проверьте связь'); return; }
+      const w = Math.round(Math.min(r.w, 480 * k));
+      made.push(act(() => create({ id: uid('i'), t: 'img', x: Math.round(gx), y: Math.round(gy), w, src: r.src, ar: Math.round(r.ar * 1e4) / 1e4, alt: (f.name || '').replace(/\.\w+$/, '').slice(0, 120) })));
+    }));
+    if (made.length === 1) select(made[0].id);
+  }
+  async function addBoxImages(box, files, afterBid) {
+    if (needScript()) return;
+    files = [...files].filter(f => /^image\//.test(f.type)).slice(0, 12);
+    if (!files.length) return;
+    toast(files.length > 1 ? 'Загружаю картинки: ' + files.length : 'Загружаю картинку…');
+    const got = (await Promise.all(files.map(upImage))).filter(Boolean);
+    const cur = get(box.id);
+    if (!cur || !got.length) { if (!got.length) toast('Картинка не загрузилась — проверьте связь'); return; }
+    const blocks = (cur.blocks || []).slice();
+    let i = afterBid ? blocks.findIndex(b => b.id === afterBid) + 1 : blocks.length;
+    if (i <= 0) i = blocks.length;
+    // несколько картинок сразу — одной строкой
+    got.forEach((r, j) => blocks.splice(i + j, 0, { id: uid('b'), k: 'img', src: r.src, ar: Math.round(r.ar * 1e4) / 1e4, row: j > 0 ? 1 : 0 }));
+    act(() => patch(cur.id, { blocks }));
+  }
+  // поле выбора файлов — в документе (иначе Safari и некоторые браузеры окно не открывают)
+  function pickFiles(cb) {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true; inp.hidden = true;
+    inp.addEventListener('change', () => { if (inp.files.length) cb(inp.files); inp.remove(); });
+    inp.addEventListener('cancel', () => inp.remove());
+    root.appendChild(inp);
+    inp.click();
+  }
+  // файлы, перетащенные на доску: на лист — в лист, на поле — картинками
+  vp.addEventListener('dragover', e => { if ([...(e.dataTransfer.types || [])].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  vp.addEventListener('drop', e => {
+    const fs = [...(e.dataTransfer.files || [])].filter(f => /^image\//.test(f.type));
+    if (!fs.length) return;
+    e.preventDefault();
+    const bn = e.target.closest && e.target.closest('.bd-blk.k-box');
+    if (bn) { const it = e.target.closest('[data-bid]'); addBoxImages(get(bn.dataset.id), fs, it && it.dataset.bid); return; }
+    addImages(fs, toWorld(e.clientX, e.clientY));
+  });
+  // вставка, когда ничего не правят: картинка — картинкой у курсора, текст — надписью
+  document.addEventListener('paste', e => {
+    if (!isOpen()) return;
+    const t = e.target, typing = t && t.closest && t.closest('input, textarea, [contenteditable=true], [contenteditable=plaintext-only]');
+    if (typing) return;
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const fs = [...(cd.files || [])].filter(f => /^image\//.test(f.type));
+    const at = cursor.on ? { x: cursor.x, y: cursor.y } : (() => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); })();
+    if (fs.length) { e.preventDefault(); addImages(fs, at); return; }
+    const txt = (cd.getData('text/plain') || '').trim();
+    if (txt && newOk()) { e.preventDefault(); const h = cd.getData('text/html'); const el = newText(at.x, at.y, h ? cleanRich(h) : esc(txt).replace(/\n/g, '<br>')); if (el) select(el.id); }
+  });
+
+  // ── лист: меню куска, перестановка, добавление
+  function bxMenu(box, bid, btn) {
+    const bl = box.blocks || [], i = bl.findIndex(b => b.id === bid), b = bl[i];
+    if (!b) return;
+    const prevImg = i > 0 && bl[i - 1].k === 'img';
+    const items = b.k === 'img'
+      ? [...(prevImg ? [{ m: 'row', t: b.row ? 'на отдельную строку' : 'рядом с предыдущей картинкой', on: !!b.row }] : []), { m: 'open', t: 'открыть в полный размер' }, { m: 'swap', t: 'заменить картинку' }]
+      : Object.keys(BX_KINDS).map(k => ({ m: 'k:' + k, t: BX_KINDS[k], on: b.k === k }));
+    items.push('-', { m: 'up', t: 'выше' }, { m: 'down', t: 'ниже' }, '-', { m: 'del', t: 'убрать из листа', danger: true });
+    pop(btn, menu(items), m => {
+      hidePop();
+      const v = m.dataset.m, cur = get(box.id), list = (cur.blocks || []).slice(), j = list.findIndex(x => x.id === bid);
+      if (j < 0) return;
+      if (v.startsWith('k:')) list[j] = Object.assign({}, list[j], { k: v.slice(2) });
+      if (v === 'row') list[j] = Object.assign({}, list[j], { row: list[j].row ? 0 : 1 });
+      if (v === 'up' && j > 0) list.splice(j - 1, 0, list.splice(j, 1)[0]);
+      if (v === 'down' && j < list.length - 1) list.splice(j + 1, 0, list.splice(j, 1)[0]);
+      if (v === 'del') list.splice(j, 1);
+      if (v === 'open') { window.open(list[j].src, '_blank', 'noopener'); return; }
+      if (v === 'swap') { pickFiles(fs => upImage(fs[0]).then(r => { if (!r) { toast('Картинка не загрузилась'); return; } const c2 = get(box.id); act(() => patch(box.id, { blocks: (c2.blocks || []).map(x => x.id === bid ? Object.assign({}, x, { src: r.src, ar: Math.round(r.ar * 1e4) / 1e4 }) : x) })); })); return; }
+      act(() => patch(box.id, { blocks: list }));
+    });
+  }
+  function bxAdd(box, k) {
+    if (k === 'img') { pickFiles(fs => addBoxImages(box, fs)); return; }
+    const nb = { id: uid('b'), k, html: '' };
+    act(() => patch(box.id, { blocks: (get(box.id).blocks || []).concat(nb) }));
+    setTimeout(() => editRich($('[data-bid="' + nb.id + '"] .bd-rt', nodes.get(box.id)), true), 30);
+  }
+
+  // ── панель начертания: над надписью или куском листа, который правят, и над выбранной надписью
+  const fbar = document.createElement('div');
+  fbar.className = 'bd-fbar'; fbar.hidden = true; fbar.setAttribute('role', 'toolbar'); fbar.setAttribute('aria-label', 'начертание, цвет и размер');
+  root.appendChild(fbar);
+  const FB_I = {
+    b: '<b>Ж</b>', i: '<i>К</i>', u: '<u>Ч</u>', s: '<s>З</s>',
+    al: v => '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="' + ({ left: 'M2.5 4h11M2.5 8h7M2.5 12h9', center: 'M2.5 4h11M4.5 8h7M3.5 12h9', right: 'M2.5 4h11M6.5 8h7M4.5 12h9' }[v]) + '" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>'
+  };
+  function fbarCtx() {
+    const ae = document.activeElement, r = ae && ae.closest && ae.closest('#board .bd-layer [data-rt]');
+    if (r) { const host = get(r.closest('[data-id]').dataset.id); return host ? { edit: r, e: host, bid: r.dataset.rt === 'b' ? r.closest('[data-bid]').dataset.bid : '' } : null; }
+    const one = sel.size === 1 ? get([...sel][0]) : null;
+    if (one && one.t === 'text' && !drag) return { e: one };
+    return null;
+  }
+  function placeFbar() {
+    const c = fbarCtx();
+    if (!c || (view.z < 0.1 && !c.edit)) { fbar.hidden = true; return; }
+    const n = nodes.get(c.e.id);
+    if (!n) { fbar.hidden = true; return; }
+    const sig = (c.edit ? 'E' : 'S') + c.e.t + (c.bid ? (c.e.blocks || []).find(b => b.id === c.bid).k : '');
+    if (fbar.dataset.sig !== sig) {
+      const kinds = c.bid ? '<span class="bd-fb-g">' + Object.keys(BX_KINDS).map(k => '<button type="button" data-fb="kind" data-v="' + k + '">' + BX_KINDS[k] + '</button>').join('') + '</span>' : '';
+      const marks = '<span class="bd-fb-g">' + ['b', 'i', 'u', 's'].map(k => '<button type="button" class="bd-fb-ico" data-fb="' + k + '" aria-pressed="false" title="' + { b: 'жирный (Ctrl+B)', i: 'курсив (Ctrl+I)', u: 'подчёркнутый (Ctrl+U)', s: 'зачёркнутый' }[k] + '">' + FB_I[k] + '</button>').join('') + '</span>';
+      const size = '<span class="bd-fb-g"><button type="button" class="bd-fb-size" data-fb="size" title="размер" aria-haspopup="menu"><span class="bd-fb-sz">24</span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="m2.5 4 2.5 2.5L7.5 4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>' +
+        '<button type="button" class="bd-fb-col" data-fb="color" title="цвет" aria-haspopup="menu"><i></i></button></span>';
+      const al = c.e.t === 'text' ? '<span class="bd-fb-g">' + ['left', 'center', 'right'].map(v => '<button type="button" class="bd-fb-ico" data-fb="al" data-v="' + v + '" aria-pressed="false" title="' + { left: 'по левому краю', center: 'по центру', right: 'по правому краю' }[v] + '">' + FB_I.al(v) + '</button>').join('') + '</span>' : '';
+      fbar.innerHTML = kinds + marks + size + al;
+      fbar.dataset.sig = sig;
+    }
+    fbar.hidden = false;
+    fbarState(c);
+    const pr = root.getBoundingClientRect(), r = (c.edit && c.bid ? c.edit.closest('[data-bid]') : n).getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    const w = fbar.offsetWidth, h = fbar.offsetHeight;
+    const x = Math.min(pr.width - w - 8, Math.max(8, r.left + r.width / 2 - w / 2 - pr.left));
+    let y = r.top - pr.top - h - 10;
+    if (y < vr.top - pr.top + 6) y = r.bottom - pr.top + 10;
+    fbar.style.left = x + 'px'; fbar.style.top = y + 'px';
+  }
+  function fbarState(c) {
+    c = c || fbarCtx();
+    if (!c || fbar.hidden) return;
+    const q = k => { try { return document.queryCommandState(k); } catch (e) { return false; } };
+    const on = c.edit ? { b: q('bold'), i: q('italic'), u: q('underline'), s: q('strikeThrough') } : {};
+    $$('[data-fb]', fbar).forEach(b => {
+      const k = b.dataset.fb;
+      if (on[k] != null) b.setAttribute('aria-pressed', String(on[k]));
+      if (k === 'al') b.setAttribute('aria-pressed', String((c.e.al || 'left') === b.dataset.v));
+      if (k === 'kind') { const cur = (c.e.blocks || []).find(x => x.id === c.bid); b.setAttribute('aria-pressed', String(!!cur && cur.k === b.dataset.v)); }
+    });
+    // размер и цвет — у текста под курсором, а если не правят — у всей надписи
+    let fs = c.e.fs || 24, col = c.e.co || '';
+    if (c.edit) {
+      const s = getSelection(), nd = s.rangeCount ? s.getRangeAt(0).startContainer : null, el = nd && (nd.nodeType === 1 ? nd : nd.parentElement);
+      if (el && c.edit.contains(el)) { const cs = getComputedStyle(el); fs = Math.round(parseFloat(cs.fontSize)); col = cs.color; }
+    }
+    const sz = $('.bd-fb-sz', fbar); if (sz) sz.textContent = fs;
+    const ci = $('.bd-fb-col i', fbar); if (ci) ci.style.background = col || 'var(--bd-ink)';
+  }
+  fbar.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); }); // фокус остаётся в тексте
+  // команда к выделенному тексту; если не правят — ко всей надписи
+  function richCmd(c, fn) {
+    if (c.edit) { fn(c.edit); saveRich(c.edit); fbarState(c); return; }
+    const t = $('.bd-txt', nodes.get(c.e.id));
+    t.focus();
+    const sl = getSelection(), r = document.createRange(); r.selectNodeContents(t); sl.removeAllRanges(); sl.addRange(r);
+    fn(t); saveRich(t); sl.removeAllRanges(); t.blur(); select(c.e.id);
+  }
+  function wrapFont(el, styleFn) {
+    // размер и «цвет как у текста» — через метку size=7: браузер сам режет выделение по границам тегов
+    document.execCommand('styleWithCSS', false, false);
+    document.execCommand('fontSize', false, '7');
+    $$('font[size="7"]', el).forEach(f => { const s = document.createElement('span'); styleFn(s); while (f.firstChild) s.appendChild(f.firstChild); f.replaceWith(s); });
+  }
+  fbar.addEventListener('click', e => {
+    const b = e.target.closest('[data-fb]'), c = fbarCtx();
+    if (!b || !c) return;
+    const k = b.dataset.fb;
+    if (k === 'b' || k === 'i' || k === 'u' || k === 's') {
+      richCmd(c, () => { document.execCommand('styleWithCSS', false, false); document.execCommand({ b: 'bold', i: 'italic', u: 'underline', s: 'strikeThrough' }[k]); });
+      return;
+    }
+    if (k === 'al') { act(() => patch(c.e.id, { al: b.dataset.v === 'left' ? '' : b.dataset.v })); setTimeout(placeFbar, 0); return; }
+    if (k === 'kind') {
+      saveRich(c.edit);
+      act(() => patch(c.e.id, { blocks: (get(c.e.id).blocks || []).map(x => x.id === c.bid ? Object.assign({}, x, { k: b.dataset.v }) : x) }));
+      setTimeout(() => { const r = $('[data-bid="' + c.bid + '"] .bd-rt', nodes.get(c.e.id)); if (r) editRich(r, true); }, 30);
+      return;
+    }
+    if (k === 'size') {
+      const cur = +$('.bd-fb-sz', fbar).textContent;
+      pop(b, '<div class="bd-fb-sizes" role="menu">' + RT_SIZES.map(v => '<button type="button" role="menuitemradio" aria-checked="' + (v === cur) + '" data-v="' + v + '" style="font-size:' + Math.min(v, 22) + 'px">' + v + '</button>').join('') + '</div>', bb => {
+        hidePop();
+        const px = +bb.dataset.v;
+        if (!c.edit && c.e.t === 'text') { act(() => patch(c.e.id, { fs: px, html: cleanRich(String(get(c.e.id).html || '').replace(/font-size:\s*[\d.]+px;?/g, '')) })); return; }
+        if (c.edit) { c.edit.focus(); richCmd(c, el => wrapFont(el, s => { s.style.fontSize = px + 'px'; })); }
+      }, { noFocus: true });
+      return;
+    }
+    if (k === 'color') {
+      pop(b, '<div class="bd-fb-cols" role="menu">' + RT_COLORS.map(([v, t]) => '<button type="button" role="menuitem" data-v="' + v + '" title="' + t + '" aria-label="' + t + '"><i style="background:' + (v || 'var(--bd-ink)') + '"></i></button>').join('') + '</div>', bb => {
+        hidePop();
+        const v = bb.dataset.v;
+        if (!c.edit && c.e.t === 'text') { act(() => patch(c.e.id, { co: v, html: cleanRich(String(get(c.e.id).html || '').replace(/(^|[;"\s])color:\s*[^;"]+;?/g, '$1')) })); return; }
+        if (c.edit) {
+          c.edit.focus();
+          if (v) richCmd(c, () => { document.execCommand('styleWithCSS', false, true); document.execCommand('foreColor', false, v); document.execCommand('styleWithCSS', false, false); });
+          else richCmd(c, el => { const sl = getSelection(); $$('[style]', el).forEach(x => { if (sl.containsNode(x, true)) x.style.color = ''; }); }); // «как текст» — снять цвет у выделенного
+        }
+      }, { noFocus: true });
+    }
+  });
+
+  // ── Комментарии ──────────────────────────────────────────
+  // Синие флажки поверх доски, всегда одного размера на экране. Издалека — число сообщений (близкие
+  // сливаются в один флажок с суммой, щелчок — приблизиться), вблизи — инициалы того, кто начал ветку.
+  // Флажок привязан к блоку, на котором его поставили, и ездит вместе с ним. Ветка: ответы, «решено».
+  const ME = (() => { try { let k = localStorage.getItem('np-board-me'); if (!k) { k = uid('me'); localStorage.setItem('np-board-me', k); } return k; } catch (e) { return sid; } })();
+  const cmRoots = () => all('cmt').filter(c => !c.re && c.html != null);
+  const cmReplies = id => all('cmt').filter(c => c.re === id).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const initials = nm => (String(nm || '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('') || '?').toUpperCase();
+  const personCol = nm => colorOf('cm:' + String(nm || '').toLowerCase());
+  const av = nm => '<span class="bd-av" style="--pc:' + personCol(nm) + '" aria-hidden="true">' + esc(initials(nm)) + '</span>';
+  function ago(t) {
+    const s = (Date.now() - (t || 0)) / 1000;
+    if (s < 60) return 'только что';
+    if (s < 3600) return Math.floor(s / 60) + ' мин назад';
+    if (s < 86400) return Math.floor(s / 3600) + ' ч назад';
+    const d = new Date(t);
+    return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) + (Date.now() - t > 300 * 864e5 ? ' ' + d.getFullYear() : '');
+  }
+  function videoEmbed(url) {
+    const yt = url.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{6,})/);
+    if (yt) return 'https://www.youtube-nocookie.com/embed/' + yt[1];
+    const vm = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+    if (vm) return 'https://player.vimeo.com/video/' + vm[1];
+    const rt = url.match(/rutube\.ru\/(?:video|play\/embed)\/([\w]+)/);
+    if (rt) return 'https://rutube.ru/play/embed/' + rt[1];
+    return null;
+  }
+  // текст сообщения: ссылки на видео — проигрывателем под текстом
+  function msgHtml(html) {
+    const h = cleanRich(html, { img: true }), d = document.createElement('div');
+    d.innerHTML = h;
+    const vids = [...new Set($$('a', d).map(a => videoEmbed(a.href)).filter(Boolean))];
+    return h + vids.map(v => '<div class="bd-cm-vid"><iframe src="' + esc(v) + '" loading="lazy" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="видео"></iframe></div>').join('');
+  }
+  let cmMode = false, cmOpen = '', cmDraft = null;
+  function setCmMode(on) {
+    if (on && needScript()) on = false;
+    cmMode = on;
+    const b = $('[data-a=cmmode]', root); if (b) b.setAttribute('aria-pressed', String(on));
+    vp.classList.toggle('is-commenting', on);
+    const h = $('.bd-cmhint', root); if (h) h.hidden = !on;
+    if (on && linkMode) setLinkMode(false);
+  }
+  // где флажок: у блока — от его левого верхнего угла, без блока — где поставили
+  function cmPoint(c) {
+    const t = c.on && get(c.on);
+    if (t) {
+      if (folded(t) || (t.t === 'plate' && t.card && folded(get(t.card)))) return null;
+      const n = nodes.get(t.id);
+      if (n && n.isConnected && (n.offsetWidth || n.offsetHeight)) { const b = boxOf(t); if (b) return { x: b.x + (c.dx || 0), y: b.y + (c.dy || 0) }; }
+    }
+    return { x: c.x || 0, y: c.y || 0 };
+  }
+  const pinsEl = document.createElement('div');
+  pinsEl.className = 'bd-pins';
+  vp.appendChild(pinsEl);
+  const PIN = 30;
+  function renderPins() {
+    if (!isOpen()) return;
+    const near = view.z >= 0.45, pts = [];
+    cmRoots().forEach(c => {
+      if (c.done && !prefs.cmDone && c.id !== cmOpen) return;
+      const p = cmPoint(c);
+      if (!p) return;
+      pts.push({ id: c.id, c, sx: view.x + p.x * view.z, sy: view.y + p.y * view.z, n: 1 + cmReplies(c.id).length, wx: p.x, wy: p.y });
+    });
+    if (cmDraft) { const p = cmPoint(cmDraft); if (p) pts.push({ id: '_draft', draft: true, sx: view.x + p.x * view.z, sy: view.y + p.y * view.z, n: 0, wx: p.x, wy: p.y }); }
+    // близкие флажки сливаются (открытый и новый — никогда)
+    const cl = [];
+    pts.forEach(p => {
+      const solo = p.draft || p.id === cmOpen;
+      const k = !solo && cl.find(q => !q.solo && Math.hypot(q.sx - p.sx, q.sy - p.sy) < PIN * 0.9);
+      if (k) { k.items.push(p); k.sx = Math.min(k.sx, p.sx); k.sy = Math.max(k.sy, p.sy); }
+      else cl.push({ items: [p], sx: p.sx, sy: p.sy, solo });
+    });
+    const vr = vp.getBoundingClientRect();
+    let h = '';
+    cl.forEach(q => {
+      if (q.sx < -PIN || q.sy < -PIN || q.sx > vr.width + PIN || q.sy > vr.height + PIN * 2) return;
+      const one = q.items.length === 1 ? q.items[0] : null, sum = q.items.reduce((a, p) => a + p.n, 0);
+      const st = 'transform:translate(' + Math.round(q.sx) + 'px,' + Math.round(q.sy - PIN) + 'px)';
+      if (one && one.draft) { h += '<span class="bd-pin is-draft" style="' + st + '" aria-hidden="true">' + av(myName()) + '</span>'; return; }
+      if (one) {
+        const c = one.c, cls = 'bd-pin' + (c.done ? ' is-done' : '') + (c.id === cmOpen ? ' is-open' : '') + (near ? ' is-near' : '');
+        const lbl = 'комментарий ' + (c.by || '') + ': ' + richText(c.html).slice(0, 60) + (one.n > 1 ? ' — сообщений: ' + one.n : '');
+        h += '<button type="button" class="' + cls + '" data-pin="' + c.id + '" style="' + st + '" aria-label="' + esc(lbl) + '" title="' + esc(lbl) + '">' +
+          (near ? av(c.by) + (one.n > 1 ? '<span class="bd-pin-n">' + one.n + '</span>' : '') : '<span class="bd-pin-c">' + one.n + '</span>') + '</button>';
+      } else {
+        h += '<button type="button" class="bd-pin is-many" data-pins="' + q.items.map(p => p.id).join(',') + '" style="' + st + '" aria-label="комментариев здесь: ' + q.items.length + ', сообщений: ' + sum + ' — приблизить" title="комментариев: ' + q.items.length + ' — щёлкните, чтобы приблизить"><span class="bd-pin-c">' + sum + '</span></button>';
+      }
+    });
+    if (pinsEl.dataset.h !== h) { pinsEl.innerHTML = h; pinsEl.dataset.h = h; }
+    const n = cmRoots().filter(c => !c.done).length, cb = $('[data-a=cmmode] .bd-cm-n', root);
+    if (cb) { cb.hidden = !n; cb.textContent = n; }
+  }
+  // флажки: щелчок — открыть ветку, тянуть — переставить (на другой блок или на поле)
+  let pinDrag = null;
+  pinsEl.addEventListener('pointerdown', e => {
+    const b = e.target.closest('.bd-pin');
+    if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    if (b.dataset.pins) {
+      const ps = b.dataset.pins.split(',').map(id => cmPoint(get(id))).filter(Boolean);
+      const bb = { x: Math.min(...ps.map(p => p.x)), y: Math.min(...ps.map(p => p.y)), w: 0, h: 0 };
+      bb.w = Math.max(...ps.map(p => p.x)) - bb.x; bb.h = Math.max(...ps.map(p => p.y)) - bb.y;
+      const r = vp.getBoundingClientRect(), z = Math.min(1, Math.max(view.z * 2.5, Math.min((r.width - 240) / Math.max(bb.w, 1), (r.height - 240) / Math.max(bb.h, 1))));
+      moveView({ z, x: r.width / 2 - (bb.x + bb.w / 2) * z, y: r.height / 2 - (bb.y + bb.h / 2) * z }, true);
+      return;
+    }
+    if (!b.dataset.pin) return;
+    pinDrag = { id: b.dataset.pin, el: b, sx: e.clientX, sy: e.clientY, moved: false };
+    b.setPointerCapture(e.pointerId);
+  });
+  pinsEl.addEventListener('pointermove', e => {
+    if (!pinDrag) return;
+    if (!pinDrag.moved && Math.hypot(e.clientX - pinDrag.sx, e.clientY - pinDrag.sy) < 4) return;
+    pinDrag.moved = true;
+    const r = vp.getBoundingClientRect();
+    pinDrag.el.style.transform = 'translate(' + Math.round(e.clientX - r.left) + 'px,' + Math.round(e.clientY - r.top - PIN) + 'px)';
+    pinDrag.el.classList.add('is-dragging');
+  });
+  pinsEl.addEventListener('pointerup', e => {
+    const d = pinDrag; pinDrag = null;
+    if (!d) return;
+    if (!d.moved) { openThread(d.id); return; }
+    d.el.style.visibility = 'hidden';
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    d.el.style.visibility = '';
+    act(() => patch(d.id, cmPlace(under, toWorld(e.clientX, e.clientY))));
+  });
+  // к чему привязать флажок в этой точке
+  function cmPlace(under, w) {
+    const h = under && under.closest && under.closest('.bd-plate, .bd-card, .bd-blk, .bd-frame');
+    const t = h && get(h.dataset.id);
+    const o = { x: Math.round(w.x), y: Math.round(w.y), on: '', dx: 0, dy: 0 };
+    if (t) { const b = boxOf(t); if (b) { o.on = t.id; o.dx = Math.round(w.x - b.x); o.dy = Math.round(w.y - b.y); } }
+    return o;
+  }
+  // щелчок, которым ставят флажок, не должен ещё и нажать кнопку под ним (меню карточки и т. п.)
+  let eatClick = false;
+  root.addEventListener('click', e => { if (eatClick) { eatClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  function cmStart(e) {
+    eatClick = true; setTimeout(() => { eatClick = false; }, 600);
+    const w = toWorld(e.clientX, e.clientY);
+    cmDraft = Object.assign({ t: 'cmt' }, cmPlace(e.target, w));
+    setCmMode(false);
+    cmOpen = '';
+    renderPins();
+    showThread();
+  }
+
+  // ── ветка
+  const cpop = document.createElement('div');
+  cpop.className = 'bd-cpop'; cpop.hidden = true; cpop.setAttribute('role', 'dialog'); cpop.setAttribute('aria-label', 'комментарий');
+  root.appendChild(cpop);
+  const CMI = {
+    img: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="6.5" r="1.2" fill="currentColor"/><path d="m3 12 3.5-3.5 2.5 2.5 2-2 2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+    vid: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.8 6v4l3.4-2z" fill="currentColor"/></svg>',
+    send: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M4 7.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    ok: '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    x: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="m3.5 3.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
+  };
+  function openThread(id) {
+    const c = get(id);
+    if (!c) return;
+    cmDraft = null; cmOpen = id;
+    renderPins();
+    showThread();
+  }
+  function closeThread() {
+    if (cpop.hidden) return;
+    const inp = $('.bd-cp-in', cpop);
+    if (cmDraft && inp && richText(inp.innerHTML).trim()) { /* недописанный комментарий не теряем молча */ toast('Комментарий не отправлен', null); }
+    cpop.hidden = true; cmOpen = ''; cmDraft = null;
+    renderPins();
+  }
+  const nameKnown = () => !!(store.ls.get('nizkiy-reader-name') || '').trim();
+  function msgView(m, root0) {
+    const own = m.ak === ME;
+    return '<article class="bd-cm" data-cid="' + m.id + '">' + av(m.by) +
+      '<div class="bd-cm-b"><p class="bd-cm-meta"><b>' + esc(m.by || 'редактор') + '</b><time datetime="' + new Date(m.at || 0).toISOString() + '" title="' + esc(new Date(m.at || 0).toLocaleString('ru-RU')) + '">' + ago(m.at) + '</time>' +
+      (own ? '<button type="button" class="bd-cm-x" data-cm="' + (root0 ? 'delall' : 'del') + '" data-id="' + m.id + '" title="' + (root0 ? 'удалить ветку целиком' : 'удалить сообщение') + '">удалить</button>' : '') + '</p>' +
+      '<div class="bd-cm-t">' + msgHtml(m.html) + '</div></div></article>';
+  }
+  function showThread() {
+    const c = cmDraft || get(cmOpen);
+    if (!c) { cpop.hidden = true; return; }
+    const reps = cmDraft ? [] : cmReplies(c.id);
+    const keep = $('.bd-cp-in', cpop), kept = keep && cpop.dataset.for === (cmOpen || '_draft') ? keep.innerHTML : '';
+    cpop.innerHTML =
+      '<header class="bd-cp-h">' + (cmDraft ? '<span class="bd-cp-t">Новый комментарий</span>' :
+        '<span class="bd-cp-t">' + (reps.length ? (reps.length + 1) + ' ' + plural(reps.length + 1, 'сообщение', 'сообщения', 'сообщений') : 'Комментарий') + '</span>' +
+        '<button type="button" class="bd-cp-b' + (c.done ? ' is-on' : '') + '" data-cm="done" aria-pressed="' + !!c.done + '" title="' + (c.done ? 'снова открыть ветку' : 'решено — флажок спрячется') + '">' + CMI.ok + '<span>' + (c.done ? 'решено' : 'решить') + '</span></button>') +
+        '<button type="button" class="bd-cp-b bd-cp-close" data-cm="close" aria-label="закрыть (Esc)" title="закрыть (Esc)">' + CMI.x + '</button></header>' +
+      (cmDraft ? '' : '<div class="bd-cp-list">' + msgView(c, true) + reps.map(m => msgView(m, false)).join('') + '</div>') +
+      '<div class="bd-cp-new">' +
+        (nameKnown() ? '' : '<label class="bd-cp-name"><span>подпись</span><input type="text" maxlength="40" placeholder="ваше имя" data-cm-name></label>') +
+        '<div class="bd-cp-in bd-rt-c" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + (cmDraft ? 'комментарий' : 'ответ') + '" data-ph="' + (cmDraft ? 'Комментарий…' : 'Ответить…') + '"></div>' +
+        '<div class="bd-cp-tools">' +
+          ['b', 'i', 'u', 's'].map(k => '<button type="button" class="bd-fb-ico" data-cmf="' + k + '" title="' + { b: 'жирный', i: 'курсив', u: 'подчёркнутый', s: 'зачёркнутый' }[k] + '">' + FB_I[k] + '</button>').join('') +
+          '<span class="bd-cp-sep" aria-hidden="true"></span>' +
+          '<button type="button" class="bd-fb-ico" data-cm="img" title="картинка: файл, или вставьте из буфера" aria-label="картинка">' + CMI.img + '</button>' +
+          '<button type="button" class="bd-fb-ico" data-cm="vid" title="видео: ссылка на YouTube, Vimeo или Rutube" aria-label="видео">' + CMI.vid + '</button>' +
+          '<button type="button" class="bd-cp-send" data-cm="send" title="отправить (Enter; новая строка — Shift+Enter)" aria-label="отправить" disabled>' + CMI.send + '</button>' +
+        '</div>' +
+        '<div class="bd-cp-url" hidden><input type="url" placeholder="ссылка на YouTube, Vimeo или Rutube" data-cm-url><button type="button" class="bd-btn" data-cm="vidok"><span class="bd-t">вставить</span></button></div>' +
+      '</div>';
+    cpop.dataset.for = cmOpen || '_draft';
+    cpop.hidden = false;
+    const inp = $('.bd-cp-in', cpop);
+    if (kept) inp.innerHTML = kept;
+    upSend();
+    placeCpop();
+    const ls = $('.bd-cp-list', cpop); if (ls) ls.scrollTop = ls.scrollHeight;
+    setTimeout(() => { const nm = $('[data-cm-name]', cpop); (nm || inp).focus(); }, 0);
+  }
+  function upSend() { const inp = $('.bd-cp-in', cpop), s = $('[data-cm=send]', cpop); if (inp && s) s.disabled = !richText(inp.innerHTML).trim() && !$('img', inp); }
+  function placeCpop() {
+    if (cpop.hidden) return;
+    const c = cmDraft || get(cmOpen), p = c && cmPoint(c);
+    if (!p) { closeThread(); return; }
+    const pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    const sx = vr.left - pr.left + view.x + p.x * view.z, sy = vr.top - pr.top + view.y + p.y * view.z;
+    const w = cpop.offsetWidth, h = cpop.offsetHeight;
+    let x = sx + PIN + 10;
+    if (x + w > pr.width - 10) x = sx - w - 12;
+    x = Math.max(10, Math.min(pr.width - w - 10, x));
+    const y = Math.max(vr.top - pr.top + 10, Math.min(pr.height - h - 10, sy - PIN - 6));
+    cpop.style.left = x + 'px'; cpop.style.top = y + 'px';
+  }
+  async function cmSend() {
+    const inp = $('.bd-cp-in', cpop);
+    if (!inp) return;
+    const nm = $('[data-cm-name]', cpop);
+    if (nm && nm.value.trim()) store.ls.set('nizkiy-reader-name', nm.value.trim());
+    const html = cleanRich(inp.innerHTML, { img: true });
+    if (!richText(html).trim() && !/<img/.test(html)) return;
+    if ($('img[src^="blob:"], img[data-up]', inp)) { toast('Подождите: картинка ещё грузится'); return; }
+    const base = { by: myName(), ak: ME, at: Date.now(), html };
+    if (cmDraft) {
+      const id = uid('m');
+      act(() => create(Object.assign({ id, t: 'cmt', done: 0 }, cmDraft, base, { t: 'cmt' })));
+      cmDraft = null; cmOpen = id;
+    } else act(() => create(Object.assign({ id: uid('m'), t: 'cmt', re: cmOpen }, base)));
+    inp.innerHTML = '';
+    renderPins(); showThread();
+  }
+  async function cmImages(files) {
+    const inp = $('.bd-cp-in', cpop);
+    if (!inp) return;
+    for (const f of [...files].filter(x => /^image\//.test(x.type)).slice(0, 6)) {
+      const tmp = document.createElement('img'); tmp.src = URL.createObjectURL(f); tmp.dataset.up = '1'; tmp.className = 'is-up';
+      inp.appendChild(tmp); upSend();
+      const r = await upImage(f);
+      URL.revokeObjectURL(tmp.src);
+      if (r) { tmp.src = r.src; delete tmp.dataset.up; tmp.className = ''; } else { tmp.remove(); toast('Картинка не загрузилась'); }
+      upSend();
+    }
+  }
+  cpop.addEventListener('mousedown', e => { if (e.target.closest('[data-cmf]')) e.preventDefault(); });
+  cpop.addEventListener('click', e => {
+    const f = e.target.closest('[data-cmf]');
+    if (f) { const inp = $('.bd-cp-in', cpop); inp.focus(); document.execCommand('styleWithCSS', false, false); document.execCommand({ b: 'bold', i: 'italic', u: 'underline', s: 'strikeThrough' }[f.dataset.cmf]); return; }
+    const b = e.target.closest('[data-cm]');
+    if (!b) return;
+    const k = b.dataset.cm;
+    if (k === 'close') closeThread();
+    if (k === 'send') cmSend();
+    if (k === 'img') pickFiles(cmImages);
+    if (k === 'vid') { const u = $('.bd-cp-url', cpop); u.hidden = !u.hidden; if (!u.hidden) $('input', u).focus(); }
+    if (k === 'vidok') cmVideo();
+    if (k === 'done') { const c = get(cmOpen); if (c) { act(() => patch(c.id, { done: c.done ? 0 : 1 })); if (!c.done && !prefs.cmDone) { toast('Ветка решена и спрятана. Показать решённые — «ещё» → «комментарии»', () => undo(), 'Вернуть'); closeThread(); } else showThread(); } }
+    if (k === 'del') { act(() => remove(b.dataset.id)); showThread(); }
+    if (k === 'delall') { const id = b.dataset.id; act(() => { cmReplies(id).forEach(m => remove(m.id)); remove(id); }); closeThread(); toast('Ветка удалена', () => undo(), 'Вернуть'); }
+  });
+  function cmVideo() {
+    const u = $('[data-cm-url]', cpop), v = (u.value || '').trim();
+    if (!v) return;
+    if (!videoEmbed(v)) { toast('Это не похоже на ссылку на YouTube, Vimeo или Rutube'); return; }
+    const inp = $('.bd-cp-in', cpop);
+    inp.insertAdjacentHTML('beforeend', (inp.textContent.trim() ? '<br>' : '') + '<a href="' + esc(v) + '">' + esc(v) + '</a>');
+    u.value = ''; $('.bd-cp-url', cpop).hidden = true; upSend(); inp.focus();
+  }
+  cpop.addEventListener('input', e => { if (e.target.closest('.bd-cp-in')) upSend(); });
+  cpop.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeThread(); return; }
+    if (e.target.matches('[data-cm-url]') && e.key === 'Enter') { e.preventDefault(); cmVideo(); return; }
+    if (e.target.matches('[data-cm-name]') && e.key === 'Enter') { e.preventDefault(); $('.bd-cp-in', cpop).focus(); return; }
+    if (e.target.closest('.bd-cp-in') && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); cmSend(); }
+  });
+  cpop.addEventListener('paste', e => {
+    const inp = e.target.closest('.bd-cp-in');
+    if (!inp) return;
+    const cd = e.clipboardData, fs = [...(cd.files || [])].filter(f => /^image\//.test(f.type));
+    e.preventDefault();
+    if (fs.length) { cmImages(fs); return; }
+    const h = cd.getData('text/html');
+    if (h) document.execCommand('insertHTML', false, cleanRich(h, { img: true }));
+    else document.execCommand('insertText', false, cd.getData('text/plain'));
+  });
+  cpop.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
+  // привязанный к удаляемому блоку флажок остаётся там, где был
+  function cmDetach(id) {
+    cmRoots().forEach(c => { if (c.on === id) { const p = cmPoint(c); patch(c.id, { on: '', x: Math.round(p ? p.x : c.x || 0), y: Math.round(p ? p.y : c.y || 0) }); } });
+  }
+  // список всех веток — в боковой панели
+  function renderCmts() {
+    const list = cmRoots().slice().sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (b.at || 0) - (a.at || 0));
+    const open = list.filter(c => !c.done).length;
+    side.innerHTML = sideHead('Комментарии') +
+      '<p class="bd-side-note">' + (list.length ? 'Открытых: ' + open + (list.length > open ? ', решённых: ' + (list.length - open) : '') + '. Щелчок — к флажку на доске.' : 'Комментариев пока нет.') + ' Оставить новый — кнопка «комментарий» или клавиша C, потом щелчок по месту на доске.</p>' +
+      '<label class="bd-cm-showdone"><input type="checkbox" data-cm-sd' + (prefs.cmDone ? ' checked' : '') + '> показывать решённые на доске</label>' +
+      '<ul class="bd-cmlist">' + list.map(c => {
+        const n = 1 + cmReplies(c.id).length, t = get(c.on);
+        const where = t ? (t.t === 'card' ? 'сцена «' + (t.title || 'без названия') + '»' : t.t === 'frame' ? 'эпизод «' + (t.title || '') + '»' : t.t === 'text' ? 'надпись' : t.t === 'img' ? 'картинка' : t.t === 'box' ? 'лист' : 'плашка') : 'на поле';
+        return '<li><button type="button" class="bd-cmrow' + (c.done ? ' is-done' : '') + '" data-a="cmgo" data-id="' + c.id + '">' + av(c.by) +
+          '<span class="bd-cmrow-b"><span class="bd-cmrow-m"><b>' + esc(c.by || 'редактор') + '</b> · ' + ago(c.at) + (c.done ? ' · решено' : '') + '</span><span class="bd-cmrow-t">' + esc(richText(c.html).slice(0, 120) || 'картинка') + '</span>' +
+          '<span class="bd-cmrow-w">' + esc(where) + (n > 1 ? ' · ' + n + ' ' + plural(n, 'сообщение', 'сообщения', 'сообщений') : '') + '</span></span></button></li>';
+      }).join('') + '</ul>';
+  }
+  function cmGo(id) {
+    const c = get(id), p = c && cmPoint(c);
+    if (!p) { const t = get(c && c.on); if (t && t.t === 'card' && folded(t)) foldFrame(get(t.frame), false); setTimeout(() => cmGo(id), 90); return; }
+    if (c.done && !prefs.cmDone) { prefs.cmDone = true; savePrefs(); }
+    const r = vp.getBoundingClientRect(), z = Math.max(view.z, 0.7);
+    moveView({ z, x: r.width * 0.42 - p.x * z, y: r.height * 0.45 - p.y * z }, true);
+    setTimeout(() => openThread(id), 340);
+  }
+
   // ── Мышь и пальцы ────────────────────────────────────────
   let drag = null, linkMode = false;
   const dragIds = new Set();
@@ -2812,7 +3639,7 @@
   function setLinkMode(on) { linkMode = on; $('[data-a=linkmode]', root).setAttribute('aria-pressed', String(on)); vp.classList.toggle('is-linking', on); const h = $('.bd-modehint', root); if (h) h.hidden = !on; }
   function hostAt(cx, cy, except) {
     const n = document.elementFromPoint(cx, cy);
-    const h = n && n.closest('.bd-plate, .bd-card');
+    const h = n && n.closest('.bd-plate, .bd-card, .bd-blk');
     return h && h.dataset.id !== except ? h : null;
   }
   // двигать доску: средней кнопкой (колёсиком) или с зажатым пробелом; левой по пустому — рамка выделения
@@ -2847,6 +3674,8 @@
     }
     const t = e.target;
     if (linkFrom && e.button === 0) { e.preventDefault(); linkPick(e); return; }
+    if (cmMode && e.button === 0) { e.preventDefault(); cmStart(e); return; }
+    if (!cpop.hidden) closeThread();
     const w = toWorld(e.clientX, e.clientY);
     const wk = t.closest && t.closest('[data-whisk]');
     if (wk) {
@@ -2859,15 +3688,33 @@
     const tg = t.closest('.bd-tag');
     if (tg && !t.closest('.bd-tag-x')) { tg.classList.add('is-pressed'); drag = { kind: 'tag', name: tg.dataset.tag, from: tg.closest('.bd-card').dataset.id, el: tg, ox: e.clientX, oy: e.clientY, moved: false }; e.preventDefault(); vp.setPointerCapture(e.pointerId); return; }
     // поле в шапке карточки или рамки, ещё не в правке: потянули — двигаем карточку, щёлкнули — правим текст
+    // надпись или кусок листа, который уже правят, — курсор и выделение как в редакторе
+    const rt = t.closest('[data-rt]');
+    if (rt && document.activeElement === rt) return;
+    const blkN = t.closest('.bd-blk'), rtPend = rt && blkN && sel.size === 1 && sel.has(blkN.dataset.id) ? rt : null;
     const hf = t.closest('.bd-card-h [data-f], .bd-meta [data-f], .bd-frame-h [data-f]');
     const pendingField = hf && document.activeElement !== hf ? hf : null;
     if (!pendingField && t.closest('[data-f], button, input, label, .bd-pop')) return;
     const pl = t.closest('.bd-plate');
     if (pl && !pl.classList.contains('is-free') && !t.closest('[data-grip], [data-dot]') && !linkMode) { select(pl.dataset.id, e.shiftKey); return; }
-    const dot = t.closest('[data-dot]'), host = t.closest('.bd-plate, .bd-card, .bd-frame');
+    const dot = t.closest('[data-dot]'), host = t.closest('.bd-plate, .bd-card, .bd-blk, .bd-frame');
     if (dot || (linkMode && host && !host.classList.contains('bd-frame'))) {
-      const from = (dot || t).closest('.bd-plate, .bd-card');
+      const from = (dot || t).closest('.bd-plate, .bd-card, .bd-blk');
       drag = { kind: 'link', from: from.dataset.id };
+    } else if (t.closest('[data-bres]')) {
+      const bn = t.closest('.bd-blk'), e0 = get(bn.dataset.id);
+      select(e0.id);
+      drag = { kind: 'bres', id: e0.id, w0: bn.offsetWidth, sx: w.x, start: clone(e0) };
+    } else if (t.closest('[data-bgrip]')) {
+      const bn = t.closest('.bd-blk'), it = t.closest('[data-bid]');
+      drag = { kind: 'bxi', id: bn.dataset.id, bid: it.dataset.bid, el: it };
+      it.classList.add('is-dragging');
+    } else if (host && host.classList.contains('bd-blk')) {
+      const b0 = get(host.dataset.id);
+      if (!sel.has(b0.id)) select(b0.id, e.shiftKey);
+      const ids = [...sel].filter(id => { const x = get(id); return x && (x.t === 'card' || isBlk(x) || (x.t === 'plate' && !x.card)); });
+      drag = { kind: 'move', ids, sx: w.x, sy: w.y, start: ids.map(id => { const x = get(id), bb = x.t === 'card' ? boxOf(x) : null; return { id, x: bb ? bb.x : (x.x || 0), y: bb ? bb.y : (x.y || 0), dx0: x.x || 0, dy0: x.y || 0, fr: x.frame || '' }; }) };
+      ids.forEach(id => { dragIds.add(id); const nn = nodes.get(id); if (nn) nn.classList.add('is-lifted'); });
     } else if (t.closest('[data-grip]')) {
       const pn = t.closest('.bd-plate'), p = get(pn.dataset.id);
       const r = pn.getBoundingClientRect();
@@ -2911,7 +3758,7 @@
       vp.classList.add('is-panning');
     }
     drag.moved = false;
-    drag.field = pendingField;
+    drag.field = pendingField || rtPend;
     drag.cx = e.clientX; drag.cy = e.clientY;
     e.preventDefault(); // не выделять текст, пока тянем
     vp.setPointerCapture(e.pointerId);
@@ -2981,7 +3828,7 @@
       const x = Math.min(drag.sx, w.x), y = Math.min(drag.sy, w.y), mw = Math.abs(w.x - drag.sx), mh = Math.abs(w.y - drag.sy);
       guideEl.innerHTML = '<i class="bd-marquee" style="left:' + x + 'px;top:' + y + 'px;width:' + mw + 'px;height:' + mh + 'px"></i>';
       sel.clear(); drag.base.forEach(id => sel.add(id));
-      [...all('card'), ...all('plate').filter(p => !p.card)].forEach(el => { const bb = boxOf(el); if (bb && bb.x < x + mw && bb.x + bb.w > x && bb.y < y + mh && bb.y + bb.h > y) sel.add(el.id); });
+      [...all('card'), ...all('plate').filter(p => !p.card), ...[...els.values()].filter(isBlk)].forEach(el => { const bb = boxOf(el); if (bb && bb.x < x + mw && bb.x + bb.w > x && bb.y < y + mh && bb.y + bb.h > y) sel.add(el.id); });
       cancelAnimationFrame(moveQ); moveQ = requestAnimationFrame(() => changed(true));
       return;
     }
@@ -3001,6 +3848,22 @@
       drag.ghost.style.visibility = '';
       const card = n && n.closest('.bd-card');
       if (card) card.classList.add('is-target');
+      return;
+    }
+    if (drag.kind === 'bres') {
+      const x = get(drag.id), min = x.t === 'img' ? 40 : x.t === 'text' ? 60 : 220;
+      els.set(drag.id, Object.assign({}, x, { w: Math.max(min, Math.round(drag.w0 + w.x - drag.sx)) }));
+      cancelAnimationFrame(moveQ); moveQ = requestAnimationFrame(render);
+      return;
+    }
+    if (drag.kind === 'bxi') {
+      // куда встанет кусок листа — черта перед ним
+      const bn = nodes.get(drag.id), items = $$('[data-bid]', bn).filter(x => x !== drag.el);
+      const i = items.findIndex(x => { const r = x.getBoundingClientRect(); return e.clientY < r.top + r.height / 2 || (e.clientY <= r.bottom && e.clientX < r.left + r.width / 2 && r.width < bn.getBoundingClientRect().width * 0.8); });
+      drag.to = i < 0 ? items.length : i;
+      $$('.is-drop', bn).forEach(x => x.classList.remove('is-drop'));
+      bn.classList.toggle('is-drop-end', drag.to === items.length);
+      if (items[drag.to]) items[drag.to].classList.add('is-drop');
       return;
     }
     if (drag.kind === 'resize') {
@@ -3113,6 +3976,26 @@
       });
       return;
     }
+    if (d.kind === 'bres') {
+      const cur = els.get(d.id);
+      els.set(d.id, d.start);
+      if (d.moved && cur) act(() => patch(d.id, { w: cur.w }));
+      else changed(true);
+      return;
+    }
+    if (d.kind === 'bxi') {
+      const bn = nodes.get(d.id);
+      d.el.classList.remove('is-dragging');
+      if (bn) { $$('.is-drop', bn).forEach(x => x.classList.remove('is-drop')); bn.classList.remove('is-drop-end'); }
+      if (!d.moved || d.to == null) return;
+      const box = get(d.id), list = (box.blocks || []).slice(), j = list.findIndex(b => b.id === d.bid);
+      if (j < 0) return;
+      const [it] = list.splice(j, 1);
+      list.splice(d.to, 0, Object.assign({}, it, { row: 0 }));
+      motion.flip = true;
+      act(() => patch(box.id, { blocks: list }));
+      return;
+    }
     if (d.kind === 'resize') {
       const f = els.get(d.id);
       act(() => patch(d.id, { w: f.w, h: f.h }));
@@ -3172,7 +4055,7 @@
     const un = document.elementFromPoint(e.clientX, e.clientY);
     if (un && un.closest && un.closest('[data-whisk], .bd-tag, .bd-selbar')) return; // у усов свой двойной щелчок
     const under = document.elementFromPoint(e.clientX, e.clientY);
-    if (!under || under.closest('.bd-card, .bd-plate, [data-f], button, .bd-frame-h, .bd-l')) return;
+    if (!under || under.closest('.bd-card, .bd-plate, .bd-blk, .bd-pins, [data-f], button, .bd-frame-h, .bd-l')) return;
     const w = toWorld(e.clientX, e.clientY);
     const c = act(() => newCard(w.x - CARD_W / 2, w.y - 20));
     focusField(c.id, 'title');
@@ -3183,15 +4066,27 @@
     sl.removeAllRanges();
     if (rng && t.contains(rng.startContainer)) sl.addRange(rng); else { const r = document.createRange(); r.selectNodeContents(t); sl.addRange(r); }
   }
+  // двойной щелчок по надписи или листу — правка с курсором в месте щелчка
+  vp.addEventListener('dblclick', e => {
+    const u = document.elementFromPoint(e.clientX, e.clientY), bn = u && u.closest && u.closest('.bd-blk');
+    if (!bn) return;
+    const r = u.closest('[data-rt]') || (bn.classList.contains('k-text') ? $('.bd-txt', bn) : null);
+    if (r && document.activeElement !== r) { e.preventDefault(); select(bn.dataset.id); editRich(r, true, e.clientX, e.clientY); }
+    else if (bn.classList.contains('k-img')) { const im = get(bn.dataset.id); if (im && im.src) window.open(im.src, '_blank', 'noopener'); }
+  });
   vp.addEventListener('dblclick', e => { const u = document.elementFromPoint(e.clientX, e.clientY), t = u && u.closest && u.closest('.bd-card .bd-title'); if (t && document.activeElement !== t) { e.preventDefault(); editTitle(t, e.clientX, e.clientY); } });
   layer.addEventListener('contextmenu', e => {
     const t = e.target.closest('.bd-card .bd-title'); if (!t) return;
     e.preventDefault(); const c = get(t.closest('.bd-card').dataset.id); if (c) { select(c.id); cardMenu(c, t, true); }
   });
   function addAct(a, b) {
+    const center = () => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); };
     if (a === 'frame') { const f = act(() => newFrame('', 'Новый эпизод')); centerOn(f, Math.min(view.z, 0.7)); frameMenu(f, b); }
     if (a === 'card') { const p = center(); const c = act(() => newCard(p.x - CARD_W / 2, p.y)); focusField(c.id, 'title'); }
     if (a === 'note') { const p = center(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(p.x - 110), y: Math.round(p.y) })); focusField(n.id, 'text'); }
+    if (a === 'text') { const p = center(); newText(p.x - 60 / view.z, p.y); }
+    if (a === 'box') { const p = center(); newBox(p.x - 190 / Math.max(view.z, 0.25), p.y); }
+    if (a === 'img') { if (needScript()) return; const p = center(); pickFiles(fs => addImages(fs, { x: p.x - 160 / view.z, y: p.y })); }
   }
   function focusField(id, f) { setTimeout(() => { const n = nodes.get(id), el = n && $('[data-f=' + f + ']', n); if (el) { if (el.closest('.bd-meta')) n.classList.add('show-meta'); if (el.matches('.bd-card .bd-title')) editTitle(el); else el.focus(); } }, 50); }
   // клики по кнопкам на доске
@@ -3212,13 +4107,17 @@
     const center = () => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); };
     if (a === 'close') close();
     if (a === 'addmenu') {
-      pop(b, menu([{ m: 'card', t: 'сцену', d: 'карточка сцены · N' }, { m: 'note', t: 'заметку', d: 'плашка на поле, не в сцене · T' }, { m: 'frame', t: 'эпизод', d: 'рамка для сцен · F' }]), m => {
+      pop(b, menu([{ m: 'card', t: 'сцену', d: 'карточка сцены · N' }, { m: 'note', t: 'заметку', d: 'плашка на поле, не в сцене · T' }, { m: 'frame', t: 'эпизод', d: 'рамка для сцен · F' }, '-',
+        { m: 'text', t: 'надпись', d: 'текст в любом месте поля · W' }, { m: 'img', t: 'картинку', d: 'с компьютера; или перетащите файл, или вставьте из буфера · I' }, { m: 'box', t: 'лист', d: 'заголовки, текст и картинки одним блоком · B' }]), m => {
         hidePop(); addAct(m.dataset.m, b);
       });
       return;
     }
     if (a === 'frame' || a === 'card' || a === 'note') { addAct(a, b); return; }
     if (a === 'linkmode') setLinkMode(!linkMode);
+    if (a === 'cmmode') setCmMode(!cmMode);
+    if (a === 'bxadd' && el) { bxAdd(el, b.dataset.k); return; }
+    if (a === 'bxmenu' && el) { bxMenu(el, b.closest('[data-bid]').dataset.bid, b); return; }
     if (a === 'laneed') { const fr = get(b.closest('[data-id]').dataset.id); if (fr) actsEditor(fr, b, +b.dataset.i); return; }
     if (a === 'sidetab') { openSide(b.dataset.p); return; }
     if (a === 'guns') { if (!side.hidden && side.dataset.panel === 'guns') closeSide(); else openSide('guns'); }
@@ -3237,7 +4136,7 @@
       const r = vp.getBoundingClientRect();
       zoomTo(r.left + r.width / 2, r.top + r.height / 2, zoomStep(camTarget || view.z, a === 'zin' ? 1 : -1), true);
     }
-    if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
+    if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card), ...[...els.values()].filter(isBlk)]), 1.2, !e.detail ? false : true);
     if (!el) return;
     if (a === 'pdone' && el.t === 'plate') { act(() => patch(el.id, { done: !el.done })); return; }
     if (a === 'qconv' && el.t === 'plate') { act(() => patch(el.id, { k: 'desc', ask: null })); toast('Ответ стал описанием. Вопрос можно вернуть: Ctrl+Z', () => undo()); return; }
@@ -3290,7 +4189,8 @@
     const typing = e.target.closest && e.target.closest('input, textarea, [contenteditable=true], [contenteditable=plaintext-only]');
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) { e.preventDefault(); redo(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA' && !typing) { e.preventDefault(); sel.clear(); [...all('card'), ...all('plate').filter(p => !p.card)].forEach(x => sel.add(x.id)); changed(true); return; }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA' && !typing) { e.preventDefault(); sel.clear(); [...all('card'), ...all('plate').filter(p => !p.card), ...[...els.values()].filter(isBlk)].forEach(x => sel.add(x.id)); changed(true); return; }
+    if (e.key === 'Escape' && (cmMode || !cpop.hidden)) { setCmMode(false); closeThread(); return; }
     if (e.key === 'Escape') { if (!tipEl.hidden && e.target.closest && e.target.closest('[data-f]')) tipHide(); if (!popEl.hidden) hidePop(); else if (linkFrom) { linkFrom = null; vp.classList.remove('is-linkfrom'); toast('Связь отменена'); } else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -3299,10 +4199,14 @@
     else if (k === 't' || k === 'е') { e.preventDefault(); const w = at(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(w.x - 110), y: Math.round(w.y - 20) })); focusField(n.id, 'text'); }
     else if (k === 'f' || k === 'а') { e.preventDefault(); addAct('frame', $('[data-a=addmenu]', root)); }
     else if (k === 'l' || k === 'д') setLinkMode(!linkMode);
+    else if (k === 'w' || k === 'ц') { e.preventDefault(); const w = at(); newText(w.x, w.y - 14 / view.z); }
+    else if (k === 'b' || k === 'и') { e.preventDefault(); const w = at(); newBox(w.x, w.y); }
+    else if (k === 'i' || k === 'ш') { e.preventDefault(); if (!needScript()) { const w = at(); pickFiles(fs => addImages(fs, w)); } }
+    else if (k === 'c' || k === 'с') { e.preventDefault(); setCmMode(!cmMode); }
     else if (k === 'g' || k === 'п') $('[data-a=guns]', root).click();
     else if (k === 'h' || k === 'р') $('[data-a=coach]', root).click();
     else if (k === '/' || k === '.') { e.preventDefault(); searchIn.focus(); }
-    else if (k === '0') fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card)]));
+    else if (k === '0') fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card), ...[...els.values()].filter(isBlk)]));
     else if (k === '+' || k === '=') $('[data-a=zin]', root).click();
     else if (k === '-') $('[data-a=zout]', root).click();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); deleteIds([...sel]); }
