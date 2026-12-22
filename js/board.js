@@ -232,7 +232,7 @@
   root.innerHTML =
     '<header class="bd-top">' +
       '<button type="button" class="bd-btn bd-back" data-a="close" title="к тексту (Ctrl+Shift+B)">' + I.text + '<span class="bd-t">к тексту</span></button>' +
-      '<div class="bd-work"></div>' +
+      '<button type="button" class="bd-work" data-a="eplist" aria-haspopup="menu" title="эпизоды на доске: перейти, свернуть, развернуть"><span class="bd-work-t"></span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       '<div class="bd-tools" role="toolbar" aria-label="инструменты доски">' +
         '<button type="button" class="bd-btn bd-ur" data-a="undo" title="отменить последнее действие (Ctrl+Z)" aria-label="отменить" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5h6.7a3.5 3.5 0 0 1 0 7H7"/></svg></button>' +
         '<button type="button" class="bd-btn bd-ur" data-a="redo" title="вернуть отменённое (Ctrl+Y)" aria-label="вернуть" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.2 6.5H6.5a3.5 3.5 0 0 0 0 7H9"/></svg></button>' +
@@ -301,7 +301,7 @@
   // границы доски — по содержимому с запасом: увести её в пустоту нельзя, а растёт она вместе с содержимым
   let cbox = null;
   function contentBox() {
-    const rs = [...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card || !get(p.card))].map(e => nodeRect(e.id)).filter(Boolean);
+    const rs = [...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card || !get(p.card))].map(e => nodeRect(e.id)).filter(Boolean);
     if (!rs.length) return null;
     const x0 = Math.min(...rs.map(r => r.x)), y0 = Math.min(...rs.map(r => r.y)), x1 = Math.max(...rs.map(r => r.x + r.w)), y1 = Math.max(...rs.map(r => r.y + r.h));
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -330,7 +330,7 @@
     viewT = setTimeout(() => { try { localStorage.setItem(VKEY, JSON.stringify(view)); } catch (e) {} }, 300);
     drawMini();
     if (!tipEl.hidden) tipPlace();
-    if (!ctb.hidden) { const c = ctbCard(); if (c) placeCtb(c); }
+    if (!ctb.hidden) { const c = ctbCard(); if (c) placeCtb(c, true); } // при движении камеры сторона панели не меняется
   }
   // рамка по данным и по своим карточкам (кроме тех, что сейчас переносят)
   function frameRect(f, skip) {
@@ -339,7 +339,7 @@
     const head = frameHead(f);
     cardsIn(f.id).forEach(c => {
       if (skip && skip.has(c.id)) return;
-      const n = nodes.get(c.id), h = n ? n.offsetHeight : 160, w = n ? n.offsetWidth : (c.w || CARD_W);
+      const n = nodes.get(c.id), h = n && n.offsetHeight ? n.offsetHeight : 160, w = n && n.offsetWidth ? n.offsetWidth : (c.w || CARD_W);
       x0 = Math.min(x0, (c.x || 0) - 36); y0 = Math.min(y0, (c.y || 0) - head - 20);
       x1 = Math.max(x1, (c.x || 0) + w + 36); y1 = Math.max(y1, (c.y || 0) + h + 36);
     });
@@ -348,7 +348,7 @@
   // куда попала карточка: в рамку под ней; рядом со своей прежней — остаётся в ней, рамка дорастёт
   function frameFor(c, h, prev, skip) {
     const w = c.w || CARD_W, cx = (c.x || 0) + w / 2, cy = (c.y || 0) + Math.min(h, 120) / 2;
-    const hit = framesSorted().reverse().find(f => { if (skip.has(f.id)) return false; const r = frameRect(f, skip); return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h; });
+    const hit = framesSorted().reverse().find(f => { if (skip.has(f.id) || f.fold) return false; const r = frameRect(f, skip); return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h; });
     if (hit) return hit;
     const pf = get(prev);
     if (pf && !skip.has(pf.id)) {
@@ -422,6 +422,66 @@
       });
     }));
     toast(moved ? 'Выровнено: между карточками в ряду одинаковый отступ' : 'Уже ровно');
+  }
+  // Длинный эпизод — не лента в одну строку, а ряды: по актам (если сцены разнесены по актам), внутри
+  // акта — по ширине, при которой на экране целиком читаются названия. Ряды выравниваются по длине:
+  // 20 сцен — четыре ряда по пять, а не три по шесть и огрызок. Порядок сцен — как читают.
+  const ROW_GX = 44, ROW_GY = 48;
+  function rowLayout(f) {
+    const cs = cardsIn(f.id);
+    if (!cs.length) return 0;
+    const r = vp.getBoundingClientRect(), vw = r.width || innerWidth, vh = r.height || innerHeight;
+    const nA = actsOf(f).length, useActs = cs.some(c => actNo(c, nA) > 1);
+    const groups = [];
+    cs.forEach(c => { const k = useActs ? actNo(c, nA) : 1; let g = groups.find(g => g.k === k); if (!g) groups.push(g = { k, cs: [] }); g.cs.push(c); });
+    groups.sort((a, b) => a.k - b.k);
+    // сколько карточек в ряду: столько, чтобы рамка целиком влезла в окно крупнее всего
+    const hs = cs.map(c => { const n = nodes.get(c.id); return n ? n.offsetHeight : 160; }), avgH = hs.reduce((a, b) => a + b, 0) / hs.length;
+    let K = vw < 700 ? 1 : 3, bestZ = 0;
+    for (let k = vw < 700 ? 1 : 3; k <= 10; k++) {
+      const rows = groups.reduce((a, g) => a + Math.ceil(g.cs.length / k), 0), per = Math.min(k, Math.max(...groups.map(g => Math.ceil(g.cs.length / Math.ceil(g.cs.length / k)))));
+      const W = per * (CARD_W + ROW_GX) + 72, H = frameHead(f) + 56 + rows * (avgH + ROW_GY) + (groups.length - 1) * 32;
+      const z = Math.min((vw - 120) / W, (vh - 120) / H);
+      if (z > bestZ + 0.01) { bestZ = z; K = k; }
+    }
+    const x0 = (f.x || 0) + 36;
+    let y = (f.y || 0) + frameHead(f) + 20, maxR = x0, moved = 0;
+    groups.forEach((g, gi) => {
+      if (gi) y += 32; // между актами — шире, чем между рядами одного акта
+      const rows = Math.ceil(g.cs.length / K), per = Math.ceil(g.cs.length / rows);
+      for (let i = 0; i < g.cs.length; i += per) {
+        let x = x0, rowH = 0;
+        g.cs.slice(i, i + per).forEach(c => {
+          const n = nodes.get(c.id), w = n ? n.offsetWidth : (c.w || CARD_W), h = n ? n.offsetHeight : 160;
+          if ((c.x || 0) !== x || (c.y || 0) !== y) { patch(c.id, { x, y }); moved++; }
+          x += w + ROW_GX; rowH = Math.max(rowH, h);
+        });
+        maxR = Math.max(maxR, x - ROW_GX);
+        y += rowH + ROW_GY;
+      }
+    });
+    patch(f.id, { w: Math.max(1200, maxR - (f.x || 0) + 36), h: y - ROW_GY - (f.y || 0) + 36 });
+    return moved;
+  }
+  // Свернуть рамку в полоску (шапка и мгла) и развернуть обратно. Рамки ниже подъезжают на освободившееся
+  // место и отъезжают при развороте — ровно на разницу высот, все вместе, без перетасовки
+  function foldFrame(f, on) {
+    if (!f || !!f.fold === on) return;
+    const n = nodes.get(f.id);
+    if (!n) return;
+    const fullH = on ? n.offsetHeight : (f.foldH || 600), shortH = on ? frameHead(f) + 46 : n.offsetHeight;
+    const dy = on ? shortH - fullH : fullH - shortH, top = n.offsetTop, x0 = n.offsetLeft, x1 = x0 + n.offsetWidth;
+    if (on) sel.forEach(id => { const c = get(id); if (c && c.frame === f.id) sel.delete(id); });
+    act(() => {
+      patch(f.id, on ? { fold: true, foldH: fullH } : { fold: false });
+      all('frame').forEach(o => {
+        if (o.id === f.id) return;
+        const on2 = nodes.get(o.id); if (!on2) return;
+        if (on2.offsetTop <= top || on2.offsetLeft > x1 || on2.offsetLeft + on2.offsetWidth < x0) return;
+        patch(o.id, { y: (o.y || 0) + dy });
+        cardsIn(o.id).forEach(c => patch(c.id, { y: (c.y || 0) + dy }));
+      });
+    });
   }
   // панель выбранного: сколько выбрано и что с этим сделать
   const selBar = document.createElement('div');
@@ -517,7 +577,17 @@
 
   // ── Порядок сцен и эпизодов ──────────────────────────────
   const framesSorted = () => all('frame').sort((a, b) => (Number(a.ep) || 1e4) - (Number(b.ep) || 1e4) || (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
-  const cardsIn = fid => all('card').filter(c => c.frame === fid).sort((a, b) => (a.x || 0) - (b.x || 0) || (a.y || 0) - (b.y || 0));
+  // порядок сцен в рамке — как читают: ряд за рядом сверху вниз, в ряду слева направо. В ряд попадают
+  // карточки, чей верх не дальше ROW_TOL от верха первой в ряду (небольшой разнобой по высоте — тот же ряд)
+  const ROW_TOL = 120;
+  function readOrder(list) {
+    const byY = list.slice().sort((a, b) => (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0)), rows = [];
+    byY.forEach(c => { const r = rows[rows.length - 1]; if (r && (c.y || 0) - r.y < ROW_TOL) r.cs.push(c); else rows.push({ y: c.y || 0, cs: [c] }); });
+    return rows.flatMap(r => r.cs.sort((a, b) => (a.x || 0) - (b.x || 0)));
+  }
+  const cardsIn = fid => readOrder(all('card').filter(c => c.frame === fid));
+  // карточка в свёрнутой рамке: не рисуется, не входит в обзор, не ловится стрелками
+  const folded = c => { const f = c && c.t === 'card' && c.frame && get(c.frame); return !!(f && f.fold); };
   function platesOf(card) {
     const order = card.order || [];
     return all('plate').filter(p => p.card === card.id).sort((a, b) => { const i = order.indexOf(a.id), j = order.indexOf(b.id); return (i < 0 ? 1e6 : i) - (j < 0 ? 1e6 : j) || (a.u || 0) - (b.u || 0); });
@@ -525,7 +595,7 @@
   // порядковый ключ сцены: эпизод, затем место на доске — для проверки ружей
   function orderKey(card) {
     const f = get(card.frame), fi = framesSorted().indexOf(f);
-    return (fi < 0 ? 1e4 : fi) * 1e7 + (card.x || 0);
+    return (fi < 0 ? 1e4 : fi) * 1e7 + (f ? cardsIn(f.id).indexOf(card) * 1e4 : (card.x || 0));
   }
   const cardOfPlate = p => (p && p.card ? get(p.card) : null);
 
@@ -602,8 +672,9 @@
       n.dataset.id = f.id;
       n.dataset.fresh = '1';
       n.innerHTML =
-        '<header class="bd-frame-h" title="тяните за шапку, чтобы переставить эпизод вместе со сценами">' + field('title', 'Эпизод', 'bd-ftitle') +
+        '<header class="bd-frame-h" title="тяните за шапку, чтобы переставить эпизод вместе со сценами"><button type="button" class="bd-ico bd-fold" data-a="ffold" aria-expanded="true" aria-label="свернуть рамку"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 5.5 7 8.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' + field('title', 'Эпизод', 'bd-ftitle') +
           '<span class="bd-ep"></span>' +
+          '<span class="bd-fnew" hidden><button type="button" class="bd-fnew-go" data-a="fnew"></button><button type="button" class="bd-fnew-x" data-a="fnewno" aria-label="не добавлять эти сцены на доску" title="не нужно — больше не предлагать">×</button></span>' +
           '<div class="bd-seg" role="radiogroup" aria-label="вид рамки">' + Object.keys(VIEWS).map(k => '<button type="button" role="radio" data-view="' + k + '" title="' + esc(VIEW_TIP[k]) + '">' + VIEWS[k] + '</button>').join('') + '</div>' +
           '<button type="button" class="bd-ico bd-menu" data-a="fmenu" aria-label="меню рамки">' + I.more + '</button>' +
         '</header><p class="bd-fnote" hidden></p><div class="bd-mood" hidden></div><div class="bd-lanes"></div><span class="bd-resize" aria-hidden="true"></span>';
@@ -616,12 +687,21 @@
     const epTxt = f.ep ? (same ? '' : 'эпизод ' + f.ep) + (store.epDraft && store.epDraft[f.ep] ? (same ? '' : ' · ') + 'черновик' : '') : f.tpl ? '' : 'не связана с текстом';
     $('.bd-ep', n).textContent = epTxt;
     $('.bd-ep', n).hidden = !epTxt;
+    // в тексте эпизода есть сцены, которых нет на доске (дописали после раскладки)
+    const miss = missingScenes(f), fw = $('.bd-fnew', n);
+    fw.hidden = !miss.length;
+    if (miss.length) { const t = '+ ' + miss.length + ' ' + plural(miss.length, 'сцена', 'сцены', 'сцен') + ' из текста'; const g = $('.bd-fnew-go', n); if (g.textContent !== t) g.textContent = t; g.title = 'Нет на доске: ' + miss.map(m => m.title).join(', ') + '. Добавить карточки — каждую после предыдущей сцены'; }
     const fn = $('.bd-fnote', n); fn.hidden = !f.note; if (f.note && fn.textContent !== f.note) fn.textContent = f.note;
     $$('[data-view]', n).forEach(b => b.setAttribute('aria-checked', String((f.view || 'free') === b.dataset.view)));
     moodStrip(f, $('.bd-mood', n));
     n.style.left = (f.x || 0) + 'px'; n.style.top = (f.y || 0) + 'px'; n.style.width = (f.w || 1200) + 'px';
     if ((f.view || 'free') === 'free') { n.style.height = (f.h || 480) + 'px'; const ln = $('.bd-lanes', n); ln.innerHTML = ''; delete ln.dataset.html; }
     n.classList.toggle('is-lanes', (f.view || 'free') !== 'free');
+    n.classList.toggle('is-folded', !!f.fold);
+    const fb = $('.bd-fold', n); fb.setAttribute('aria-expanded', String(!f.fold)); fb.setAttribute('aria-label', f.fold ? 'развернуть рамку' : 'свернуть рамку'); fb.title = f.fold ? 'развернуть: показать сцены' : 'свернуть в полоску: остаются название и мгла';
+    const sum = f.fold ? cardsIn(f.id).length : 0;
+    $('.bd-ep', n).textContent = f.fold ? sum + ' ' + plural(sum, 'сцена', 'сцены', 'сцен') + (epTxt ? ' · ' + epTxt : '') : epTxt;
+    $('.bd-ep', n).hidden = !f.fold && !epTxt;
     return n;
   }
 
@@ -642,6 +722,9 @@
     }).join('');
     const key = f.ep + '|' + h;
     if (box.dataset.k !== key) { box.innerHTML = '<span class="bd-mood-l">мгла</span><div class="bd-mood-row">' + h + '</div>'; box.dataset.k = key; box.dataset.ep = f.ep; }
+    // пока мгла не размечена ни в одной сцене — тонкая черта без подписи: место то же (рамка не прыгает),
+    // а щёлкнуть по сцене, чтобы задать ей мглу, по-прежнему можно
+    box.classList.toggle('is-blank', !list.some(sc => /\bdata-mood="/.test(String(sc.html || ''))));
     box.hidden = false;
   }
   document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.bd-mood')) e.stopPropagation(); }, true);
@@ -740,6 +823,7 @@
     if (hb.innerHTML !== hh) hb.innerHTML = hh;
     n.style.width = (c.w || CARD_W) + 'px';
     n.classList.toggle('is-sel', sel.has(c.id));
+    n.classList.toggle('is-folded', folded(c));
     // плашки
     const ol = $('.bd-plates', n), ps = platesOf(c);
     ps.forEach((p, i) => {
@@ -753,7 +837,11 @@
     if (!c.frame) return false;
     const list = cardsIn(c.frame), i = list.indexOf(c);
     if (i <= 0) return false;
-    return !all('link').some(l => l.k === 'scene' && l.b === c.id && get(l.a) && get(l.a).t === 'card');
+    // цепочку «поэтому / но» проверяем, только если автор начал её вести в этой рамке: сразу после
+    // раскладки текста связей нет ни у одной сцены, и двадцать одинаковых значков — шум, а не подсказка
+    const ids = new Set(list.map(x => x.id)), isScene = l => l.k === 'scene' && ids.has(l.b) && get(l.a) && get(l.a).t === 'card';
+    if (!all('link').some(isScene)) return false;
+    return !all('link').some(l => isScene(l) && l.b === c.id);
   }
 
   function plateNode(p) {
@@ -906,6 +994,8 @@
     all('card').forEach(c => { const n = nodes.get(c.id), t = n && n.querySelector('.bd-far-t'); if (t && t.textContent !== (c.title || 'без названия')) t.textContent = c.title || 'без названия'; });
     frames.forEach(f => cardsIn(f.id).forEach((c, i) => { const n = nodes.get(c.id), e = n && n.querySelector('.bd-far-n'); if (e && e.textContent !== String(i + 1)) e.textContent = String(i + 1); }));
     frames.forEach(f => {
+      // свёрнутая — полоска: шапка и мгла на месте рамки, высота — по содержимому
+      if (f.fold) { const n = nodes.get(f.id); if ((f.view || 'free') === 'free') { const r = frameRect(f); n.style.left = r.x + 'px'; n.style.top = r.y + 'px'; n.style.width = r.w + 'px'; } n.style.height = ''; return; }
       if ((f.view || 'free') !== 'free') { layoutLanes(f); return; }
       // свободная рамка растёт под свои карточки (на вид; размер в данных — тот, что задан)
       // свободная рамка обнимает свои карточки со всех сторон — и пока их тянут
@@ -941,8 +1031,10 @@
   function frameHead(f) {
     const n = nodes.get(f.id);
     if (!n) return FRAME_HEAD;
-    const h = $('.bd-frame-h', n), note = $('.bd-fnote', n);
-    return (h ? h.offsetHeight : FRAME_HEAD) + (note && !note.hidden ? note.offsetHeight : 0);
+    // шапка, пояснение и полоса мглы — всё, что стоит над рядами (без полосы ряды съезжали под карточки)
+    const h = $('.bd-frame-h', n), note = $('.bd-fnote', n), md = $('.bd-mood', n);
+    const mh = md && !md.hidden ? md.offsetHeight + (parseFloat(getComputedStyle(md).marginTop) || 0) + (parseFloat(getComputedStyle(md).marginBottom) || 0) : 0;
+    return (h ? h.offsetHeight : FRAME_HEAD) + (note && !note.hidden ? note.offsetHeight : 0) + mh;
   }
   // ряды: у каждого — шапка с названием и признаком, по которому туда кладут; карточки — ниже шапки
   // карточка сменила высоту (догрузился шрифт, развернулся текст) — ряды раскладываются сразу,
@@ -950,13 +1042,37 @@
   let sizeQ = 0;
   const sizeWatch = new ResizeObserver(() => {
     if (sizeQ || drag) return;
-    sizeQ = requestAnimationFrame(() => { sizeQ = 0; if (all('frame').some(f => (f.view || 'free') !== 'free')) render(); });
+    sizeQ = requestAnimationFrame(() => { sizeQ = 0; if (pushRows()) return; if (all('frame').some(f => (f.view || 'free') !== 'free')) render(); });
   });
+  // Свободная рамка рядами: карточка выросла (плашки, текст) и легла на ряд под собой — нижние ряды
+  // отъезжают вниз ровно настолько, чтобы остался обычный промежуток. Вверх сами не возвращаются,
+  // чтобы ничего не двигалось под рукой, когда плашку убирают
+  function pushRows() {
+    if (!loaded || drag) return false;
+    let moved = false;
+    all('frame').forEach(f => {
+      if ((f.view || 'free') !== 'free' || f.fold) return;
+      const cs = cardsIn(f.id).map(c => { const n = nodes.get(c.id); return n && n.offsetHeight ? { c, x: c.x || 0, y: c.y || 0, w: n.offsetWidth, h: n.offsetHeight } : null; }).filter(Boolean);
+      cs.forEach(a => {
+        const under = cs.filter(b => b !== a && b.y > a.y + ROW_TOL / 2 && b.x < a.x + a.w && b.x + b.w > a.x && b.y < a.y + a.h + 24);
+        if (!under.length) return;
+        const top = Math.min(...under.map(b => b.y)), dy = Math.ceil(a.y + a.h + ROW_GY - top);
+        if (dy <= 0) return;
+        cs.forEach(b => { if (b.y >= top - 1) { b.y += dy; patch(b.c.id, { y: b.y }); moved = true; } });
+      });
+    });
+    if (moved) changed();
+    return moved;
+  }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (nodes.size) render(); });
   const LANE_GAP = 40;
-  const lanePos = (c, f) => (c.lx && c.lx[f.view] != null ? c.lx[f.view] : (c.x || 0));
+  // место в ряду вида: своё (lx), без него — по порядку сцен, как на временной шкале: n-я сцена эпизода
+  // стоит на n-м месте во всех рядах
+  let laneIdx = new Map();
+  const lanePos = (c, f) => (c.lx && c.lx[f.view] != null ? c.lx[f.view] : (f.x || 0) + 24 + (laneIdx.get(c.id) || 0) * (CARD_W + LANE_GAP));
   function layoutLanes(f) {
     const n = nodes.get(f.id), L = lanesOf(f), cs = cardsIn(f.id);
+    laneIdx = new Map(cs.map((c, i) => [c.id, i]));
     const lanes = $('.bd-lanes', n);
     const html = L.list.map(lane => '<div class="bd-lane" data-key="' + esc(lane.key) + '"><div class="bd-lane-head">' + (f.view === 'acts' ? '<button type="button" class="bd-lane-t bd-lane-ed" data-a="laneed" data-i="' + (lane.key - 1) + '" title="переименовать, добавить или убрать ряды">' + esc(lane.title) + '</button>' : '<span class="bd-lane-t">' + esc(lane.title) + '</span>') + (lane.hint ? '<span class="bd-lane-hint">' + esc(lane.hint) + '</span>' : '') + '</div></div>').join('');
     if (lanes.dataset.html !== html) { lanes.innerHTML = html; lanes.dataset.html = html; }
@@ -1151,8 +1267,9 @@
   function renderCursors() {
     curLayer.innerHTML = people.filter(p => p.on && isOpen()).map(p =>
       '<div class="bd-cur" style="left:' + p.x + 'px;top:' + p.y + 'px;--pc:' + colorOf(p.sid) + '"><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M1 1l11 6.5-5 1.2L4.5 14z" fill="currentColor" stroke="#000" stroke-opacity=".35"/></svg><span>' + esc(p.name) + '</span></div>').join('');
-    $$('.is-other', layer).forEach(n => { n.classList.remove('is-other'); n.style.removeProperty('--pc'); });
-    people.forEach(p => { const n = p.sel && nodes.get(p.sel); if (n) { n.classList.add('is-other'); n.style.setProperty('--pc', colorOf(p.sid)); } });
+    $$('.is-other', layer).forEach(n => { n.classList.remove('is-other'); n.style.removeProperty('--pc'); delete n.dataset.who; });
+    // чужое выделение — с именем на уголке: видно, кто держит карточку
+    people.forEach(p => { const n = p.sel && nodes.get(p.sel); if (n) { n.classList.add('is-other'); n.style.setProperty('--pc', colorOf(p.sid)); n.dataset.who = p.name || 'кто-то'; } });
   }
 
   // ── Статус сохранения ────────────────────────────────────
@@ -1180,7 +1297,7 @@
     ctx.fillStyle = cs.getPropertyValue('--bd-mini-frame').trim() || 'rgba(255,255,255,.08)';
     all('frame').forEach(f => { const bb = boxOf(f); ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(2, bb.h * s)); });
     ctx.fillStyle = cs.getPropertyValue('--bd-mini-card').trim() || 'rgba(255,255,255,.4)';
-    all('card').forEach(c => { const bb = boxOf(c); ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(1.5, bb.h * s)); });
+    all('card').filter(c => !folded(c)).forEach(c => { const bb = boxOf(c); ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(1.5, bb.h * s)); });
     ctx.strokeStyle = cs.getPropertyValue('--bd-accent').trim() || '#d4af37';
     ctx.lineWidth = 1.2;
     ctx.strokeRect(ox + vw.x * s, oy + vw.y * s, vw.w * s, vw.h * s);
@@ -1219,6 +1336,8 @@
     if (!hitList.length) return;
     hitI = (hitI + 1) % hitList.length;
     const e = hitList[hitI];
+    const hc = e.t === 'plate' && e.card ? get(e.card) : e;
+    if (folded(hc)) { foldFrame(get(hc.frame), false); setTimeout(() => centerOn(hc, Math.max(view.z, 0.8), false), 80); return; }
     centerOn(e.t === 'plate' && e.card ? get(e.card) || e : e, Math.max(view.z, 0.8), false); // с клавиатуры — сразу
   }
 
@@ -1307,6 +1426,39 @@
     return out;
   }
   const sidOf = html => ((String(html || '').match(/^\s*<div class="scene-inner"[^>]*\bdata-sid="([^"]+)"/) || [])[1] || '');
+  // сцены эпизода в тексте, у которых нет карточки ни в одной рамке (и от которых автор не отказался)
+  function missingScenes(f) {
+    if (!f || !f.ep || f.tpl || !all('card').some(c => c.frame === f.id && c.scene && c.scene.sid)) return [];
+    const list = epScenes(f.ep);
+    if (!list || !list.length) return [];
+    const have = new Set(all('card').map(c => c.scene && c.scene.sid).filter(Boolean)), skip = new Set(f.skip || []);
+    return list.map((sc, i) => ({ i, sid: sidOf(sc.html), title: (sceneInfo(sc.html).label || sceneInfo(sc.html).title || sc.title || 'сцена ' + (i + 1)).replace(/<[^>]*>/g, '') }))
+      .filter(m => !(m.sid && (have.has(m.sid) || skip.has(m.sid))));
+  }
+  // добавить их: каждая — сразу за карточкой предыдущей сцены, соседи в ряду расступаются
+  function addMissing(f, dismiss) {
+    const miss = missingScenes(f);
+    if (!miss.length) return;
+    const sids = editScenes(f.ep, data => data.map(sc => { if (!/^\s*<div class="scene-inner"/.test(sc.html)) sc.html = '<div class="scene-inner">' + sc.html + '</div>'; const h = sidOf(sc.html) || uid('s'); sc.html = withSid(sc.html, h); return h; })) || [];
+    if (dismiss) { act(() => patch(f.id, { skip: [...new Set([...(f.skip || []), ...miss.map(m => sids[m.i]).filter(Boolean)])] })); toast('Больше не предлагаю эти сцены. Вернуть: Ctrl+Z'); return; }
+    const list = epScenes(f.ep) || [];
+    act(() => miss.forEach(m => {
+      const cardOf = sid => all('card').find(c => c.frame === f.id && c.scene && c.scene.sid === sid);
+      let prev = null;
+      for (let j = m.i - 1; j >= 0 && !prev; j--) prev = cardOf(sids[j]);
+      const cs = cardsIn(f.id), first = cs[0];
+      const anchorC = prev || first, pn = anchorC && nodes.get(anchorC.id), aw = pn ? pn.offsetWidth : CARD_W;
+      const x = anchorC ? (prev ? (anchorC.x || 0) + aw + ROW_GX : (anchorC.x || 0)) : (f.x || 0) + 36;
+      const y = anchorC ? (anchorC.y || 0) : (f.y || 0) + frameHead(f) + 20;
+      // соседи справа в том же ряду сдвигаются на ширину новой карточки
+      if (anchorC) cs.filter(c => Math.abs((c.y || 0) - y) < ROW_TOL && (c.x || 0) >= x - 1).forEach(c => patch(c.id, { x: (c.x || 0) + CARD_W + ROW_GX }));
+      const info = sceneInfo((list[m.i] || {}).html || '');
+      create({ id: uid('c'), t: 'card', frame: f.id, x, y, w: CARD_W, title: info.label || info.title || 'Сцена ' + (m.i + 1), place: info.label ? info.title : '', who: info.who, status: 'done', order: [], scene: { ep: +f.ep, sid: sids[m.i] } });
+      const right = Math.max(...cardsIn(f.id).map(c => (c.x || 0) + CARD_W));
+      if (right + 36 > (f.x || 0) + (f.w || 1200)) patch(f.id, { w: right + 36 - (f.x || 0) });
+    }));
+    toast('На доске ' + miss.length + ' ' + plural(miss.length, 'новая карточка', 'новые карточки', 'новых карточек') + ' — Ctrl+Z вернёт');
+  }
   function epList() { return $$('#episodes-list .episode-item').map(n => ({ ep: +n.dataset.ep, name: (n.querySelector('strong') || n).textContent.trim() })); }
   const epName = ep => (epList().find(x => x.ep === +ep) || {}).name || 'Эпизод ' + ep;
   let epCache = new Map(), epCacheAt = 0;
@@ -1468,6 +1620,16 @@
       });
   }
   // разложить весь текст на доску: рамка на эпизод, карточка на сцену
+  // показать эпизод: целиком, если при этом карточки читаются полностью (не дальше 60 %), иначе — с начала
+  // в этом масштабе; обзор всей доски — клавиша 0
+  function showFrame(f, anim) {
+    const b = boxOf(f);
+    if (!b) return;
+    const r = vp.getBoundingClientRect(), z = Math.min(1, (r.width - 120) / b.w, (r.height - 120) / b.h);
+    if (z >= 0.6) { fitTo(b, 1, anim); return; }
+    const zz = r.width < 600 ? 0.62 : 0.6;
+    moveView({ z: zz, x: Math.max(16, (r.width - b.w * zz) / 2) - b.x * zz, y: 24 - b.y * zz }, anim);
+  }
   async function importAll() {
     // текст сценария мог ещё не прийти с сервера (доску открыли сразу по адресу)
     if (!store.remote && typeof remoteReady !== 'undefined') {
@@ -1476,7 +1638,8 @@
       await Promise.race([remoteReady, new Promise(r => setTimeout(r, 12000))]);
     }
     const eps = epList();
-    let made = 0;
+    let made = 0, importedFirst = '';
+    const imported = [];
     motion.quiet = true; setTimeout(() => { motion.quiet = false; }, 600);
     act(() => {
       eps.forEach(e => {
@@ -1494,10 +1657,16 @@
           x += CARD_W + 44; made++;
         });
         patch(f.id, { w: Math.max(1200, x - (f.x || 0)) });
+        imported.push(f);
       });
+      // высоты карточек известны только после отрисовки — рисуем сразу и раскладываем рядами
+      if (imported.length) { render(); imported.forEach(rowLayout); importedFirst = imported[0].id; }
     });
     toast(made ? 'На доске ' + made + ' ' + plural(made, 'карточка', 'карточки', 'карточек') + ' — по одной на сцену' : 'В тексте пока нет сцен');
-    setTimeout(startView, 120);
+    // после раскладки виден первый эпизод целиком, с читаемыми названиями
+    // после раскладки — первый эпизод: целиком, если при этом карточки читаются полностью (не дальше 60 %),
+    // иначе — с начала в этом масштабе; обзор всей доски — клавиша 0
+    setTimeout(() => { const f0 = get(importedFirst); if (f0) showFrame(f0); else startView(); }, 120);
   }
   const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 
@@ -1651,6 +1820,7 @@
       { m: 'snyder', t: '15 опорных точек Снайдера', d: 'Отдельная рамка под этой: пятнадцать опорных точек по актам, у каждой — что она значит.' }, '-',
       { m: 'cocheck', t: 'проверить эпизод' }, { m: 'costuck', t: 'застрял с эпизодом…' }, '-'];
     if (f.ep) items.push({ m: 'go', t: 'открыть эпизод в тексте' });
+    if ((f.view || 'free') === 'free') items.push({ m: 'rows', t: 'разложить рядами', d: 'Сцены по порядку: по актам, если они размечены, длинный ряд переносится, чтобы эпизод был виден целиком.' });
     if ((f.view || 'free') === 'free') items.push({ m: 'align', t: 'выровнять отступы между карточками', d: 'В каждом ряду — одинаковое расстояние, чтобы были видны подписи связей.' });
     items.push({ m: 'acts', t: 'ряды актов…', d: 'Свои части эпизода для вида «акты»: главы, рекламные паузы, акты — сколько нужно.' });
     items.push({ m: 'fit', t: 'показать рамку целиком' }, { m: 'del', t: 'удалить рамку (карточки останутся)', danger: true });
@@ -1673,6 +1843,7 @@
       if (m === 'go') { close(); const ep = +f.ep; $$('.episode-item').forEach(i => i.classList.toggle('active', +i.dataset.ep === ep)); loadEpisode(ep); }
       if (m === 'fit') fitTo(boxOf(f), 1.2, true);
       if (m === 'align') alignRows(cardsIn(f.id).map(c => c.id));
+      if (m === 'rows') { const mv = act(() => rowLayout(f)); toast(mv ? 'Разложено рядами, по порядку сцен' : 'Уже разложено'); setTimeout(() => fitTo(boxOf(f), 1, true), 60); }
       if (m === 'del') act(() => { cardsIn(f.id).forEach(c => patch(c.id, { frame: '' })); remove(f.id); });
     });
   }
@@ -1713,6 +1884,8 @@
       const e = get(id);
       if (!e) return;
       if (e.t === 'card') platesOf(e).forEach(p => remove(p.id));
+      // карточку сцены убрали с доски нарочно — эту сцену больше не предлагать как «новую из текста»
+      if (e.t === 'card' && e.scene && e.scene.sid && get(e.frame)) { const f = get(e.frame); patch(f.id, { skip: [...new Set([...(f.skip || []), e.scene.sid])] }); }
       if (e.t === 'plate' && e.card) { const c = get(e.card); if (c) patch(c.id, { order: (c.order || []).filter(x => x !== id) }); }
       if (e.t === 'frame') cardsIn(id).forEach(c => patch(c.id, { frame: '' }));
       if (e.t === 'gun') all('plate').forEach(p => { if ((p.marks || []).some(m => m.g === id)) patch(p.id, { marks: p.marks.filter(m => m.g !== id) }); });
@@ -1742,7 +1915,9 @@
   function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach], [data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
   const SIDE_TABS = { coach: 'помощник', guns: 'ружья', chars: 'персонажи', help: 'справка' };
   const sideTabs = () => side.dataset.panel in SIDE_TABS ? '<nav class="bd-side-tabs" role="tablist" aria-label="панели доски">' + Object.keys(SIDE_TABS).map(k => '<button type="button" role="tab" data-a="sidetab" data-p="' + k + '" aria-selected="' + (side.dataset.panel === k) + '">' + SIDE_TABS[k] + '</button>').join('') + '</nav>' : '';
-  const sideHead = t => sideTabs() + '<header class="bd-side-h"><h3>' + esc(t) + '</h3><button type="button" class="bd-ico" data-a="sideclose" aria-label="закрыть панель">×</button></header>';
+  // панели переключаются кнопками в шапке доски — второй ряд вкладок внутри панели повторял их и
+  // залезал под шапку; справка — в меню «ещё»
+  const sideHead = t => '<header class="bd-side-h"><h3>' + esc(t) + '</h3><button type="button" class="bd-ico" data-a="sideclose" aria-label="закрыть панель">×</button></header>';
   function updateWarnCount() {
     const n = all('gun').filter(g => gunInfo(g).warn.length).length;
     const b = $('.bd-warn-n', root);
@@ -1798,18 +1973,22 @@
   let chOpen = '';
   function renderChars(focus) {
     if (focus) chOpen = String(focus).toLowerCase();
-    const list = charNames();
+    // голоса, предметы, автоответчики — отдельной группой внизу: не путаются с героями
+    const all0 = charNames(), isThing = r => !!(charOf(r.name) || {}).kind;
+    const list = all0.filter(r => !isThing(r)).concat(all0.filter(isThing)), firstThing = list.findIndex(isThing);
     side.innerHTML = sideHead('Персонажи') +
-      '<p class="bd-side-note">Имена берутся из строки «кто» на карточках. Щелчок по имени на карточке открывает его здесь.</p>' +
-      '<div class="bd-chars">' + (list.map(r => {
+      '<p class="bd-side-note">Имена берутся из строки «кто» на карточках. Щелчок по имени на карточке открывает его здесь. Одно лицо под двумя написаниями — впишите в поле «имя» то, что уже есть, и они склеятся.</p>' +
+      '<div class="bd-chars">' + (list.map((r, ri) => {
         const ch = charOf(r.name) || {}, k = r.name.toLowerCase(), open = k === chOpen;
         const up = r.cards.filter(c => c.top0 === r.name || c.top1 === r.name).length;
         const filled = CH_F.filter(f => ch[f[0]]).length;
-        return '<section class="bd-ch' + (open ? ' is-open' : '') + '" data-name="' + esc(r.name) + '" style="--tc:' + colorOf('who:' + r.name) + '">' +
+        const grp = ri === firstThing ? '<p class="bd-pop-h bd-ch-grp">голоса и предметы</p>' : '';
+        return grp + '<section class="bd-ch' + (open ? ' is-open' : '') + (ch.kind ? ' is-thing' : '') + '" data-name="' + esc(r.name) + '" style="--tc:' + colorOf('who:' + r.name) + '">' +
           '<button type="button" class="bd-ch-h" data-a="chtoggle" aria-expanded="' + open + '"><span class="bd-gdot"></span><b>' + esc(r.name) + '</b><span class="bd-ch-n">' + r.cards.length + ' ' + plural(r.cards.length, 'сцена', 'сцены', 'сцен') + (filled ? ' · заполнено ' + filled + ' из ' + CH_F.length : '') + '</span></button>' +
           (open ? '<div class="bd-ch-b">' +
-            '<label class="bd-ch-f"><span>имя</span><input type="text" data-a="chname" value="' + esc(r.name) + '" maxlength="60" title="переименует во всех карточках"></label>' +
+            '<label class="bd-ch-f"><span>имя</span><input type="text" data-a="chname" value="' + esc(r.name) + '" maxlength="60" title="переименует во всех карточках; впишите уже существующее имя — два написания склеятся в одно"></label>' +
             CH_F.map(f => '<div class="bd-ch-f"><span>' + f[1] + '</span>' + field(f[0], f[2], 'bd-ch-v', 'div') + '</div>').join('') +
+            '<div class="bd-ch-f"><span>кто это</span><div class="bd-seg" role="radiogroup" aria-label="кто это">' + [['', 'персонаж'], ['voice', 'голос'], ['thing', 'предмет']].map(([v, t]) => '<button type="button" role="radio" data-a="chkind" data-v="' + v + '" aria-checked="' + ((ch.kind || '') === v) + '">' + t + '</button>').join('') + '</div></div>' +
             '<div class="bd-ch-f"><span>статус</span><div class="bd-seg" role="radiogroup" aria-label="статус по умолчанию">' + Object.keys(CH_ST).map(s0 => '<button type="button" role="radio" data-a="chst" data-v="' + s0 + '" aria-checked="' + (ch.st === s0) + '">' + CH_ST[s0] + '</button>').join('') + '</div>' +
               (r.cards.length ? '<small class="bd-ch-sub">сверху в ' + up + ' из ' + r.cards.length + ' — по строке «верх» на карточках</small>' : '') + '</div>' +
             (r.cards.length ? '<div class="bd-ch-f"><span>сцены</span><div class="bd-ch-sc">' + r.cards.map(c => '<button type="button" class="bd-chip" data-a="chgo" data-id="' + c.id + '">' + esc(c.title || 'без названия') + '</button>').join('') + '</div></div>' : '') +
@@ -1822,22 +2001,30 @@
     const ch = charOf(name);
     if (ch) patch(ch.id, o); else create(Object.assign({ id: uid('h'), t: 'char', name }, o));
   }
+  // переименовать во всех карточках; если такое имя уже есть — это одно лицо под двумя написаниями,
+  // и они склеиваются: сцены, «верх» и заполненные поля переходят к уже существующему
   function charRename(from, to) {
     to = to.trim();
     if (!to || to === from) return;
-    if (charNames().some(r => r.name.toLowerCase() === to.toLowerCase() && r.name.toLowerCase() !== from.toLowerCase())) { toast('«' + to + '» уже есть — имена должны различаться'); return; }
+    const same = charNames().find(r => r.name.toLowerCase() === to.toLowerCase() && r.name.toLowerCase() !== from.toLowerCase());
+    if (same) to = same.name;
     act(() => {
       sceneCards().forEach(c => {
         const o = {};
-        if ((c.who || []).includes(from)) o.who = c.who.map(x => x === from ? to : x);
+        if ((c.who || []).includes(from)) o.who = [...new Set(c.who.map(x => x === from ? to : x))];
         if (c.top0 === from) o.top0 = to;
         if (c.top1 === from) o.top1 = to;
         if (Object.keys(o).length) patch(c.id, o);
       });
-      const ch = charOf(from); if (ch) patch(ch.id, { name: to });
+      const ch = charOf(from), keep = same && charOf(to);
+      if (ch && keep && ch.id !== keep.id) {
+        const o = {}; CH_F.concat([['st'], ['kind']]).forEach(([k]) => { if (!keep[k] && ch[k]) o[k] = ch[k]; });
+        if (Object.keys(o).length) patch(keep.id, o);
+        remove(ch.id);
+      } else if (ch) patch(ch.id, { name: to });
     });
     chOpen = to.toLowerCase(); renderChars();
-    toast('Переименовано во всех карточках', () => undo(), 'Отменить');
+    toast(same ? '«' + from + '» и «' + to + '» — теперь одно имя во всех карточках' : 'Переименовано во всех карточках', () => undo(), 'Отменить');
   }
   async function renderVersions() {
     side.innerHTML = sideHead('Версии доски') + '<p class="bd-side-note">Снимок делается раз в 15 минут, пока на доске что-то меняется. Хранятся последние 60. Откат тоже можно отменить: текущее состояние попадёт в версии.</p><div class="bd-vers"><p class="bd-empty-s">загружаю…</p></div>';
@@ -1924,6 +2111,7 @@
     if (a === 'gundel') deleteIds([b.closest('.bd-gun').dataset.id]);
     if (a === 'trtab') { trKind = b.dataset.k; renderGuns(); }
     if (a === 'chtoggle') { const nm = b.closest('.bd-ch').dataset.name.toLowerCase(); chOpen = chOpen === nm ? '' : nm; renderChars(); }
+    if (a === 'chkind') { const nm = b.closest('.bd-ch').dataset.name; act(() => charPatch(nm, { kind: b.dataset.v || null })); renderChars(); return; }
     if (a === 'chst') { const nm = b.closest('.bd-ch').dataset.name, ch = charOf(nm); act(() => charPatch(nm, { st: ch && ch.st === b.dataset.v ? null : b.dataset.v })); renderChars(); }
     if (a === 'chgo') { const c = get(b.dataset.id); if (c) { centerOn(c, Math.max(view.z, 0.85)); select(c.id); } }
     if (a === 'gungo') { const p = get(b.dataset.p); if (p) { centerOn(p.card ? get(p.card) || p : p, Math.max(view.z, 0.85)); select(p.id); } }
@@ -1973,22 +2161,40 @@
       '<span class="bd-ctb-gap" aria-hidden="true"></span>' +
       '<button type="button" class="bd-ctb-del" data-cta="del" data-tip="' + (linked ? 'удалить карточку — сцена в тексте останется' : 'удалить карточку — Ctrl+Z вернёт') + '">' + CI.del + '</button>';
     if (ctb.innerHTML !== h) ctb.innerHTML = h;
-    const was = ctb.hidden;
+    const was = ctb.hidden, same = !was && ctbId === c.id;
     ctb.hidden = false;
     if (ctbId !== c.id) { ctbId = c.id; if (!reduce()) { ctb.classList.remove('is-in'); void ctb.offsetWidth; ctb.classList.add('is-in'); } }
-    placeCtb(c);
+    placeCtb(c, same); // та же карточка — та же сторона, пока камера движется
     if (was) ctb.style.visibility = '';
   }
-  function placeCtb(c) {
+  function placeCtb(c, keep) {
     const n = nodes.get(c.id);
     if (!n) return;
     const r = n.getBoundingClientRect(), pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
     if (r.bottom < vr.top || r.top > vr.bottom || r.right < vr.left || r.left > vr.right) { ctb.style.visibility = 'hidden'; return; }
     ctb.style.visibility = '';
+    ctb.style.maxWidth = (pr.width - 16) + 'px';
     const w = ctb.offsetWidth, h = ctb.offsetHeight;
     const x = Math.min(pr.width - w - 8, Math.max(8, r.left + r.width / 2 - w / 2 - pr.left));
     let y = r.top - pr.top - h - 10, below = false;
-    if (y < vr.top - pr.top + 6) { y = r.bottom - pr.top + 10; below = true; }
+    // сверху панель не ложится на то, что написано и нажимается в шапке рамки (название эпизода, вид,
+    // меню) и в заголовках рядов — тогда она встаёт под карточку; пустую часть шапки закрыть можно
+    const fn = c.frame && nodes.get(c.frame);
+    const heads = fn ? [...$$('.bd-frame-h > *:not([hidden])', fn), ...$$('.bd-lane-head > *', fn)].filter(e => getComputedStyle(e).opacity !== '0').map(e => e.getBoundingClientRect()) : [];
+    const ax = pr.left + x, ay = pr.top + y;
+    const hits = heads.some(q => q.width && ax < q.right && ax + w > q.left && ay < q.bottom && ay + h > q.top);
+    // издалека карточки мелкие и плотные: если сверху шапка, панель встаёт над шапкой рамки, а не на соседние ряды
+    let lifted = false;
+    if (hits && vp.dataset.lod !== '0' && !(keep && ctb.dataset.side === 'below')) {
+      const top = Math.min(...heads.filter(q => q.width && ax < q.right && ax + w > q.left && ay < q.bottom && ay + h > q.top).map(q => q.top));
+      const y2 = top - pr.top - h - 10;
+      if (y2 >= vr.top - pr.top + 6) { y = y2; lifted = true; }
+    }
+    if (lifted) below = false;
+    else if (keep && ctb.dataset.side) below = ctb.dataset.side === 'below' || y < vr.top - pr.top + 6;
+    else below = y < vr.top - pr.top + 6 || hits;
+    if (below) y = r.bottom - pr.top + 10;
+    ctb.dataset.side = below ? 'below' : 'above';
     ctb.style.left = Math.round(x) + 'px'; ctb.style.top = Math.round(y) + 'px';
     ctb.classList.toggle('is-below', below);
   }
@@ -2440,8 +2646,10 @@
     }
     return null;
   }
+  let tipFilled = false;
   function tipShow(f) {
-    if (tipF !== f) { tipEx = false; tipUsed = false; tipOpen = false; }
+    // поле уже заполнено (разложенная сцена, своя давняя запись) — подсказка свёрнута в «?»: вопрос нужен пустому полю
+    if (tipF !== f) { tipEx = false; tipUsed = false; tipOpen = false; tipFilled = !!f.textContent.trim(); }
     tipF = f; tipDraw();
   }
   function tipDraw() {
@@ -2451,7 +2659,7 @@
     if (!d) { tipHide(); return; }
     const e = get(f.closest('[data-id]').dataset.id);
     const warn = d.check ? d.check(f.textContent, Object.assign({}, e, { [f.dataset.f]: f.textContent })) : '';
-    const pro = prefs.level === 'pro', faded = (prefs.tipN[key] || 0) >= 3 && !tipOpen;
+    const pro = prefs.level === 'pro', faded = ((prefs.tipN[key] || 0) >= 3 || tipFilled) && !tipOpen;
     let h = '';
     if (!pro) {
       if (faded) h += '<button type="button" class="bd-tip-more" data-t="open" aria-label="подсказка к полю" title="подсказка к полю">?</button>';
@@ -2529,6 +2737,20 @@
       setStatus('готово', 'ok');
     } catch (e) { console.error(e); toast('Не получилось собрать картинку'); setStatus('', ''); }
     finally { vp.classList.remove('is-export'); }
+  }
+  // список эпизодов доски: перейти к любому (свёрнутый — развернётся), свернуть или развернуть все
+  function epMenu(el) {
+    const fs = framesSorted();
+    if (!fs.length) { toast('На доске пока нет эпизодов'); return; }
+    const items = [{ h: 'эпизоды на доске' }, ...fs.map(f => { const n = cardsIn(f.id).length; return { m: 'go:' + f.id, t: (f.title || 'без названия') + (f.fold ? ' · свёрнут' : ''), d: n + ' ' + plural(n, 'сцена', 'сцены', 'сцен') }; })];
+    if (fs.length > 1) items.push('-', { m: 'fold:1', t: 'свернуть все' }, { m: 'fold:0', t: 'развернуть все' });
+    pop(el, menu(items), b => {
+      hidePop();
+      const [k, v] = b.dataset.m.split(':');
+      if (k === 'go') { const f = get(v); if (!f) return; if (f.fold) foldFrame(f, false); setTimeout(() => showFrame(get(f.id), true), f.fold ? 90 : 0); }
+      // по одной, снизу вверх: каждая рамка сдвигает только тех, кто ниже, — сдвиги не складываются вкривь
+      if (k === 'fold') { const on = v === '1'; framesSorted().slice().reverse().forEach(f => { foldFrame(get(f.id), on); render(); }); setTimeout(() => fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c))]), 1, true), 90); }
+    });
   }
   function moreMenu(el) {
     const fsel = [...sel].map(get).some(e => e && e.t === 'frame');
@@ -3009,12 +3231,13 @@
     if (a === 'seldel') deleteIds([...sel].filter(id => get(id)));
     if (a === 'selnone') select(null);
     if (a === 'more') moreMenu(b);
+    if (a === 'eplist') epMenu(b);
     if (a === 'import') { b.disabled = true; importAll().finally(() => { b.disabled = false; }); }
     if (a === 'zin' || a === 'zout') {
       const r = vp.getBoundingClientRect();
       zoomTo(r.left + r.width / 2, r.top + r.height / 2, zoomStep(camTarget || view.z, a === 'zin' ? 1 : -1), true);
     }
-    if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
+    if (a === 'fit') fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card)]), 1.2, !e.detail ? false : true);
     if (!el) return;
     if (a === 'pdone' && el.t === 'plate') { act(() => patch(el.id, { done: !el.done })); return; }
     if (a === 'qconv' && el.t === 'plate') { act(() => patch(el.id, { k: 'desc', ask: null })); toast('Ответ стал описанием. Вопрос можно вернуть: Ctrl+Z', () => undo()); return; }
@@ -3022,6 +3245,9 @@
     if (a === 'cmenu') cardMenu(el, b);
     if (a === 'pmenu') plateMenu(el, b);
     if (a === 'fmenu') frameMenu(el, b);
+    if (a === 'ffold') { foldFrame(el, !el.fold); return; }
+    if (a === 'fnew') { addMissing(el); return; }
+    if (a === 'fnewno') { addMissing(el, true); return; }
     if (a === 'addplate') addPlateMenu(el, b);
     if (a === 'tedit') { editTitle($('.bd-title', b.closest('.bd-card'))); return; }
     if (a === 'metashow') { const on = b.closest('.bd-card').classList.toggle('show-meta'); b.setAttribute('aria-expanded', on); b.textContent = on ? 'скрыть пустое' : '+ сведения'; }
@@ -3039,6 +3265,16 @@
     if (a === 'hint') { const h = HINT_TEXT[b.dataset.h]; pop(b, '<div class="bd-hintpop"><p class="bd-hintpop-h">' + esc(h[0]) + '</p><p>' + esc(h[1]) + '</p></div>', () => {}, { noFocus: true }); }
   });
   const searchIn = $('[data-a=search]', root);
+  // ряд инструментов, который не влез (телефон, планшет), листается — край, за которым есть ещё, тает
+  const toolsEl = $('.bd-tools', root);
+  const toolsEdge = () => {
+    const more = toolsEl.scrollWidth - toolsEl.clientWidth;
+    toolsEl.classList.toggle('more-r', more > 2 && toolsEl.scrollLeft < more - 2);
+    toolsEl.classList.toggle('more-l', toolsEl.scrollLeft > 2);
+  };
+  toolsEl.addEventListener('scroll', toolsEdge, { passive: true });
+  addEventListener('resize', toolsEdge);
+  new ResizeObserver(toolsEdge).observe(toolsEl);
   searchIn.addEventListener('input', () => { const n = search(searchIn.value); searchIn.setAttribute('aria-label', n ? 'найдено: ' + n : 'поиск по доске'); });
   searchIn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); nextHit(); } if (e.key === 'Escape') { searchIn.value = ''; search(''); searchIn.blur(); } });
 
@@ -3066,10 +3302,32 @@
     else if (k === 'g' || k === 'п') $('[data-a=guns]', root).click();
     else if (k === 'h' || k === 'р') $('[data-a=coach]', root).click();
     else if (k === '/' || k === '.') { e.preventDefault(); searchIn.focus(); }
-    else if (k === '0') fitTo(bbox([...all('frame'), ...all('card'), ...all('plate').filter(p => !p.card)]));
+    else if (k === '0') fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c)), ...all('plate').filter(p => !p.card)]));
     else if (k === '+' || k === '=') $('[data-a=zin]', root).click();
     else if (k === '-') $('[data-a=zout]', root).click();
     else if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); deleteIds([...sel]); }
+    // стрелки — по карточкам: ← → по порядку сцен, ↑ ↓ — в соседний ряд; Enter — править название
+    else if (/^Arrow/.test(e.key)) {
+      const cur = sel.size === 1 ? get([...sel][0]) : null;
+      const cards = framesSorted().filter(f => !f.fold).flatMap(f => cardsIn(f.id)).concat(all('card').filter(c => !get(c.frame)));
+      if (!cards.length) return;
+      e.preventDefault();
+      let next = null;
+      if (!cur || cur.t !== 'card') next = cards[0];
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') next = cards[cards.indexOf(cur) + (e.key === 'ArrowRight' ? 1 : -1)];
+      else {
+        const dn = e.key === 'ArrowDown', cy = cur.y || 0, cx = cur.x || 0;
+        const cand = cards.filter(c => c !== cur && (dn ? (c.y || 0) > cy + ROW_TOL / 2 : (c.y || 0) < cy - ROW_TOL / 2));
+        cand.sort((a, b) => Math.abs((a.y || 0) - cy) - Math.abs((b.y || 0) - cy) || Math.abs((a.x || 0) - cx) - Math.abs((b.x || 0) - cx));
+        const rowY = cand.length ? cand[0].y || 0 : 0;
+        next = cand.filter(c => Math.abs((c.y || 0) - rowY) < ROW_TOL).sort((a, b) => Math.abs((a.x || 0) - cx) - Math.abs((b.x || 0) - cx))[0];
+      }
+      if (!next) return;
+      select(next.id);
+      const n = nodes.get(next.id), r = n && n.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+      if (!r || r.left < vr.left || r.right > vr.right || r.top < vr.top || r.bottom > vr.bottom) centerOn(next, Math.max(view.z, 0.6));
+    }
+    else if (e.key === 'Enter' && sel.size === 1) { const c = get([...sel][0]); if (c && c.t === 'card') { e.preventDefault(); focusField(c.id, 'title'); } }
   });
 
   // ── Открыть и закрыть ────────────────────────────────────
@@ -3078,7 +3336,10 @@
     root.hidden = false;
     root.classList.remove('is-in'); void root.offsetWidth; root.classList.add('is-in');
     document.documentElement.classList.add('board-open');
-    $('.bd-work', root).textContent = (window.Works && Works.current() ? Works.current().name : 'Низкий порог');
+    // подсказка, как двигать и приближать, — первые три раза; дальше она только занимает угол
+    prefs.zhintN = (prefs.zhintN || 0) + 1; savePrefs();
+    $('.bd-zhint', root).hidden = prefs.zhintN > 3;
+    $('.bd-work-t', root).textContent = (window.Works && Works.current() ? Works.current().name : 'Низкий порог');
     if (location.hash !== '#board') history.replaceState(null, '', location.pathname + location.search + '#board');
     applyView();
     if (!loaded) setStatus('загружаю…', 'wait');
