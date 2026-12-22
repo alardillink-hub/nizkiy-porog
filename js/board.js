@@ -2061,6 +2061,7 @@
     if (!was) { side.classList.remove('is-in'); void side.offsetWidth; side.classList.add('is-in'); }
     $$('[data-a=guns]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'guns')));
     $$('[data-a=coach]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'coach')));
+    { const c = !ctb.hidden && ctbCard(); if (c) requestAnimationFrame(() => placeCtb(c, true)); }
     $$('[data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', String(panel === 'chars')));
     if (panel === 'chars') renderChars(focusId);
     if (panel === 'coach') renderCoach();
@@ -2070,7 +2071,7 @@
     if (panel === 'help') renderHelp();
     if (panel === 'cmts') renderCmts();
   }
-  function closeSide() { side.hidden = true; side.dataset.panel = ''; $$('[data-a=guns], [data-a=coach], [data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
+  function closeSide() { side.hidden = true; side.dataset.panel = ''; { const c = !ctb.hidden && ctbCard(); if (c) requestAnimationFrame(() => placeCtb(c, true)); } $$('[data-a=guns], [data-a=coach], [data-a=chars]', root).forEach(b => b.setAttribute('aria-pressed', 'false')); }
   const SIDE_TABS = { coach: 'помощник', guns: 'ружья', chars: 'персонажи', help: 'справка' };
   const sideTabs = () => side.dataset.panel in SIDE_TABS ? '<nav class="bd-side-tabs" role="tablist" aria-label="панели доски">' + Object.keys(SIDE_TABS).map(k => '<button type="button" role="tab" data-a="sidetab" data-p="' + k + '" aria-selected="' + (side.dataset.panel === k) + '">' + SIDE_TABS[k] + '</button>').join('') + '</nav>' : '';
   // панели переключаются кнопками в шапке доски — второй ряд вкладок внутри панели повторял их и
@@ -2340,10 +2341,15 @@
     if (!n) return;
     const r = n.getBoundingClientRect(), pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
     if (r.bottom < vr.top || r.top > vr.bottom || r.right < vr.left || r.left > vr.right) { ctb.style.visibility = 'hidden'; return; }
+    // открыта боковая панель — панель карточки не заходит на неё (на телефоне панель во всю ширину — не считаем)
+    // место панели — без её въезда (transform), иначе в начале анимации она «правее», чем встанет
+    const sr0 = !side.hidden && side.getBoundingClientRect(), sr = sr0 && sr0.width && { left: side.offsetParent === root ? pr.left + side.offsetLeft : sr0.left, right: side.offsetParent === root ? pr.left + side.offsetLeft + side.offsetWidth : sr0.right, top: sr0.top, bottom: sr0.bottom, width: sr0.width };
+    const sideL = sr && sr.left > pr.left + 120 ? sr.left - pr.left : pr.width;
+    if (sr && sr.width && r.right > sr.left + 24 && r.left < sr.right && r.bottom > sr.top && r.top < sr.bottom) { ctb.style.visibility = 'hidden'; return; }
     ctb.style.visibility = '';
-    ctb.style.maxWidth = (pr.width - 16) + 'px';
+    ctb.style.maxWidth = (sideL - 16) + 'px';
     const w = ctb.offsetWidth, h = ctb.offsetHeight;
-    const x = Math.min(pr.width - w - 8, Math.max(8, r.left + r.width / 2 - w / 2 - pr.left));
+    const x = Math.min(sideL - w - 8, Math.max(8, r.left + r.width / 2 - w / 2 - pr.left));
     let y = r.top - pr.top - h - 10, below = false;
     // сверху панель не ложится на то, что написано и нажимается в шапке рамки (название эпизода, вид,
     // меню) и в заголовках рядов — тогда она встаёт под карточку; пустую часть шапки закрыть можно
@@ -2695,16 +2701,113 @@
   // «добавить вопрос» звучало загадочно: кнопка говорит, что будет — ответить там, где пишете
   function btnLabel(x) {
     if (x.a.a === 'q') return (x.a.items.length > 1 ? 'ответить на вопросы' : 'ответить') + (scopeIsCard() ? ' в карточке' : ' на доске');
-    if (x.a.a === 'binom') return 'два слова — и ответить' + (scopeIsCard() ? ' в карточке' : ' на доске');
+    if (x.a.a === 'col') return 'ответить' + (colWhere() || (scopeIsCard() ? ' в карточке' : ' на доске'));
     return x.btn || 'применить';
   }
   const solScore = (pid, i) => { const h = prefs.helped[pid + ':' + i]; return h ? (h.y || 0) - (h.n || 0) : 0; };
   const solsOf = p => p.sol.map((x, i) => [x, i]).sort((a, b) => solScore(p.id, b[1]) - solScore(p.id, a[1]));
   function solHtml(p, x, i) {
+    const head = '<li class="bd-co-sol"><p class="bd-co-st">' + esc(x.t) + '</p>' + (x.who ? '<p class="bd-co-who">' + esc(x.who) + '</p>' : '') + '<p class="bd-co-sd">' + esc(x.d) + '</p>';
+    if (x.a.a === 'col') return head + '<div class="bd-col" data-p="' + p.id + '" data-i="' + i + '">' + colInner(p, x, i) + '</div></li>';
+    return head + solAct(p, x, i) + '</li>';
+  }
+  function solAct(p, x, i, extra) {
     const ap = coach.applied && coach.applied.p === p.id && coach.applied.i === i;
-    return '<li class="bd-co-sol"><p class="bd-co-st">' + esc(x.t) + '</p>' + (x.who ? '<p class="bd-co-who">' + esc(x.who) + '</p>' : '') + '<p class="bd-co-sd">' + esc(x.d) + '</p>' +
-      '<div class="bd-co-sa"><button type="button" class="bd-btn" data-a="coact" data-p="' + p.id + '" data-i="' + i + '"' + (x.a.a === 'q' || x.a.a === 'binom' ? ' title="' + esc('Положит вопрос ' + (scopeIsCard() ? 'в карточку' : 'на доску') + ' с полем для ответа. Готовый ответ превращается в описание сцены.') + '"' : '') + '><span class="bd-t">' + esc(btnLabel(x)) + '</span></button>' +
-      (ap ? '<span class="bd-co-fb">помогло?<button type="button" class="bd-link" data-a="cohelp" data-v="y">да</button><button type="button" class="bd-link" data-a="cohelp" data-v="n">нет</button></span>' : '') + '</div></li>';
+    return '<div class="bd-co-sa"><button type="button" class="bd-btn" data-a="coact" data-p="' + p.id + '" data-i="' + i + '"' + (x.a.a === 'q' || x.a.a === 'col' ? ' title="' + esc('Положит вопрос ' + (scopeIsCard() ? 'в карточку' : 'на доску') + ' с полем для ответа. Готовый ответ превращается в описание сцены.') + '"' : '') + '><span class="bd-t">' + esc(btnLabel(x)) + '</span></button>' +
+      (extra || '') + (ap ? '<span class="bd-co-fb">помогло?<button type="button" class="bd-link" data-a="cohelp" data-v="y">да</button><button type="button" class="bd-link" data-a="cohelp" data-v="n">нет</button></span>' : '') + '</div>';
+  }
+  // ── Столкновение (Родари, Цвикки, две свои сцены): материал берётся с доски автора, поэтому
+  // результат — про его историю, а не про енота и пылесос. Сначала видно, что выпало, потом — вопрос в карточку
+  const COL_MODES = [['far', 'с далёким'], ['box', 'ящик'], ['pair', 'две сцены']];
+  const RE_IC = '<svg class="bd-col-re" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5.2A4.1 4.1 0 0 0 2.6 3.4M2 6.8a4.1 4.1 0 0 0 7.4 1.8"/><path d="M2.4 1.2v2.4h2.4M9.6 10.8V8.4H7.2"/></svg>';
+  const rnd = a => a[Math.floor(Math.random() * a.length)];
+  const cap1 = t => t ? t[0].toUpperCase() + t.slice(1) : t;
+  // «ИНТ. ГАРАЖ ТИХОНА СЕМЁНЫЧА — ДЕНЬ» → «ГАРАЖ ТИХОНА СЕМЁНЫЧА»: заглавные — как в сценарии, имена в них не угадать
+  function cleanPlace(v) {
+    let t = String(v || '').replace(/^\s*(инт|нат)\.?(\s*\/\s*(инт|нат)\.?)?\s*/i, '');
+    t = t.split(/\s+[—–-]\s+/)[0];
+    const parts = t.split('/').map(x => x.trim()).filter(Boolean);
+    t = (parts[parts.length - 1] || '').replace(/\s*\([^)]*\)/g, '').trim();
+    return t.length > 42 ? '' : t;
+  }
+  // имена из текста приходят заглавными («ЕЛЕНА НИКОЛАЕВНА») — в вопросе пишем как в речи; отчества и фамилии — с большой
+  function nameCase(t) {
+    t = String(t || '').trim();
+    if (!t || t !== t.toUpperCase() || !/[А-ЯЁA-Z]/.test(t)) return t;
+    return t.toLowerCase().split(/\s+/).map((w, i) => i === 0 || /(вич|вна|ична|ыч|ов|ова|ев|ева|ин|ина|ский|ская)$/.test(w) ? cap1(w) : w).join(' ');
+  }
+  const colCur = () => coach.scope && coach.scope.k === 'scene' && coach.scope.e && !isTplCard(coach.scope.e) ? get(coach.scope.e.id) : null;
+  function colPool(kind) {
+    const cur = colCur(), out = [];
+    const add = (t, src, mine) => { t = String(t || '').trim(); if (t && !out.some(o => o.t.toLowerCase() === t.toLowerCase())) out.push({ t, src, mine }); };
+    const cards = all('card').filter(c => !isTplCard(c));
+    if (!kind || kind === 'place') cards.forEach(c => add(cleanPlace(c.place), 'место · ' + (c === cur ? 'эта сцена' : '«' + short(c.title || 'без названия', 24) + '»'), c === cur));
+    if (!kind || kind === 'who') cards.forEach(c => (c.who || []).forEach(w => add(nameCase(w), 'герой · ' + (c === cur ? 'эта сцена' : '«' + short(c.title || 'без названия', 24) + '»'), c === cur)));
+    if (!kind || kind === 'thing') all('gun').filter(g => kindOf(g) === 'gun').forEach(g => add(g.name, 'ружьё'));
+    return out;
+  }
+  // своё из этой сцены выпадает чаще: вопрос ляжет в неё
+  const colPick = (pool, not) => { const p = pool.filter(x => !not || x.t !== not.t); if (!p.length) return null; const mine = p.filter(x => x.mine); return mine.length && Math.random() < 0.6 ? rnd(mine) : rnd(p); };
+  const colCards = () => all('card').filter(c => !isTplCard(c));
+  function colRoll(m, slot) {
+    const c = coach.col && coach.col.m === m ? coach.col : (coach.col = { m, v: 0 });
+    if (m === 'far') {
+      if (!slot || slot === 'a') c.a = colPick(colPool(), c.a) || { t: rnd(CO.words), src: 'предмет: на доске пока нет мест, героев и ружей' };
+      if (!slot || slot === 'b') { let f, n = 0; do f = rnd(CO.far).split('|'); while (c.b && f[0] === c.b.n && ++n < 9); c.b = { t: f[0], loc: f[1], gen: f[2], ins: f[3], src: 'далёкое' }; }
+      c.v = 0;
+    }
+    if (m === 'box') {
+      if (!slot || slot === 'who') c.who = colPick(colPool('who'), c.who) || { t: 'главный герой', src: 'имён в «кто» пока нет' };
+      if (!slot || slot === 'place') c.place = colPick(colPool('place'), c.place) || { t: rnd(CO.far).split('|')[0], src: 'мест в «где» пока нет' };
+      if (!slot || slot === 'thing') c.thing = colPick(colPool('thing'), c.thing) || { t: rnd(CO.words), src: 'ружей пока нет, из запаса' };
+    }
+    if (m === 'pair') {
+      const cs = colCards(), cur = colCur();
+      if (cs.length < 2) { c.A = c.B = null; return c; }
+      if (!slot) { c.B = cur || rnd(cs); c.A = rnd(cs.filter(x => x !== c.B)); }
+      else if (slot === 'A') c.A = rnd(cs.filter(x => x !== c.B && x !== c.A)) || c.A;
+      else if (slot === 'B') c.B = rnd(cs.filter(x => x !== c.A && x !== c.B)) || c.B;
+      // причина — раньше следствия
+      if (orderKey(c.A) > orderKey(c.B)) { const t = c.A; c.A = c.B; c.B = t; }
+    }
+    return c;
+  }
+  const colVars = c => [c.a.t + ' ' + c.b.loc, c.a.t + ' вместо ' + c.b.gen, c.a.t + ' ' + c.b.ins].map(cap1);
+  const colCardName = x => '«' + short(x.title || 'без названия', 34) + '»';
+  function colQs(c) {
+    if (c.m === 'far') return [colVars(c)[c.v || 0] + '. Какое событие или деталь это даёт в сцене?'];
+    if (c.m === 'box') return [cap1(c.who.t) + ', ' + c.place.t + ' и ' + c.thing.t + ' — в одной сцене. Что случается?'];
+    return c.A ? ['Как то, что случилось в ' + colCardName(c.A) + ', могло бы вызвать ' + colCardName(c.B) + '? Что для этого посеять раньше?'] : [];
+  }
+  // вопрос двух сцен ложится в выбранную карточку, если она в паре, иначе — в следствие
+  const colTarget = c => { const cur = colCur(); return c.m === 'pair' ? (c.A && cur && (cur.id === c.A.id || cur.id === c.B.id) ? cur : c.B) : cur; };
+  function colWhere() { const c = coach.col; if (!c || c.m !== 'pair' || !c.A) return ''; const t = colTarget(c); return t === colCur() ? ' в карточке' : ' в ' + colCardName(t); }
+  function colInner(p, x, i) {
+    if (!coach.col || coach.colKey !== p.id + ':' + i) { coach.col = null; coach.colKey = p.id + ':' + i; colRoll(x.a.m || 'far'); }
+    const c = coach.col;
+    const seg = '<div class="bd-seg bd-seg-wide bd-col-m" role="radiogroup" aria-label="что сталкивать">' + COL_MODES.map(([k, t]) => '<button type="button" role="radio" data-a="colm" data-v="' + k + '" aria-checked="' + (c.m === k) + '">' + t + '</button>').join('') + '</div>';
+    // в ящике столбец уже назван — откуда слово, без повтора «герой», «место»
+    const chip = (k, lab, w, strip) => { const src = strip ? String(w.src || '').replace(/^(герой|место|ружьё)( · )?/, '') : w.src; return '<button type="button" class="bd-col-w" data-a="colre" data-k="' + k + '" title="выпало другое"><span class="bd-col-l">' + esc(lab) + RE_IC + '</span><span class="bd-col-t">' + esc(w.t) + '</span>' + (src ? '<small>' + esc(src) + '</small>' : '') + '</button>'; };
+    let draw = '', again = 'другая пара', ok = true;
+    if (c.m === 'far') {
+      draw = '<div class="bd-col-row">' + chip('a', 'с доски', c.a) + chip('b', 'из далёкого мира', c.b) + '</div>' +
+        '<p class="bd-col-h">Как связать</p><div class="bd-col-vs" role="radiogroup" aria-label="как связать">' + colVars(c).map((t, k) => '<button type="button" role="radio" class="bd-col-v" data-a="colv" data-v="' + k + '" aria-checked="' + ((c.v || 0) === k) + '">' + esc(t) + '</button>').join('') + '</div>';
+    } else if (c.m === 'box') {
+      again = 'другая тройка';
+      draw = '<div class="bd-col-row is-3">' + chip('who', 'герой', c.who, 1) + chip('place', 'место', c.place, 1) + chip('thing', 'предмет', c.thing, 1) + '</div>';
+    } else if (c.A) {
+      const ep = x => { const f = get(x.frame); return f ? (f.title || 'эпизод') : 'на поле'; };
+      draw = '<div class="bd-col-pair">' + chip('A', 'причина', { t: c.A.title || 'без названия', src: ep(c.A) }) + '<span class="bd-col-arr" aria-hidden="true">↓</span>' + chip('B', 'следствие', { t: c.B.title || 'без названия', src: ep(c.B) }) + '</div>';
+    } else { ok = false; draw = '<p class="bd-co-sd">Нужны хотя бы две карточки сцен.</p>'; }
+    const HINT = { far: 'Слово с вашей доски и слово из далёкого мира, связанные предлогом.', box: 'Герой, место и предмет с вашей доски — то, что вы сами не стали бы сводить в одну сцену.', pair: 'Две ваши сцены, пока ничем не связанные. Как первая могла бы вызвать вторую?' };
+    const hint = c.m !== (x.a.m || 'far') ? '<p class="bd-col-hint">' + HINT[c.m] + '</p>' : '';
+    return seg + hint + '<div class="bd-col-draw" aria-live="polite">' + draw + '</div>' +
+      (ok ? '<p class="bd-col-q">' + esc(colQs(c)[0] || '') + '</p>' + solAct(p, x, i, '<button type="button" class="bd-link" data-a="colre" data-k="">' + again + '</button>') : '');
+  }
+  function colRedraw(box, focusSel) {
+    const p = probById(box.dataset.p), i = +box.dataset.i;
+    box.innerHTML = colInner(p, p.sol[i], i);
+    const f = focusSel && $(focusSel, box); if (f) f.focus();
   }
   function coStuck(s) {
     const rel = CO.problems.filter(p => p.scope.includes(s.k)), rest = CO.problems.filter(p => !p.scope.includes(s.k));
@@ -2748,14 +2851,14 @@
     return items.map((t, i) => create({ id: uid('p'), t: 'plate', card: '', k: 'q', ask: t, text: '', x: Math.round(x0), y: Math.round(y0 + i * 150) }));
   }
   function coAct(a, s) {
-    const card = s.k === 'scene' ? get(s.e.id) : null;
-    if (a.a === 'q' || a.a === 'binom') {
-      const W = CO.words, pick = () => W[Math.floor(Math.random() * W.length)];
-      let w1 = pick(), w2 = pick(); while (w2 === w1 && W.length > 1) w2 = pick();
-      const items = a.a === 'binom' ? ['А что, если «' + w1 + '» + «' + w2 + '»? Что из этого может случиться с героем?'] : a.items;
+    let card = s.k === 'scene' ? get(s.e.id) : null;
+    if (a.a === 'q' || a.a === 'col') {
+      let items = a.items, into = card;
+      if (a.a === 'col') { const c = coach.col; if (!c) return false; items = colQs(c); into = colTarget(c); if (!items.length) return false; }
       coach.lastQ = items.length;
-      const made = act(() => card ? items.map(t => newPlate(get(card.id), 'q', { ask: t, text: '' })) : freeNotes(items, s));
-      const tgt = card || made[0];
+      const made = act(() => into ? items.map(t => newPlate(get(into.id), 'q', { ask: t, text: '' })) : freeNotes(items, s));
+      const tgt = into || made[0];
+      card = into;
       // курсор — в поле ответа первого вопроса
       setTimeout(() => { centerOn(tgt, Math.max(view.z, 0.85)); const n = nodes.get(made[0].id), f = n && $('[data-f=text]', n); if (f) f.focus(); }, 80);
       toast((items.length > 1 ? 'Вопросы — ' : 'Вопрос — ') + (card ? 'в карточке' : 'на доске') + '. Ответьте под вопросом; готовый ответ можно одним щелчком превратить в описание.');
@@ -2782,6 +2885,13 @@
     const b = e.target.closest('[data-a]');
     if (!b || side.dataset.panel !== 'coach') return;
     const a = b.dataset.a, s = coach.scope || { k: 'board' };
+    if (a === 'colm' || a === 'colre') {
+      const box = b.closest('.bd-col'); if (!box) return;
+      if (a === 'colm') { if (coach.col.m !== b.dataset.v) { coach.col = { m: b.dataset.v, v: 0 }; colRoll(b.dataset.v); } colRedraw(box, '[data-a=colm][data-v="' + b.dataset.v + '"]'); }
+      else { colRoll(coach.col.m, b.dataset.k); colRedraw(box, '[data-a=colre][data-k="' + b.dataset.k + '"]'); }
+      return;
+    }
+    if (a === 'colv') { coach.col.v = +b.dataset.v; const box = b.closest('.bd-col'); colRedraw(box, '[data-a=colv][data-v="' + b.dataset.v + '"]'); return; }
     if (a === 'cotab') { coach.tab = b.dataset.v; coach.applied = null; renderCoach(); side.scrollTop = 0; }
     if (a === 'colevel') { prefs.level = b.dataset.v; savePrefs(); changed(true); renderCoach(); }
     if (a === 'coprob') { const id = b.dataset.p; if (b.dataset.tab) { coach.tab = 'stuck'; coach.open = id; } else coach.open = coach.open === id ? '' : id; coach.applied = null; renderCoach(); const sec = $('.bd-co-p.is-open', side); if (sec) sec.scrollIntoView({ block: 'start', behavior: reduce() ? 'auto' : 'smooth' }); }
