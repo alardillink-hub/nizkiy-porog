@@ -3711,7 +3711,8 @@ body:not(.editor-mode) .bd-om { display: none; }
 @property --hs { syntax: '<number>'; inherits: false; initial-value: 1; }
 .ws-dust { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ws-beam { transform: translate3d(calc(var(--mx, 0) * 30px), calc(var(--my, 0) * 18px), 0); }
-.ws-slug { transform: translate3d(calc(var(--mx, 0) * -6px), calc(var(--my, 0) * -4px), 0); }
+/* по горизонтали надпись и подсказка ходят за курсором вместе с названием в центре — ось не разъезжается */
+.ws-slug, .ws-hint { transform: translate3d(calc(var(--mx, 0) * -18px), calc(var(--my, 0) * -4px), 0); }
 /* ближнее (название в свету) уходит за курсором сильнее, дальнее — слабее */
 .ws-reel .ws-item:not(.has-form) > .ws-open {
   transform:
@@ -3740,7 +3741,7 @@ html[data-theme="light"] .ws-ca::before { color: #19c6e6; }
 html[data-theme="light"] .ws-ca::after { color: #e61987; }
 @media (prefers-reduced-motion: reduce) {
   .ws-ca { display: none !important; }
-  .ws-beam, .ws-slug { transform: none; }
+  .ws-beam, .ws-slug, .ws-hint { transform: none; }
 }
 
 
@@ -4513,3 +4514,59 @@ html[data-theme="light"] #scenes-panel { background: var(--menu-bg); }
 /* переключатель вида дорожки — в правой группе настроек, а не впритык ко времени: время слева одно, настройки справа вместе */
 .mu-scrub-row .mu-vizmode { margin-left: auto; margin-right: 1rem; }
 .mu-scrub-row .mu-vizmode + .mu-follow { margin-left: 0; }
+
+/* ── Разбор декабря: шапка, низ, путь-строка ───────────────────────── */
+/* Тьма под шапкой и над нижними кнопками: текст уходит под них в темноту, а не под буквы */
+#read-veil { position: fixed; inset: 0; z-index: 25; pointer-events: none; }
+#read-veil::before, #read-veil::after { content: ''; position: absolute; left: 0; right: 0; }
+#read-veil::before { top: 0; height: 5.6rem; background: linear-gradient(var(--bg) 0, var(--bg) 3.2rem, color-mix(in srgb, var(--bg) 0%, transparent) 100%); }
+#read-veil::after { bottom: 0; height: 5.2rem; background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent) 0, var(--bg) 3rem); opacity: 0.94; }
+html.works-open #read-veil, body:has(#title-screen:not(.hidden)) #read-veil, body.credits-on #read-veil { display: none; }
+html.music-mode #read-veil::after { display: none; }
+.scene-page { padding-top: 5.6rem; padding-bottom: 7rem; }
+
+/* Без коробок: значки, путь и кнопки лежат прямо на темноте */
+#editor-group, html[data-theme="light"] #editor-group { background: none; border: 0; box-shadow: none; backdrop-filter: none; padding: 0; }
+#site-trail .trail, .trail--music { background: none; }
+.nav-arrows button, html[data-theme="light"] .nav-arrows button { background: none; border-color: transparent; }
+.nav-arrows button:hover, .nav-arrows button:focus-visible { border-color: transparent; background: rgba(255, 255, 255, 0.05); }
+#bookmark-btn.is-touch, html[data-theme="light"] #bookmark-btn.is-touch { background: none; border: 0; }
+
+/* Путь — сценарной строкой, как надпись на экране произведений */
+.trail--slug { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.78rem; }
+.trail--slug ol { gap: 0.15rem 0; }
+.trail--slug li { gap: 0; }
+.trail--slug li:first-child { gap: 0.45rem; }
+.trail--slug .trail-sep { color: #9a958a; margin-right: 0.55em; }
+html[data-theme="light"] .trail--slug .trail-sep { color: #6b665c; }
+.trail--slug .trail-tod { color: #6f6b63; white-space: nowrap; }
+.trail--slug .trail-tod::before { content: '\00a0— ночь'; }
+html[data-theme="light"] .trail--slug .trail-tod::before { content: '\00a0— день'; }
+html[data-theme="light"] .trail--slug .trail-tod { color: #8a857a; }
+.trail--slug a:hover, .trail--slug a:focus-visible { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* Подсказка внизу экрана произведений — на левой оси названий (left ставит works.js) */
+.ws-hint { translate: 0 0; left: max(1.5rem, 9vw); }
+
+/* В меню путь к произведениям нужен только на телефоне: на большом экране он уже в шапке */
+@media (min-width: 761px) { #scope-bar .sb-home { display: none; } }
+
+/* Под песней два соседних действия — одного вида: текст с пунктиром, без значков */
+.mu-after .mu-discuss > svg { display: none; }
+.mu-after .mu-discuss > span:first-of-type { text-decoration: underline dotted; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 5px; letter-spacing: 0.02em; }
+.mu-after .mu-discuss:hover > span:first-of-type { text-decoration-style: solid; }
+.mu-after .np-ask-btn:hover, .mu-after .np-ask-btn[aria-expanded="true"] { color: var(--mu-acc); }
+
+/* Номер песни — у стрелок «пред. / след.», где он и нужен */
+.mu-skip { align-items: center; }
+.mu-skip-n { color: var(--text-dim); font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#editor-group [data-tip].tip-show::after { opacity: 1; transition-delay: 0s; }
+/* Телефон: значки справа — тесной группой, чтобы лица читателей не прилипали к «сценам» */
+@media (max-width: 480px) {
+  #editor-group .top-ico { width: 2.2rem; }
+  #editor-group #pr-stack { margin-right: 0; padding-right: 2px; }
+}
+/* У музыки шапки с «эпизодами» нет — строка пути стоит на оси колонки, как надпись на экране произведений;
+   уголок «‹» вынесен на поле, по оси идут буквы */
+.trail--music { left: calc(max(0px, (100vw - 76rem) / 2) + max(1.4rem, 6vw)); margin-left: 0; padding-left: 0; }
+@media (min-width: 761px) { .trail--music { margin-left: -19px; } }

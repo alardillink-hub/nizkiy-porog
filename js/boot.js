@@ -82,3 +82,14 @@ window.NPVol = (function () {
     .observe(document.documentElement, { childList: true, subtree: true });
   return { bind: a => { els.add(a); try { a.volume = eff(); } catch (e) {} return a; }, html, set, get: () => (m ? 0 : v) };
 })();
+
+// Значки в шапке без подписей: на мыши подпись всплывает при наведении, на пальце — после нажатия,
+// на полторы секунды (значок при этом срабатывает как обычно — подпись говорит, что он сделал)
+document.addEventListener('pointerup', e => {
+  if (e.pointerType !== 'touch') return;
+  const b = e.target.closest && e.target.closest('#editor-group [data-tip]');
+  if (!b) return;
+  document.querySelectorAll('#editor-group .tip-show').forEach(x => x.classList.remove('tip-show'));
+  b.classList.add('tip-show');
+  clearTimeout(b._tipT); b._tipT = setTimeout(() => b.classList.remove('tip-show'), 1600);
+}, true);

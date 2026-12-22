@@ -134,7 +134,7 @@
     typed = true;
     const slug = $('.ws-slug', scr), names = [...scr.querySelectorAll('.ws-name')];
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const SLUG = 'ИНТ. АРХИВ — НОЧЬ';
+    const SLUG = 'ИНТ. ПОДКЛЕТ — ' + (document.documentElement.dataset.theme === 'light' ? 'ДЕНЬ' : 'НОЧЬ');
     // копии названия для хроматической аберрации повторяют то, что уже напечатано
     const put = (el, t) => { el.textContent = t; if (el.classList.contains('ws-name')) el.parentElement.querySelectorAll('.ws-ca').forEach(c => { c.dataset.t = t; }); };
     if (reduce) { slug.textContent = SLUG; names.forEach(n => put(n, n.dataset.text)); return; }
@@ -147,6 +147,9 @@
       if (i >= txt.length) { k++; i = 0; setTimeout(tick, 140); } else setTimeout(tick, k === 0 ? 34 : 26);
     })();
   }
+  // тема сменилась — у строки сверху меняется время суток
+  new MutationObserver(() => { const sl = scr && scr.querySelector('.ws-slug'); if (sl && typed) sl.textContent = 'ИНТ. ПОДКЛЕТ — ' + (document.documentElement.dataset.theme === 'light' ? 'ДЕНЬ' : 'НОЧЬ'); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   if (wantScreen) { renderWorks(); listeners.push(() => { if (!scr.hidden) renderWorks(); }); }
 
   // ── Барабан названий ─────────────────────────────────────
@@ -183,15 +186,19 @@
     }
   }
   const reelKick = () => { if (!reelRaf) reelRaf = requestAnimationFrame(reel); };
-  // надпись сверху («ИНТ. АРХИВ — НОЧЬ») встаёт ровно по левому краю названия в центре
+  // надпись сверху («ИНТ. ПОДКЛЕТ — НОЧЬ») встаёт ровно по левому краю названия в центре
   function alignSlug(li) {
     const sl = scr.querySelector('.ws-slug'), nm = li && li.querySelector('.ws-name');
     if (!sl || !nm) return;
-    const r = nm.getBoundingClientRect(); if (!r.width) return;
+    // по самим буквам: у рамки названия бывают поля, а подпись под ним начинается там же, где буквы
+    const mt = li.querySelector('.ws-meta');
+    const r = (mt && mt.getBoundingClientRect().width ? mt : nm).getBoundingClientRect(); if (!r.width) return;
     // сдвиг от параллакса (transform) не трогаем: считаем от текущего положения
     const now = sl.getBoundingClientRect().left, cur = parseFloat(getComputedStyle(sl).left) || 0;
     const want = cur + (r.left - now);
     if (Math.abs(want - cur) > 0.5) sl.style.left = want.toFixed(1) + 'px';
+    const hint = scr.querySelector('.ws-hint'); // подсказка внизу — на той же левой оси
+    if (hint) hint.style.left = (Math.abs(want - cur) > 0.5 ? want : cur).toFixed(1) + 'px';
   }
   // барабан доворачивается не сразу — сверяемся, пока экран открыт
   setInterval(() => { if (!scr.hidden && reelCenter) alignSlug(reelCenter); }, 400);
@@ -745,9 +752,13 @@
   // Одно правило на всех уровнях: в левом верхнем углу — цепочка от «Произведений» до раздела,
   // в котором вы сейчас; каждое звено ведёт на свой уровень. Само место — заголовком на странице.
   const CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M7.5 2.5 4 6l3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  // Путь записан сценарной строкой: «‹ ИНТ. ПОДКЛЕТ. НАЗВАНИЕ — НОЧЬ». Каждое звено — ссылка на свой
+  // уровень, первое ведёт к произведениям; время суток — по теме (тёмная — ночь, светлая — день)
   function trailHtml(items, cls) {
-    return '<nav class="trail' + (cls ? ' ' + cls : '') + '" aria-label="Где вы"><ol>' + items.map((it, i) =>
-      '<li>' + (i ? '<span class="trail-sep" aria-hidden="true">/</span>' : CHEV) + '<a href="' + esc(it.href) + '"' + (it.act ? ' data-trail="' + esc(it.act) + '"' : '') + '>' + esc(it.t) + '</a></li>').join('') + '</ol></nav>';
+    return '<nav class="trail trail--slug' + (cls ? ' ' + cls : '') + '" aria-label="Где вы"><ol>' + items.map((it, i) =>
+      '<li>' + (i ? '<span class="trail-sep" aria-hidden="true">.</span>' : CHEV) + '<a href="' + esc(it.href) + '"' + (it.act ? ' data-trail="' + esc(it.act) + '"' : '') +
+        (i ? '' : ' aria-label="Произведения"') + '>' + esc(i ? it.t : 'Инт. Подклет') + '</a></li>').join('') +
+      '<li class="trail-tod" aria-hidden="true"></li></ol></nav>';
   }
   const HOME_ITEM = () => ({ t: 'Произведения', href: location.pathname });
   window.Trail = { html: trailHtml, home: HOME_ITEM };

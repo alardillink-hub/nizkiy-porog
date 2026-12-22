@@ -1296,7 +1296,7 @@
           '<div class="mu-song-top">' +
             // превью — в том же объёме, что крупная обложка альбома (наклон за курсором, блик), размер прежний
             '<div class="mu-stage mu-stage--small" data-a="' + esc(a.id) + '"><div class="mu-sleeve mu-sleeve--small mu-3d">' + coverHtml(a, 'mu-cover') + '<span class="mu-glare" aria-hidden="true"></span></div></div>' +
-            '<div class="mu-song-hd"><p class="mu-song-n">' + (idx + 1) + ' / ' + a.tracks.length + (ed0 ? '<button type="button" class="mu-tool mu-more" data-do="tmenu" aria-haspopup="menu" aria-label="ещё: переместить, добавить в альбом" title="переместить, добавить ещё в альбом">' + MORE_ICON + '</button>' : '') + '</p>' +
+            '<div class="mu-song-hd">' + (ed0 ? '<p class="mu-song-n">' : '') + (ed0 ? '<button type="button" class="mu-tool mu-more" data-do="tmenu" aria-haspopup="menu" aria-label="ещё: переместить, добавить в альбом" title="переместить, добавить ещё в альбом">' + MORE_ICON + '</button></p>' : '') +
             '<h1 class="mu-title"' + (ed ? ' contenteditable="plaintext-only" spellcheck="false" data-field="ttitle" aria-label="название песни"' : '') + '>' + esc(t.title) + '</h1></div>' +
           '</div>' +
         '</header>' +
@@ -1312,7 +1312,7 @@
             '</button>' +
             '<div class="mu-scrub"><canvas class="mu-wave" role="slider" tabindex="0" aria-label="перемотка" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas>' +
             '<div class="mu-scrub-row"><span class="mu-time">' + (cur ? fmt(audio.currentTime) + ' / ' + fmt(audio.duration || t.dur) : '0:00 / ' + fmt(t.dur)) + '</span>' + (isEd() ? '<button type="button" class="mu-tool mu-vizmode" data-do="vizmode" title="вид дорожки — пока выбираем">' + (vizMode === 'pen' ? 'самописец' : 'волоски') + '</button>' : '') + (t.sync && t.lyrics ? '<button type="button" class="mu-tool mu-follow" data-do="follow" aria-pressed="' + follow + '" title="страница едет за строкой, которая поётся">следить за текстом</button>' : '') + NPVol.html() +
-              '<span class="mu-skip"><button type="button" class="mu-tool" data-do="prev" aria-label="предыдущая песня"' + (idx > 0 ? '' : ' disabled') + '>‹ пред.</button>' +
+              '<span class="mu-skip"><button type="button" class="mu-tool" data-do="prev" aria-label="предыдущая песня"' + (idx > 0 ? '' : ' disabled') + '>‹ пред.</button>' + (a.tracks.length > 1 ? '<span class="mu-skip-n">' + (idx + 1) + ' из ' + a.tracks.length + '</span>' : '') +
               '<button type="button" class="mu-tool" data-do="next" aria-label="следующая песня"' + (idx < a.tracks.length - 1 ? '' : ' disabled') + '>след. ›</button></span></div></div>' +
           '</div>'
         : emb ? '<div class="mu-embed' + (emb.h === 'video' ? ' is-video' : '') + '"><iframe src="' + esc(emb.src) + '" title="Плеер ' + esc(emb.name) + '" loading="lazy" allow="autoplay; encrypted-media; fullscreen" ' + (emb.h !== 'video' ? 'height="' + emb.h + '"' : '') + ' referrerpolicy="strict-origin-when-cross-origin"></iframe></div>'
