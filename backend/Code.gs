@@ -1966,6 +1966,28 @@ function boardClean_(e) {
   return x;
 }
 
+// два листа — в один: у каждого куска побеждает более поздняя правка (bu), убранные (gone) не возвращаются,
+// кусок, которого нет в новом списке, встаёт после своего прежнего соседа
+function boardMergeBox_(a, b) {
+  if (!Array.isArray(a.blocks) || !Array.isArray(b.blocks)) return null;
+  const newer = (b.u || 0) >= (a.u || 0) ? b : a, older = newer === b ? a : b;
+  const gone = {};
+  (a.gone || []).concat(b.gone || []).forEach(function (id) { gone[id] = 1; });
+  const out = JSON.parse(JSON.stringify(newer)), byId = {};
+  out.blocks.forEach(function (x, i) { byId[x.id] = i; });
+  older.blocks.forEach(function (x) { const i = byId[x.id]; if (i != null && (x.bu || 0) > (out.blocks[i].bu || 0)) out.blocks[i] = x; });
+  older.blocks.forEach(function (x, i) {
+    if (byId[x.id] != null || gone[x.id]) return;
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) { const k = out.blocks.map(function (q) { return q.id; }).indexOf(older.blocks[j].id); if (k >= 0) { at = k + 1; break; } }
+    out.blocks.splice(at, 0, x);
+    byId[x.id] = at;
+  });
+  out.blocks = out.blocks.filter(function (x) { return !gone[x.id]; }).slice(0, 400);
+  out.gone = Object.keys(gone).slice(-200);
+  out.u = Math.max(a.u || 0, b.u || 0) + 1; // слитый лист новее обоих — его примут все, и отправивший тоже
+  return out;
+}
 function boardSync_(b, trusted) {
   const auth = trusted ? { who: 'ai' } : boardAuth_(b);
   if (!auth) return { ok: false, error: 'auth' };
@@ -2003,6 +2025,8 @@ function boardSync_(b, trusted) {
         const x = boardClean_(e);
         if (!x) return;
         const old = d.els[x.id];
+        // лист сливается по кускам: правки двоих в одном листе не затирают друг друга
+        if (old && old.t === 'box' && x.t === 'box' && !old.del) { const m = boardMergeBox_(old, x); if (m) { m.r = d.rev; d.els[x.id] = m; return; } }
         if (old && (old.u || 0) > x.u) return; // на доске уже более поздняя правка
         x.r = d.rev;
         d.els[x.id] = x;

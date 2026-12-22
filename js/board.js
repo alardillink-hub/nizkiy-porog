@@ -131,6 +131,14 @@
   function patch(id, p) {
     const e = els.get(id);
     if (!e) return null;
+    // лист правят по кускам: у каждого куска своя метка правки, у листа — список убранных кусков.
+    // Скрипт сливает два листа по кускам, и правки двоих в одном листе не затирают друг друга
+    if (e.t === 'box' && p.blocks) {
+      const old = new Map((e.blocks || []).map(b => [b.id, JSON.stringify(b)])), now = Date.now();
+      p = Object.assign({}, p, { blocks: p.blocks.map(b => old.get(b.id) === JSON.stringify(b) ? b : Object.assign({}, b, { bu: now })) });
+      const keep = new Set(p.blocks.map(b => b.id)), gone = (e.blocks || []).filter(b => !keep.has(b.id)).map(b => b.id);
+      if (gone.length) p.gone = [...new Set([...(e.gone || []), ...gone])].slice(-200);
+    }
     record(id);
     const n = Object.assign({}, e, p);
     put(n);
@@ -148,7 +156,13 @@
     const back = new Map();
     t.forEach((prev, id) => {
       back.set(id, els.has(id) ? clone(els.get(id)) : null);
-      if (prev) { const e = clone(prev); e.u = Date.now(); els.set(id, e); dirty.set(id, e); }
+      if (prev) {
+        const e = clone(prev); e.u = Date.now();
+        // вернуть убранный кусок листа: под новым именем, иначе скрипт помнит его убранным
+        const cur = els.get(id);
+        if (e.t === 'box' && cur && cur.gone) { const g = new Set(cur.gone); e.gone = cur.gone; e.blocks = (e.blocks || []).map(b => g.has(b.id) ? Object.assign({}, b, { id: uid('b'), bu: Date.now() }) : b); }
+        els.set(id, e); dirty.set(id, e);
+      }
       else if (els.has(id)) { els.delete(id); dirty.set(id, { id, del: 1, u: Date.now() }); }
     });
     to.push(back);
@@ -194,6 +208,7 @@
       setStatus('нет связи — повторю', 'bad');
     } finally { syncing = false; }
   }
+  const warnedAt = {};
   function applyRemote(r) {
     if (r.full) {
       const ids = new Set(r.els.map(e => e.id));
@@ -207,6 +222,13 @@
       if (loc && (loc.u || 0) > (e.u || 0)) return;
       if (loc && loc.u === e.u) return;
       els.set(e.id, e); touched = true;
+      // этот блок сейчас правлю я, а правка пришла от второго редактора — сказать, а не терять молча
+      const fn = nodes.get(e.id);
+      if (loaded && loc && fn && fn.contains(document.activeElement) && document.activeElement.isContentEditable && Date.now() - (warnedAt[e.id] || 0) > 15000) {
+        warnedAt[e.id] = Date.now();
+        const who = (people.find(p => p.sel === e.id) || {}).name;
+        toast((who ? who : 'Второй редактор') + ' тоже правит этот блок — сохранится тот, кто правит последним');
+      }
     });
     if (touched && loaded) motion.flip = true; // правки второго редактора — тоже доезжают, а не прыгают
     if (r.types) srvTypes = new Set(r.types);
@@ -221,7 +243,7 @@
     clearTimeout(syncT);
     const ms = isOpen() ? (document.hidden ? 8000 : 1300) : (isEd() ? 30000 : 0);
     if (!ms) return;
-    syncT = setTimeout(async () => { await sync(); loop(); }, dirty.size && isOpen() ? 500 : ms);
+    syncT = setTimeout(async () => { await sync(); if (isOpen() && Date.now() - (loop.tx || 0) > 5000) { loop.tx = Date.now(); if (syncFromText()) changed(); } loop(); }, dirty.size && isOpen() ? 500 : ms);
   }
 
   // ── Разметка доски ───────────────────────────────────────
@@ -239,8 +261,8 @@
         '<button type="button" class="bd-btn bd-ur" data-a="redo" title="вернуть отменённое (Ctrl+Y)" aria-label="вернуть" disabled><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.2 6.5H6.5a3.5 3.5 0 0 0 0 7H9"/></svg></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
         '<button type="button" class="bd-btn" data-a="addmenu" aria-haspopup="menu" title="сцена (N), заметка (T), надпись (W), картинка (I), лист (B), эпизод (F)"><span class="bd-t">+ добавить</span></button>' +
-        '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<button type="button" class="bd-btn" data-a="cmmode" aria-pressed="false" title="комментарий (C): щёлкните по месту или блоку на доске"><span class="bd-t">комментарий</span><span class="bd-cm-n" hidden></span></button>' +
+        '<button type="button" class="bd-btn" data-a="linkmode" aria-pressed="false" title="провести связь (L)"><span class="bd-t">связь</span></button>' +
         '<span class="bd-sep" aria-hidden="true"></span>' +
         '<button type="button" class="bd-btn" data-a="guns" aria-pressed="false" title="ружья Чехова, а ещё повторы и коллбэки, что знает зритель (G)">' + I.gun + '<span class="bd-t">ружья</span><span class="bd-warn-n" hidden></span></button>' +
         '<button type="button" class="bd-btn" data-a="chars" aria-pressed="false" title="персонажи: чего хотят, во что верят, как говорят"><span class="bd-t">персонажи</span></button>' +
@@ -263,7 +285,7 @@
       '</div>' +
       '<div class="bd-empty" hidden>' +
         '<p class="bd-empty-t">Доска пуста</p>' +
-        '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену — сам текст при этом не меняется. Или начните с чистого листа: двойной щелчок по полю — новая карточка.</p>' +
+        '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену — сам текст при этом не меняется. Или начните с чистого листа: двойной щелчок по полю — новая карточка. Надпись — <kbd>W</kbd>, картинка — перетащите файл, лист с картинками и текстом — <kbd>B</kbd>, комментарий — <kbd>C</kbd>.</p>' +
         '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="copath"><span class="bd-t">пошагово с нуля</span></button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка</span></button></div>' +
       '</div>' +
     '</div>' +
@@ -320,6 +342,7 @@
     view.y = yMin > yMax ? (yMin + yMax) / 2 : Math.min(yMax, Math.max(yMin, view.y));
   }
   function applyView() {
+    if (!(view.z > 0) || !isFinite(view.z) || !isFinite(view.x) || !isFinite(view.y)) Object.assign(view, { x: 80, y: 80, z: 1 });
     clampView();
     world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.z + ')';
     vp.style.setProperty('--iz', String(1 / view.z));
@@ -474,15 +497,17 @@
     if (!f || !!f.fold === on) return;
     const n = nodes.get(f.id);
     if (!n) return;
-    const fullH = on ? n.offsetHeight : (f.foldH || 600), shortH = on ? frameHead(f) + 46 : n.offsetHeight;
-    const dy = on ? shortH - fullH : fullH - shortH, top = n.offsetTop, x0 = n.offsetLeft, x1 = x0 + n.offsetWidth;
+    const fullH = on ? n.offsetHeight : (f.foldH || 600), shortNow = n.offsetHeight, top = n.offsetTop, x0 = n.offsetLeft, x1 = x0 + n.offsetWidth;
+    // рамки ниже — запоминаем до перемены
+    const below = all('frame').filter(o => { if (o.id === f.id) return false; const on2 = nodes.get(o.id); return on2 && on2.offsetTop > top && on2.offsetLeft <= x1 && on2.offsetLeft + on2.offsetWidth >= x0; });
     if (on) sel.forEach(id => { const c = get(id); if (c && c.frame === f.id) sel.delete(id); });
     act(() => {
       patch(f.id, on ? { fold: true, foldH: fullH } : { fold: false });
-      all('frame').forEach(o => {
-        if (o.id === f.id) return;
-        const on2 = nodes.get(o.id); if (!on2) return;
-        if (on2.offsetTop <= top || on2.offsetLeft > x1 || on2.offsetLeft + on2.offsetWidth < x0) return;
+      // высоту полоски меряем по-настоящему, после отрисовки: прикидка давала сдвиг, который копился с каждым циклом
+      let dy;
+      if (on) { render(); motion.flip = true; dy = n.offsetHeight - fullH; } else dy = fullH - shortNow;
+      below.forEach(o => {
+        o = get(o.id);
         patch(o.id, { y: (o.y || 0) + dy });
         cardsIn(o.id).forEach(c => patch(c.id, { y: (c.y || 0) + dy }));
       });
@@ -531,10 +556,12 @@
   function moveView(to, anim, ms, anchor) {
     cancelAnimationFrame(camRaf);
     camTarget = anim ? to.z : 0;
+    if (!(to.z > 0) || !isFinite(to.z) || !isFinite(to.x) || !isFinite(to.y)) return; // защита: не ставить камеру в бесконечность
     if (!anim || reduce() || !isOpen()) { Object.assign(view, to); applyView(); return; }
     const from = Object.assign({}, view), t0 = performance.now(), dur = ms || 320;
     (function step(now) {
-      const k = EASE(Math.min(1, (now - t0) / dur));
+      // метка кадра бывает раньше t0 (нажатие обработано в том же кадре): без нижней границы k уходит в минус и масштаб улетает
+      const k = EASE(Math.max(0, Math.min(1, (now - t0) / dur)));
       // масштаб — в логарифме, чтобы приближение ощущалось равномерным
       view.z = Math.exp(Math.log(from.z) + (Math.log(to.z) - Math.log(from.z)) * k);
       if (anchor) { view.x = anchor.sx - anchor.wx * view.z; view.y = anchor.sy - anchor.wy * view.z; }
@@ -677,6 +704,7 @@
       n.dataset.id = f.id;
       n.dataset.fresh = '1';
       n.innerHTML =
+        '<span class="bd-far-f" aria-hidden="true"></span>' +
         '<header class="bd-frame-h" title="тяните за шапку, чтобы переставить эпизод вместе со сценами"><button type="button" class="bd-ico bd-fold" data-a="ffold" aria-expanded="true" aria-label="свернуть рамку"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 5.5 7 8.5l3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' + field('title', 'Эпизод', 'bd-ftitle') +
           '<span class="bd-ep"></span>' +
           '<span class="bd-fnew" hidden><button type="button" class="bd-fnew-go" data-a="fnew"></button><button type="button" class="bd-fnew-x" data-a="fnewno" aria-label="не добавлять эти сцены на доску" title="не нужно — больше не предлагать">×</button></span>' +
@@ -703,6 +731,9 @@
     if ((f.view || 'free') === 'free') { n.style.height = (f.h || 480) + 'px'; const ln = $('.bd-lanes', n); ln.innerHTML = ''; delete ln.dataset.html; }
     n.classList.toggle('is-lanes', (f.view || 'free') !== 'free');
     n.classList.toggle('is-folded', !!f.fold);
+    // издалека — название эпизода (у свёрнутого — и сколько сцен) постоянного экранного размера
+    const fc = cardsIn(f.id).length, ft = (f.title || 'Эпизод') + (f.fold ? ' · ' + fc + ' ' + plural(fc, 'сцена', 'сцены', 'сцен') : '');
+    const ff = $('.bd-far-f', n); if (ff.textContent !== ft) ff.textContent = ft;
     const fb = $('.bd-fold', n); fb.setAttribute('aria-expanded', String(!f.fold)); fb.setAttribute('aria-label', f.fold ? 'развернуть рамку' : 'свернуть рамку'); fb.title = f.fold ? 'развернуть: показать сцены' : 'свернуть в полоску: остаются название и мгла';
     const sum = f.fold ? cardsIn(f.id).length : 0;
     $('.bd-ep', n).textContent = f.fold ? sum + ' ' + plural(sum, 'сцена', 'сцены', 'сцен') + (epTxt ? ' · ' + epTxt : '') : epTxt;
@@ -723,7 +754,7 @@
       const re = /\bdata-mood="([^"]*)"/g; let m;
       while ((m = re.exec(body))) ticks.push('<i class="bd-mood-t' + (m[1] === '=' ? ' is-back' : '') + '" style="left:' + (m.index / Math.max(1, body.length) * 100).toFixed(1) + '%;--mt:' + (MOOD_TONE[m[1].split(/[|@]/)[0]] || 'transparent') + '"></i>');
       const name = (sc.title || 'сцена ' + (i + 1)).replace(/<[^>]*>/g, '');
-      return '<button type="button" class="bd-mood-s' + (v ? '' : ' is-def') + '" data-i="' + i + '" style="--mt:' + (MOOD_TONE[id] || MOOD_TONE.mgla) + '" title="' + esc(name + ' — мгла: ' + (window.NPMood.label ? NPMood.label(v || 'mgla') : id) + (ticks.length ? ', внутри размечено мест: ' + ticks.length : '')) + '">' + ticks.join('') + '</button>';
+      return '<button type="button" tabindex="' + (i ? -1 : 0) + '" class="bd-mood-s' + (v ? '' : ' is-def') + '" data-i="' + i + '" style="--mt:' + (MOOD_TONE[id] || MOOD_TONE.mgla) + '" title="' + esc(name + ' — мгла: ' + (window.NPMood.label ? NPMood.label(v || 'mgla') : id) + (ticks.length ? ', внутри размечено мест: ' + ticks.length : '')) + '">' + ticks.join('') + '</button>';
     }).join('');
     const key = f.ep + '|' + h;
     if (box.dataset.k !== key) { box.innerHTML = '<span class="bd-mood-l">мгла</span><div class="bd-mood-row">' + h + '</div>'; box.dataset.k = key; box.dataset.ep = f.ep; }
@@ -733,6 +764,13 @@
     box.hidden = false;
   }
   document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.bd-mood')) e.stopPropagation(); }, true);
+  // полоса мглы — одна остановка Tab, по сценам — стрелками (иначе Tab застревает в двадцати отрезках)
+  document.addEventListener('keydown', e => {
+    const b = e.target.closest && e.target.closest('.bd-mood-s');
+    if (!b || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+    const all0 = $$('.bd-mood-s', b.parentElement), i = all0.indexOf(b), nx = all0[i + (e.key === 'ArrowRight' ? 1 : -1)];
+    if (nx) { e.preventDefault(); e.stopPropagation(); b.tabIndex = -1; nx.tabIndex = 0; nx.focus(); }
+  }, true);
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('.bd-mood-s');
     if (!b || !window.NPMood || !NPMood.pick) return;
@@ -966,7 +1004,7 @@
     n.removeAttribute('data-id');
     n.classList.add('is-ghost', 'bd-exit');
     n.addEventListener('animationend', () => n.remove(), { once: true });
-    setTimeout(() => n.remove(), 1500);
+    setTimeout(() => n.remove(), 400); // запасной путь, если конец анимации не пришёл: призрак не висит
   }
   function enterFresh() {
     $$('[data-fresh]', layer).forEach(n => {
@@ -1009,7 +1047,7 @@
       n.style.left = r.x + 'px'; n.style.top = r.y + 'px'; n.style.width = r.w + 'px'; n.style.height = r.h + 'px';
     });
     drawLinks();
-    if (before) play(before);
+    if (before) { play(before); clearTimeout(render.pinT); render.pinT = setTimeout(() => { renderPins(); placeCpop(); drawLinks(); }, 420); } // флажки и связи — по местам после того, как всё доехало
     enterFresh();
     cbox = contentBox();
     if (!drag) { cancelAnimationFrame(sepQ); sepQ = requestAnimationFrame(separateFrames); }
@@ -1022,11 +1060,12 @@
     updateSelBar();
     updateCtb();
     updateUndoBtns();
+    miniCollect();
     drawMini();
     if (!isOpen()) return;
     renderPins();
     placeFbar();
-    if (!cpop.hidden) { if (cmOpen && !get(cmOpen)) closeThread(); else if (cmOpen && !cpop.contains(document.activeElement)) showThread(); else placeCpop(); }
+    if (!cpop.hidden) { if (cmOpen && !get(cmOpen)) closeThread(); else { updThread(); placeCpop(); } }
     if (side.dataset.panel === 'cmts' && !side.hidden && !side.contains(document.activeElement)) renderCmts();
   }
   function lanesOf(f) {
@@ -1044,7 +1083,8 @@
     if (!n) return FRAME_HEAD;
     // шапка, пояснение и полоса мглы — всё, что стоит над рядами (без полосы ряды съезжали под карточки)
     const h = $('.bd-frame-h', n), note = $('.bd-fnote', n), md = $('.bd-mood', n);
-    const mh = md && !md.hidden ? md.offsetHeight + (parseFloat(getComputedStyle(md).marginTop) || 0) + (parseFloat(getComputedStyle(md).marginBottom) || 0) : 0;
+    if (md && !md.hidden && frameHead.mm == null) { const cs = getComputedStyle(md); frameHead.mm = (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0); }
+    const mh = md && !md.hidden ? md.offsetHeight + (frameHead.mm || 0) : 0;
     return (h ? h.offsetHeight : FRAME_HEAD) + (note && !note.hidden ? note.offsetHeight : 0) + mh;
   }
   // ряды: у каждого — шапка с названием и признаком, по которому туда кладут; карточки — ниже шапки
@@ -1185,6 +1225,9 @@
 
   // ── Связи (SVG) ──────────────────────────────────────────
   function anchor(id) {
+    // карточка (или плашка в ней) в свёрнутой рамке — связь цепляется к полоске рамки: видно, что внутрь что-то ведёт
+    const e0 = get(id), hostC = e0 && (e0.t === 'plate' && e0.card ? get(e0.card) : e0);
+    if (hostC && hostC.t === 'card' && folded(hostC)) { const f = get(hostC.frame), fb = f && boxOf(f); return fb ? Object.assign({ folded: f.id }, fb) : null; }
     const n = nodes.get(id);
     if (!n || !n.isConnected || !n.offsetParent && !n.classList.contains('is-free')) return null;
     const e = get(id);
@@ -1217,7 +1260,7 @@
     const seenL = new Set();
     all('link').forEach(l => {
       const a = anchor(l.a), b = anchor(l.b);
-      if (!a || !b) return;
+      if (!a || !b || (a.folded && a.folded === b.folded)) return; // оба конца в одной свёрнутой рамке — связь внутри неё
       seenL.add(l.id);
       const p = pathBetween(a, b, l);
       const cls = 'bd-l ' + (l.k === 'scene' ? 'bd-l-scene s-' + (l.sense || 'therefore') : 'bd-l-thread t-' + (l.type || 'other')) + (sel.has(l.id) ? ' is-sel' : '');
@@ -1235,7 +1278,8 @@
       if (g.getAttribute('class') !== cls) g.setAttribute('class', cls + (g.classList.contains('is-fresh') ? ' is-fresh' : ''));
       const hit = g.firstChild, path = hit.nextSibling, fo = path.nextSibling;
       if (hit.getAttribute('d') !== p.d) { hit.setAttribute('d', p.d); path.setAttribute('d', p.d); }
-      if (l.k === 'scene') path.setAttribute('marker-end', 'url(#bd-arrow)'); else path.removeAttribute('marker-end');
+      if (l.k === 'scene' || l.dir === 'fwd' || l.dir === 'both') path.setAttribute('marker-end', 'url(#bd-arrow)'); else path.removeAttribute('marker-end');
+      if (l.dir === 'both') path.setAttribute('marker-start', 'url(#bd-arrow)'); else path.removeAttribute('marker-start');
       fo.style.display = label ? '' : 'none';
       fo.setAttribute('x', p.mid.x - 90); fo.setAttribute('y', p.mid.y - 13);
       const sp = fo.querySelector('span'); if (sp.textContent !== label) sp.textContent = label;
@@ -1292,24 +1336,45 @@
 
   // ── Мини-карта ───────────────────────────────────────────
   let miniBox = null;
+  // мини-карта: прямоугольники считаются при отрисовке доски (дорого — по разметке), а при сдвиге и
+  // масштабе перерисовывается только рамка обзора поверх готового слепка
+  let miniRects = null;
+  function miniCollect() {
+    const R = e => boxOf(e);
+    miniRects = {
+      frames: all('frame').map(R).filter(Boolean),
+      cards: all('card').filter(c => !folded(c)).map(R).filter(Boolean),
+      blocks: [...els.values()].filter(e => isBlk(e) || (e.t === 'plate' && !e.card)).map(e => Object.assign({ t: e.t }, R(e))).filter(b => b.w != null),
+      pins: typeof cmRoots === 'function' ? cmRoots().filter(c => !c.done || prefs.cmDone).map(c => cmPoint(c)).filter(Boolean) : []
+    };
+  }
   function drawMini() {
     if (!isOpen()) return;
+    if (!miniRects) miniCollect();
     const ctx = mini.getContext('2d'), W = mini.width, H = mini.height;
     ctx.clearRect(0, 0, W, H);
-    const items = [...all('frame'), ...all('card').filter(c => !get(c.frame))];
-    const b = bbox(items);
+    const all0 = [...miniRects.frames, ...miniRects.cards.filter(c => !miniRects.frames.some(f => c.x >= f.x && c.x <= f.x + f.w && c.y >= f.y && c.y <= f.y + f.h)), ...miniRects.blocks];
+    let b = null;
+    if (all0.length) { const x0 = Math.min(...all0.map(r => r.x)), y0 = Math.min(...all0.map(r => r.y)); b = { x: x0, y: y0, w: Math.max(...all0.map(r => r.x + r.w)) - x0, h: Math.max(...all0.map(r => r.y + r.h)) - y0 }; }
     const r = vp.getBoundingClientRect();
     const vw = { x: -view.x / view.z, y: -view.y / view.z, w: r.width / view.z, h: r.height / view.z };
     const u = b ? { x: Math.min(b.x, vw.x), y: Math.min(b.y, vw.y), w: 0, h: 0 } : vw;
     if (b) { u.w = Math.max(b.x + b.w, vw.x + vw.w) - u.x; u.h = Math.max(b.y + b.h, vw.y + vw.h) - u.y; } else { u.w = vw.w; u.h = vw.h; }
     const s = Math.min((W - 12) / u.w, (H - 12) / u.h), ox = 6 - u.x * s + (W - 12 - u.w * s) / 2, oy = 6 - u.y * s + (H - 12 - u.h * s) / 2;
     miniBox = { s, ox, oy };
-    const cs = getComputedStyle(root);
-    ctx.fillStyle = cs.getPropertyValue('--bd-mini-frame').trim() || 'rgba(255,255,255,.08)';
-    all('frame').forEach(f => { const bb = boxOf(f); ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(2, bb.h * s)); });
-    ctx.fillStyle = cs.getPropertyValue('--bd-mini-card').trim() || 'rgba(255,255,255,.4)';
-    all('card').filter(c => !folded(c)).forEach(c => { const bb = boxOf(c); ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(1.5, bb.h * s)); });
-    ctx.strokeStyle = cs.getPropertyValue('--bd-accent').trim() || '#d4af37';
+    if (!drawMini.cs) drawMini.cs = {};
+    const cs = getComputedStyle(root), col = k => cs.getPropertyValue(k).trim();
+    ctx.fillStyle = col('--bd-mini-frame') || 'rgba(255,255,255,.08)';
+    miniRects.frames.forEach(bb => ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(2, bb.h * s)));
+    ctx.fillStyle = col('--bd-mini-card') || 'rgba(255,255,255,.4)';
+    miniRects.cards.forEach(bb => ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(1.5, bb.h * s)));
+    // надписи, картинки, листы, заметки — тоном потише карточек
+    ctx.globalAlpha = 0.6;
+    miniRects.blocks.forEach(bb => ctx.fillRect(ox + bb.x * s, oy + bb.y * s, Math.max(2, bb.w * s), Math.max(1.5, bb.h * s)));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#4a6cf7';
+    miniRects.pins.forEach(p => { ctx.beginPath(); ctx.arc(ox + p.x * s, oy + p.y * s, 2, 0, 7); ctx.fill(); });
+    ctx.strokeStyle = col('--bd-accent') || '#d4af37';
     ctx.lineWidth = 1.2;
     ctx.strokeRect(ox + vw.x * s, oy + vw.y * s, vw.w * s, vw.h * s);
   }
@@ -1349,7 +1414,7 @@
     hitI = (hitI + 1) % hitList.length;
     const e = hitList[hitI];
     const hc = e.t === 'plate' && e.card ? get(e.card) : e;
-    if (folded(hc)) { foldFrame(get(hc.frame), false); setTimeout(() => centerOn(hc, Math.max(view.z, 0.8), false), 80); return; }
+    if (folded(hc)) { foldFrame(get(hc.frame), false); setTimeout(() => centerOn(hc, Math.max(view.z, 0.8), false), 460); return; } // после того, как рамка развернулась и соседи доехали
     centerOn(e.t === 'plate' && e.card ? get(e.card) || e : e, Math.max(view.z, 0.8), false); // с клавиатуры — сразу
   }
 
@@ -1427,7 +1492,18 @@
 
   // ── Связь с текстом сценария ─────────────────────────────
   const tplEl = document.createElement('template');
+  // разбор сцены дорогой (через разметку), а зовут его на каждую карточку при каждой отрисовке — помним по тексту сцены
+  const infoCache = new Map();
   function sceneInfo(html) {
+    const key = String(html || '');
+    const hit = infoCache.get(key);
+    if (hit) return Object.assign({}, hit, { who: hit.who.slice() });
+    const v = sceneInfo0(key);
+    if (infoCache.size > 3000) infoCache.clear();
+    infoCache.set(key, v);
+    return Object.assign({}, v, { who: v.who.slice() });
+  }
+  function sceneInfo0(html) {
     tplEl.innerHTML = html || '';
     const inner = tplEl.content.querySelector('.scene-inner') || tplEl.content;
     const t = inner.querySelector('.scene-title'), l = inner.querySelector('.scene-label');
@@ -1444,8 +1520,9 @@
     const list = epScenes(f.ep);
     if (!list || !list.length) return [];
     const have = new Set(all('card').map(c => c.scene && c.scene.sid).filter(Boolean)), skip = new Set(f.skip || []);
-    return list.map((sc, i) => ({ i, sid: sidOf(sc.html), title: (sceneInfo(sc.html).label || sceneInfo(sc.html).title || sc.title || 'сцена ' + (i + 1)).replace(/<[^>]*>/g, '') }))
-      .filter(m => !(m.sid && (have.has(m.sid) || skip.has(m.sid))));
+    // сначала отбор по метке сцены (дёшево), разбор — только у тех, кого нет на доске
+    return list.map((sc, i) => ({ i, sc, sid: sidOf(sc.html) })).filter(m => !(m.sid && (have.has(m.sid) || skip.has(m.sid))))
+      .map(m => { const inf = sceneInfo(m.sc.html); return { i: m.i, sid: m.sid, title: (inf.label || inf.title || m.sc.title || 'сцена ' + (m.i + 1)).replace(/<[^>]*>/g, '') }; });
   }
   // добавить их: каждая — сразу за карточкой предыдущей сцены, соседи в ряду расступаются
   function addMissing(f, dismiss) {
@@ -1493,10 +1570,13 @@
     if (d && d.scenes) return d.scenes;
     return null;
   }
+  const sidIdx = new WeakMap(); // список сцен → { sid: номер }
   function sceneBySid(ep, s) {
     const list = epScenes(ep);
     if (!list) return null;
-    const idx = list.findIndex(x => sidOf(x.html) === s);
+    let m = sidIdx.get(list);
+    if (!m) { m = new Map(); list.forEach((x, i) => { const k = sidOf(x.html); if (k && !m.has(k)) m.set(k, i); }); sidIdx.set(list, m); }
+    const idx = m.has(s) ? m.get(s) : -1;
     return idx < 0 ? null : Object.assign({ idx }, sceneInfo(list[idx].html));
   }
   // правка сцен эпизода: открыт — через страницу, иначе — через черновик и сохранение
@@ -1530,6 +1610,63 @@
     if (store.remote && store.remote.episodes && store.remote.episodes[ep]) store.remote.episodes[ep].scenes = data;
     return res;
   }
+  // ── карточка ↔ сцена текста: название = подпись сцены, «где» = заголовок «ИНТ. …», «кто» — по репликам ──
+  // Из текста на доску — при открытии доски и раз в несколько секунд (без записи в отмену: это не правка автора).
+  // С доски в текст — когда правку названия или «где» закончили (ушли из поля).
+  function syncFromText() {
+    let n = 0;
+    all('card').forEach(c => {
+      if (!c.scene || !c.scene.sid) return;
+      const info = sceneBySid(c.scene.ep, c.scene.sid);
+      if (!info) return;
+      const cn = nodes.get(c.id), editing = cn && cn.contains(document.activeElement);
+      const p = {}, ts = c.tsync || {};
+      // tsync — каким текст был при последнем согласии с карточкой. Текст с тех пор менялся — он и прав;
+      // не менялся, а карточка другая — значит, её правят на доске (и правку отнесут в текст, когда закончат)
+      if (!c.tsync) p.tsync = { title: info.label, place: info.title, who: [] };
+      else {
+        if (!editing && info.label && info.label !== ts.title) { if (info.label !== (c.title || '')) p.title = info.label; p.tsync = Object.assign({}, ts, p.tsync, { title: info.label }); }
+        if (!editing && info.title && info.title !== ts.place) { if (info.title !== (c.place || '')) p.place = info.title; p.tsync = Object.assign({}, ts, p.tsync, { place: info.title }); }
+      }
+      // «кто»: добавляем тех, кто заговорил в тексте с прошлой сверки; убранного с карточки руками не возвращаем
+      const who = (c.who || []).slice(), low = who.map(w => w.toLowerCase()), seen = new Set((ts.who || []).map(w => w.toLowerCase()));
+      info.who.forEach(w => { if (!low.includes(w.toLowerCase()) && !seen.has(w.toLowerCase())) { who.push(w); low.push(w.toLowerCase()); } });
+      if (who.length !== (c.who || []).length) p.who = who;
+      if (info.who.join('\n') !== (ts.who || []).join('\n')) p.tsync = Object.assign({}, ts, p.tsync || {}, { who: info.who });
+      if (Object.keys(p).length) { put(Object.assign({}, c, p)); n++; }
+    });
+    return n;
+  }
+  function setSceneField(html, f, v) {
+    tplEl.innerHTML = html;
+    const inner = tplEl.content.querySelector('.scene-inner');
+    if (!inner) { tplEl.innerHTML = ''; return html; }
+    const cls = f === 'title' ? 'scene-label' : 'scene-title';
+    let el = inner.querySelector('.' + cls);
+    if (!el && v) {
+      el = document.createElement(f === 'title' ? 'p' : 'h2'); el.className = cls;
+      const t = inner.querySelector('.scene-title');
+      if (f === 'title' && t) t.after(el); else inner.prepend(el);
+    }
+    if (el) { if (v) el.textContent = v; else el.remove(); }
+    const out = tplEl.innerHTML; tplEl.innerHTML = '';
+    return out;
+  }
+  function pushToText(c, f) {
+    if (!c || !c.scene || !c.scene.sid || (f !== 'title' && f !== 'place')) return;
+    const info = sceneBySid(c.scene.ep, c.scene.sid);
+    if (!info) return;
+    const v = String(c[f] || '').trim(), cur = f === 'title' ? info.label : info.title;
+    if (v === cur || (f === 'place' && !v)) return; // заголовок сцены пустым не делаем
+    editScenes(c.scene.ep, data => { const sc = data.find(x => sidOf(x.html) === c.scene.sid); if (sc) sc.html = setSceneField(sc.html, f, v); });
+    const cc = get(c.id); if (cc) put(Object.assign({}, cc, { tsync: Object.assign({}, cc.tsync || {}, { [f]: v }) }));
+  }
+  layer.addEventListener('focusout', e => {
+    const f = e.target.closest && e.target.closest('.bd-card [data-f=title], .bd-card [data-f=place]');
+    if (!f) return;
+    const c = get(f.closest('.bd-card').dataset.id);
+    if (c) setTimeout(() => pushToText(get(c.id), f.dataset.f), 0);
+  });
   const withSid = (html, s) => sidOf(html) ? html : String(html).replace(/^\s*<div class="scene-inner"/, '<div class="scene-inner" data-sid="' + s + '"');
   function ensureSid(ep, idx) {
     const list = epScenes(ep);
@@ -1685,6 +1822,9 @@
   // ── Всплывающие меню ─────────────────────────────────────
   let popHandler = null, popAnchor = null;
   function pop(anchorEl, html, onPick, opts) {
+    // меню не из панели карточки — панель на это время прячется, чтобы не торчать из-под меню
+    root.classList.toggle('pop-open', !(anchorEl && anchorEl.closest && anchorEl.closest('.bd-ctb, .bd-fbar')));
+    if (root.classList.contains('pop-open')) ctb.style.visibility = 'hidden';
     popEl.innerHTML = html;
     popEl.hidden = false;
     popHandler = onPick;
@@ -1702,7 +1842,7 @@
     const first = popEl.querySelector('input, button:not([disabled])');
     if (first && !(opts && opts.noFocus)) setTimeout(() => first.focus(), 0);
   }
-  function hidePop() { if (popAnchor && popAnchor.removeAttribute) popAnchor.removeAttribute('aria-expanded'); popEl.hidden = true; popHandler = null; popAnchor = null; }
+  function hidePop() { if (popAnchor && popAnchor.removeAttribute) popAnchor.removeAttribute('aria-expanded'); popEl.hidden = true; popHandler = null; popAnchor = null; if (root.classList.contains('pop-open')) { root.classList.remove('pop-open'); const c = !ctb.hidden && ctbCard(); if (c) placeCtb(c, true); } }
   popEl.addEventListener('click', e => { const b = e.target.closest('button'); if (b && popHandler && !b.disabled) popHandler(b, e); });
   popEl.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.matches('input[type=text]')) { const b = popEl.querySelector('[data-enter]'); if (b && popHandler) popHandler(b, e); }
@@ -1862,13 +2002,16 @@
   function linkMenu(l, at) {
     const items = l.k === 'scene'
       ? [{ h: 'смысл перехода' }, ...Object.keys(SENSE).map(k => ({ m: 'sense:' + k, t: SENSE[k], on: (l.sense || 'therefore') === k }))]
-      : [{ h: 'вид нити' }, ...Object.keys(TYPE).map(k => ({ m: 'type:' + k, t: TYPE[k], on: (l.type || 'other') === k }))];
+      : [{ h: 'вид нити' }, ...Object.keys(TYPE).map(k => ({ m: 'type:' + k, t: TYPE[k], on: (l.type || 'other') === k })), '-',
+        { h: 'стрелка' }, { m: 'dir:fwd', t: 'от начала к концу →', on: (l.dir || '') === 'fwd' }, { m: 'dir:both', t: 'в обе стороны ↔', on: l.dir === 'both' }, { m: 'dir:', t: 'без стрелки', on: !l.dir }, { m: 'flip', t: 'развернуть направление' }];
     pop(at, menu(items) + '<div class="bd-pop-new"><input type="text" placeholder="подпись" maxlength="80" value="' + esc(l.label || '') + '" aria-label="подпись связи"><button type="button" data-m="label" data-enter>ок</button></div>' +
       menu(['-', { h: 'изгиб — тяните за кружки на концах «усов»' }, l.c1 || l.c2 ? { m: 'bend', t: 'вернуть изгиб как было' } : null, { m: 'del', t: 'удалить связь', danger: true }].filter(Boolean)),
       b => {
         const [k, v] = (b.dataset.m || '').split(':');
         if (k === 'sense') act(() => patch(l.id, { sense: v }));
         if (k === 'type') act(() => patch(l.id, { type: v }));
+        if (k === 'dir') act(() => patch(l.id, { dir: v || '' }));
+        if (k === 'flip') act(() => patch(l.id, { a: l.b, b: l.a, c1: l.c2 || null, c2: l.c1 || null }));
         if (k === 'label') act(() => patch(l.id, { label: $('.bd-pop-new input', popEl).value.trim() }));
         if (k === 'del') act(() => remove(l.id));
         if (k === 'bend') act(() => patch(l.id, { c1: null, c2: null }));
@@ -2086,9 +2229,9 @@
       '<p class="bd-side-note"><b>Сломать здесь нечего.</b> Любое действие отменяется — стрелкой ↶ вверху или <kbd>Ctrl</kbd>+<kbd>Z</kbd>; раз в 15 минут доска сохраняет версию (меню ⋯ → версии). Текст сценария доска меняет только по двум командам — «сделать сценой» и «дописать в сцену», — и обе говорят заранее, что именно изменится.</p>' +
       '<dl class="bd-help">' +
       '<dt>Двойной щелчок по полю</dt><dd>новая карточка сцены (внутри рамки — в этом эпизоде)</dd>' +
-      '<dt>Тянуть по пустому месту</dt><dd>выделить карточки рамкой; с <kbd>Shift</kbd> — добавить к выделенному. <kbd>Shift</kbd> + щелчок — добавить одну, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
+      '<dt>Тянуть по пустому месту</dt><dd>выделить карточки и блоки рамкой; с <kbd>Shift</kbd> — добавить к выделенному. <kbd>Shift</kbd> + щелчок — добавить одну, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
       '<dt>Двигать доску</dt><dd>зажатое колёсико (средняя кнопка), пробел + тянуть, колесо мыши или два пальца на тачпаде и экране</dd>' +
-      '<dt>Масштаб</dt><dd><kbd>Ctrl</kbd> + колесо, щипок, <kbd>+</kbd> <kbd>−</kbd> — по ступеням от 12 до 250 %, <kbd>0</kbd> — вся доска</dd>' +
+      '<dt>Масштаб</dt><dd><kbd>Ctrl</kbd> + колесо, щипок, <kbd>+</kbd> <kbd>−</kbd> — по ступеням от 2 до 250 %, <kbd>0</kbd> — вся доска</dd>' +
       '<dt>Перенос карточки</dt><dd>прилипает к ровному отступу от соседей и к их краям. <kbd>Alt</kbd> — без прилипания. Меню рамки → «выровнять отступы» разложит ряды ровно</dd>' +
       '<dt>Панель над карточкой</dt><dd>щёлкните карточку — сверху иконки: плашка, акт и линия, статус, шаги, текст, связь, помощник, удалить. Наведите на иконку — подпись</dd>' +
       '<dt>Изгиб связи</dt><dd>щёлкните по связи — у неё появятся «усы»: тяните кружки. Двойной щелчок по кружку — как было</dd>' +
@@ -2098,6 +2241,11 @@
       '<dt>Ружья, повторы, факты</dt><dd>меню плашки → «ружьё…», «повтор, коллбэк…» или «что узнаёт зритель…». Все отметки и замечания — кнопка «ружья»</dd>' +
       '<dt>Сделать сценой</dt><dd>в тексте эпизода рамки появляется пустая скрытая сцена, а плашки карточки встают рядом на полях как набросок</dd>' +
       '<dt><kbd>N</kbd> <kbd>T</kbd> <kbd>F</kbd> <kbd>L</kbd> <kbd>G</kbd> <kbd>H</kbd></dt><dd>сцена, заметка, рамка, связь, ружья (и повторы, факты), помощник</dd>' +
+      '<dt><kbd>W</kbd> надпись</dt><dd>текст в любом месте поля. Выделите слова — сверху панель: жирный, курсив, подчёркнутый, зачёркнутый, размер, цвет. Если надпись просто выбрана, размер, цвет и выравнивание меняются у всей. Уголок справа внизу — ширина</dd>' +
+      '<dt><kbd>I</kbd> картинка</dt><dd>с компьютера; или перетащите файлы на доску, или вставьте из буфера (<kbd>Ctrl</kbd>+<kbd>V</kbd>). Уголок — размер, двойной щелчок — в полный размер</dd>' +
+      '<dt><kbd>B</kbd> лист</dt><dd>заголовки, подзаголовки, текст и картинки одним блоком. Под листом — «+ заголовок, текст, картинка»; куски переставляются за ручку слева, меню куска — справа. Картинки можно ставить рядом в одну строку</dd>' +
+      '<dt><kbd>C</kbd> комментарий</dt><dd>щёлкните по блоку или месту (или <kbd>Enter</kbd> — к выбранному). Флажок едет вместе с блоком; в ветке — ответы, картинки, ссылки на видео (YouTube, Vimeo, Rutube встают проигрывателем), «решить». Все ветки — ⋯ → «все комментарии»</dd>' +
+      '<dt>Связи от любого блока</dt><dd>потяните точку на краю к другому блоку — или щёлкните точку, потом второй блок. У связей с надписями, картинками, листами — стрелка; в меню связи её можно убрать или развернуть</dd>' +
       '<dt>Помощник</dt><dd>путь с нуля по каркасу, «застрял» — способы решить типичные проблемы, вопросы для самопроверки. Подсказки в полях появляются, когда вы их заполняете</dd>' +
       '<dt><kbd>/</kbd> <kbd>0</kbd> <kbd>+</kbd> <kbd>−</kbd></dt><dd>поиск, вся доска, масштаб</dd>' +
       '<dt><kbd>Ctrl</kbd>+<kbd>Z</kbd>, <kbd>Delete</kbd>, <kbd>Esc</kbd></dt><dd>отменить, удалить выделенное, снять выделение</dd>' +
@@ -2185,6 +2333,8 @@
   function placeCtb(c, keep) {
     // совсем издалека (меньше 10 %) карточка — точка, панель при ней только закрывает доску
     if (view.z < 0.1) { ctb.style.visibility = 'hidden'; return; }
+    // правят надпись или лист — над ней своя панель, панели карточки рядом не место
+    if (!fbar.hidden || !cpop.hidden || root.classList.contains('pop-open')) { ctb.style.visibility = 'hidden'; return; }
     const n = nodes.get(c.id);
     if (!n) return;
     const r = n.getBoundingClientRect(), pr = root.getBoundingClientRect(), vr = vp.getBoundingClientRect();
@@ -2272,16 +2422,26 @@
     ctbAction(b.dataset.cta, b);
     if (!popEl.hidden && popAnchor === b) b.setAttribute('aria-expanded', 'true');
   });
-  // связь в два щелчка: иконка → карточка-цель
-  function linkPick(e) {
-    if (!linkFrom) return false;
-    const from = linkFrom, h = e.target.closest && e.target.closest('.bd-card');
-    linkFrom = null; vp.classList.remove('is-linkfrom');
-    if (!h || h.dataset.id === from || !get(from)) { toast('Связь отменена'); return true; }
+  // связь: между сценами — «поэтому / но», между прочим — нить; если в связи надпись, картинка или лист, у неё
+  // стрелка (видно, что от чего идёт; в меню связи её можно убрать)
+  function makeLink(aId, bId, e) {
+    const a = get(aId), b = get(bId);
+    if (!a || !b || a.id === b.id) return null;
+    const scene = a.t === 'card' && b.t === 'card';
     const lid = uid('l');
     freshLinks.add(lid); setTimeout(() => freshLinks.delete(lid), 1000);
-    const l = act(() => create({ id: lid, t: 'link', a: from, b: h.dataset.id, k: 'scene', sense: 'therefore', label: '' }));
-    requestAnimationFrame(() => { const g = lk.querySelector('[data-id="' + l.id + '"] .bd-l-p'); const r = g ? g.getBoundingClientRect() : { left: e.clientX, top: e.clientY, bottom: e.clientY }; linkMenu(l, { left: r.left + r.width / 2 - 60, top: r.top, bottom: r.top + r.height / 2 }); });
+    const l = act(() => create({ id: lid, t: 'link', a: a.id, b: b.id, k: scene ? 'scene' : 'thread', sense: scene ? 'therefore' : undefined, type: scene ? undefined : 'other', dir: !scene && (isBlk(a) || isBlk(b)) ? 'fwd' : undefined, label: '' }));
+    requestAnimationFrame(() => { const g = lk.querySelector('[data-id="' + l.id + '"] .bd-l-p'); const r = g ? g.getBoundingClientRect() : { left: e.clientX, top: e.clientY, bottom: e.clientY, width: 0, height: 0 }; linkMenu(l, { left: r.left + r.width / 2 - 60, top: r.top, bottom: r.top + r.height / 2 }); });
+    return l;
+  }
+  // связь в два щелчка: первый блок → второй (любой: сцена, плашка, надпись, картинка, лист)
+  function linkPick(e) {
+    if (!linkFrom) return false;
+    const from = linkFrom, h = e.target.closest && e.target.closest('.bd-plate, .bd-card, .bd-blk');
+    linkFrom = null; vp.classList.remove('is-linkfrom');
+    if (!h || h.dataset.id === from || !get(from)) { toast('Связь отменена'); return true; }
+    makeLink(from, h.dataset.id, e);
+    setLinkMode(false);
     return true;
   }
 
@@ -2764,7 +2924,7 @@
     pop(el, menu(items), b => {
       hidePop();
       const [k, v] = b.dataset.m.split(':');
-      if (k === 'go') { const f = get(v); if (!f) return; if (f.fold) foldFrame(f, false); setTimeout(() => showFrame(get(f.id), true), f.fold ? 90 : 0); }
+      if (k === 'go') { const f = get(v); if (!f) return; if (f.fold) foldFrame(f, false); setTimeout(() => showFrame(get(f.id), true), f.fold ? 460 : 0); }
       // по одной, снизу вверх: каждая рамка сдвигает только тех, кто ниже, — сдвиги не складываются вкривь
       if (k === 'fold') { const on = v === '1'; framesSorted().slice().reverse().forEach(f => { foldFrame(get(f.id), on); render(); }); setTimeout(() => fitTo(bbox([...all('frame'), ...all('card').filter(c => !folded(c))]), 1, true), 90); }
     });
@@ -2866,8 +3026,11 @@
         const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
         walk(n, a); dst.appendChild(a); return;
       }
+      // Google Документы оборачивают весь фрагмент в <b style="font-weight:normal"> — это не жирный
+      if (tag === 'b' && /^(normal|[1-5]00)$/.test((n.style && n.style.fontWeight) || '')) { walk(n, dst); return; }
       let el = document.createElement(tag), inner = el;
       // цвет и размер, повешенные на любой тег (браузер ставит их и на <b>), — отдельным span снаружи
+      if (opt && opt.paste && n.style) { if (n.style.color && greyish(n.style.color)) n.style.color = ''; n.style.fontSize = ''; n.removeAttribute('size'); if (greyish(n.getAttribute('color') || '')) n.removeAttribute('color'); }
       if (tag !== 'span' && tag !== 'div' && n.style && (n.style.color || n.style.fontSize)) {
         const sp = document.createElement('span');
         if (n.style.color && RT_COL.test(n.style.color.trim())) sp.style.color = n.style.color.trim();
@@ -2896,6 +3059,22 @@
     // в одной строке данных — не больше 7500 знаков: если разметка не влезла, остаётся чистый текст
     if (h.length > 7500) h = esc(out.textContent.slice(0, 7000)).replace(/\n/g, '<br>');
     return h;
+  }
+  // серый, чёрный, белый — цвет «по умолчанию» чужого редактора; на доске он только мешает (чёрный не виден на тёмной)
+  function greyish(c) {
+    const m = String(c || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/) || (/^#([0-9a-f]{6})$/i.test(c) ? [0, parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)] : /^#([0-9a-f]{3})$/i.test(c) ? [0, ...c.slice(1).split('').map(x => parseInt(x + x, 16))] : null);
+    if (!m) return /^(black|white|gray|grey|windowtext|inherit|initial)$/i.test(String(c).trim());
+    const r = +m[1], g = +m[2], b = +m[3];
+    return Math.max(r, g, b) - Math.min(r, g, b) < 28;
+  }
+  // адреса в тексте — ссылками (в уже экранированной строке)
+  const URL_RE = /\bhttps?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]»]/g;
+  const linkify = t => String(t).replace(URL_RE, u => '<a href="' + u + '">' + u + '</a>');
+  // то же для готовой разметки: только текст вне ссылок
+  function linkifyNodes(root0) {
+    const tw = document.createTreeWalker(root0, NodeFilter.SHOW_TEXT), list = [];
+    while (tw.nextNode()) { const t = tw.currentNode; if (!t.parentElement.closest('a') && URL_RE.test(t.nodeValue)) list.push(t); URL_RE.lastIndex = 0; }
+    list.forEach(t => { const sp = document.createElement('span'); sp.innerHTML = linkify(esc(t.nodeValue)); t.replaceWith(...sp.childNodes); });
   }
   const richText = html => { const d = document.createElement('div'); d.innerHTML = html || ''; return d.textContent || ''; };
   function setRich(el, html) {
@@ -2982,20 +3161,30 @@
   const textSizeHere = () => { const want = 22 / Math.max(view.z, 0.05); return RT_SIZES.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a, 24); };
   function newText(x, y, html) {
     if (needScript()) return null;
-    const t = act(() => create({ id: uid('t'), t: 'text', x: Math.round(x), y: Math.round(y), html: html || '', fs: textSizeHere() }));
-    setTimeout(() => editRich($('.bd-txt', nodes.get(t.id)), true), 40);
+    // пустые надписи, из которых ушли, не копятся
+    const t = act(() => {
+      all('text').forEach(o => { const on = nodes.get(o.id); if (!richText(o.html).trim() && !(on && on.contains(document.activeElement))) remove(o.id); });
+      return create({ id: uid('t'), t: 'text', x: Math.round(x), y: Math.round(y), html: html || '', fs: textSizeHere() });
+    });
+    // курсор — сразу, в этом же обработчике: иначе следующие буквы успевают сработать как клавиши доски
+    render();
+    editRich($('.bd-txt', nodes.get(t.id)), true);
     return t;
   }
   function newBox(x, y) {
     if (needScript()) return null;
     const k = Math.max(1, Math.min(4, 1 / Math.max(view.z, 0.25)));
     const b = act(() => create({ id: uid('x'), t: 'box', x: Math.round(x), y: Math.round(y), w: Math.round(380 * k), blocks: [{ id: uid('b'), k: 'h', html: '' }, { id: uid('b'), k: 'p', html: '' }] }));
-    setTimeout(() => { const n = nodes.get(b.id), r = n && $('.bd-rt', n); if (r) editRich(r, true); }, 40);
+    render();
+    const n = nodes.get(b.id), r = n && $('.bd-rt', n); if (r) editRich(r, true);
     return b;
   }
   // правка размеченного текста: фокус и курсор (в конец или в точку щелчка)
   function editRich(el, end, cx, cy) {
     if (!el) return;
+    // править то, что на экране мельче 11 пикселей, нельзя глазами — камера подъезжает до читаемого
+    const fs = parseFloat(getComputedStyle(el).fontSize) || 16, host = el.closest('[data-id]');
+    if (fs * view.z < 11 && host && get(host.dataset.id)) { centerOn(get(host.dataset.id), Math.min(2.5, 16 / fs)); cx = null; }
     el.focus();
     const sl = getSelection(), rng = cx != null && document.caretRangeFromPoint ? document.caretRangeFromPoint(cx, cy) : null;
     sl.removeAllRanges();
@@ -3070,7 +3259,7 @@
       return;
     }
     const h = cd.getData('text/html');
-    if (h) document.execCommand('insertHTML', false, cleanRich(h));
+    if (h) document.execCommand('insertHTML', false, cleanRich(h, { paste: true }));
     else document.execCommand('insertText', false, cd.getData('text/plain'));
   });
 
@@ -3095,21 +3284,59 @@
     const g = document.createElement('div'); g.className = 'bd-upghost'; g.style.left = x + 'px'; g.style.top = y + 'px'; g.style.width = w + 'px';
     g.innerHTML = '<span>загружаю картинку…</span>'; guideEl.appendChild(g); return g;
   }
-  async function addImages(files, at) {
+  // свободное место рядом с точкой: не на карточках, блоках и рамках — по спирали от точки
+  function findFree(x, y, w, h) {
+    const rs = [...all('frame'), ...all('card').filter(c => !folded(c)), ...[...els.values()].filter(e => isBlk(e) || (e.t === 'plate' && !e.card))].map(e => boxOf(e)).filter(Boolean);
+    const pad = 24 / Math.max(view.z, 0.2), hit = (a, b) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+    const step = 60 / Math.max(view.z, 0.2);
+    for (let r = 0; r < 40; r++) {
+      for (let k = 0; k < Math.max(1, r * 8); k++) {
+        const ang = r ? k / (r * 8) * Math.PI * 2 : 0, cand = { x: x + Math.cos(ang) * r * step, y: y + Math.sin(ang) * r * step, w, h };
+        if (!rs.some(b => hit(cand, b))) return { x: Math.round(cand.x), y: Math.round(cand.y) };
+      }
+    }
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+  // картинки пачкой — сеткой у точки броска (на свободном месте), все выбраны: можно сразу двигать вместе
+  async function addImages(files, at, free) {
     if (needScript()) return;
-    files = [...files].filter(f => /^image\//.test(f.type)).slice(0, 12);
+    files = [...files].filter(f => /^image\//.test(f.type)).slice(0, 24);
     if (!files.length) return;
-    const k = Math.max(1, 1 / Math.max(view.z, 0.2));
-    let x = at.x, made = [];
-    await Promise.all(files.map(async (f, i) => {
-      const gx = x + i * 40 / view.z, gy = at.y + i * 40 / view.z, g = upGhost(gx, gy, 320 * k);
-      const r = await upImage(f);
-      g.remove();
-      if (!r) { toast('Картинка «' + (f.name || '') + '» не загрузилась — проверьте связь'); return; }
-      const w = Math.round(Math.min(r.w, 480 * k));
-      made.push(act(() => create({ id: uid('i'), t: 'img', x: Math.round(gx), y: Math.round(gy), w, src: r.src, ar: Math.round(r.ar * 1e4) / 1e4, alt: (f.name || '').replace(/\.\w+$/, '').slice(0, 120) })));
-    }));
-    if (made.length === 1) select(made[0].id);
+    const k = Math.max(1, 1 / Math.max(view.z, 0.2)), cw = Math.round(320 * k), gap = Math.round(24 * k);
+    const cols = Math.ceil(Math.sqrt(files.length)), rows = Math.ceil(files.length / cols);
+    const o = free ? findFree(at.x, at.y, cols * (cw + gap), rows * (cw * 0.75 + gap)) : at;
+    const ghosts = files.map((f, i) => upGhost(o.x + (i % cols) * (cw + gap), o.y + Math.floor(i / cols) * (cw * 0.75 + gap), cw));
+    const got = await Promise.all(files.map(upImage));
+    ghosts.forEach(g => g.remove());
+    const ok0 = got.map((r, i) => r ? { r, f: files[i] } : null).filter(Boolean);
+    if (ok0.length < files.length) toast((files.length - ok0.length) + ' ' + plural(files.length - ok0.length, 'картинка не загрузилась', 'картинки не загрузились', 'картинок не загрузились') + ' — проверьте связь');
+    if (!ok0.length) return;
+    // строки сетки — по самой высокой картинке в строке, чтобы ничего не наезжало
+    const made = act(() => {
+      const out = []; let y = o.y;
+      for (let rI = 0; rI * cols < ok0.length; rI++) {
+        const row = ok0.slice(rI * cols, rI * cols + cols);
+        let x = o.x, rowH = 0;
+        row.forEach(({ r, f }) => {
+          const w = ok0.length === 1 ? Math.round(Math.min(r.w, 480 * k)) : cw;
+          out.push(create({ id: uid('i'), t: 'img', x: Math.round(x), y: Math.round(y), w, src: r.src, ar: Math.round(r.ar * 1e4) / 1e4, alt: (f.name || '').replace(/\.\w+$/, '').slice(0, 120) }));
+          x += w + gap; rowH = Math.max(rowH, w * r.ar);
+        });
+        y += rowH + gap;
+      }
+      return out;
+    });
+    sel.clear(); made.forEach(m => sel.add(m.id)); changed(true);
+    requestAnimationFrame(() => showIfHidden(made));
+  }
+  // новое легло за край экрана (свободное место нашлось в стороне) — камера показывает его, масштаб тот же
+  function showIfHidden(list) {
+    const b = bbox(list.map(x => get(x.id)).filter(Boolean));
+    if (!b) return;
+    const r = vp.getBoundingClientRect(), sx = view.x + b.x * view.z, sy = view.y + b.y * view.z, sw = b.w * view.z, sh = b.h * view.z;
+    if (sx >= 0 && sy >= 0 && sx + sw <= r.width && sy + sh <= r.height) return;
+    if (sw > r.width - 80 || sh > r.height - 80) fitTo(b, view.z, true);
+    else moveView({ z: view.z, x: r.width / 2 - (b.x + b.w / 2) * view.z, y: r.height / 2 - (b.y + b.h / 2) * view.z }, true);
   }
   async function addBoxImages(box, files, afterBid) {
     if (needScript()) return;
@@ -3142,7 +3369,7 @@
     e.preventDefault();
     const bn = e.target.closest && e.target.closest('.bd-blk.k-box');
     if (bn) { const it = e.target.closest('[data-bid]'); addBoxImages(get(bn.dataset.id), fs, it && it.dataset.bid); return; }
-    addImages(fs, toWorld(e.clientX, e.clientY));
+    addImages(fs, toWorld(e.clientX, e.clientY), fs.length > 1);
   });
   // вставка, когда ничего не правят: картинка — картинкой у курсора, текст — надписью
   document.addEventListener('paste', e => {
@@ -3153,9 +3380,9 @@
     if (!cd) return;
     const fs = [...(cd.files || [])].filter(f => /^image\//.test(f.type));
     const at = cursor.on ? { x: cursor.x, y: cursor.y } : (() => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); })();
-    if (fs.length) { e.preventDefault(); addImages(fs, at); return; }
+    if (fs.length) { e.preventDefault(); addImages(fs, at, true); return; }
     const txt = (cd.getData('text/plain') || '').trim();
-    if (txt && newOk()) { e.preventDefault(); const h = cd.getData('text/html'); const el = newText(at.x, at.y, h ? cleanRich(h) : esc(txt).replace(/\n/g, '<br>')); if (el) select(el.id); }
+    if (txt && newOk()) { e.preventDefault(); const h = cd.getData('text/html'); const el = newText(at.x, at.y, h ? cleanRich(h, { paste: true }) : linkify(esc(txt)).replace(/\n/g, '<br>')); if (el) select(el.id); }
   });
 
   // ── лист: меню куска, перестановка, добавление
@@ -3220,11 +3447,13 @@
     }
     fbar.hidden = false;
     fbarState(c);
-    const pr = root.getBoundingClientRect(), r = (c.edit && c.bid ? c.edit.closest('[data-bid]') : n).getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    // над всем листом, а не над куском — иначе панель закрывает соседние куски; блок за экраном — панели нет
+    const pr = root.getBoundingClientRect(), r = n.getBoundingClientRect(), vr = vp.getBoundingClientRect();
+    if (r.bottom < vr.top || r.top > vr.bottom || r.right < vr.left || r.left > vr.right) { fbar.hidden = true; return; }
     const w = fbar.offsetWidth, h = fbar.offsetHeight;
     const x = Math.min(pr.width - w - 8, Math.max(8, r.left + r.width / 2 - w / 2 - pr.left));
     let y = r.top - pr.top - h - 10;
-    if (y < vr.top - pr.top + 6) y = r.bottom - pr.top + 10;
+    if (y < vr.top - pr.top + 6) { y = r.bottom - pr.top + 10; if (y + h > vr.bottom - pr.top - 6) y = vr.top - pr.top + 6; } // высокий лист — панель у верхнего края экрана
     fbar.style.left = x + 'px'; fbar.style.top = y + 'px';
   }
   function fbarState(c) {
@@ -3330,8 +3559,11 @@
   }
   // текст сообщения: ссылки на видео — проигрывателем под текстом
   function msgHtml(html) {
-    const h = cleanRich(html, { img: true }), d = document.createElement('div');
-    d.innerHTML = h;
+    const d = document.createElement('div');
+    d.innerHTML = cleanRich(html, { img: true });
+    linkifyNodes(d);
+    $$('a', d).forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+    const h = d.innerHTML;
     const vids = [...new Set($$('a', d).map(a => videoEmbed(a.href)).filter(Boolean))];
     return h + vids.map(v => '<div class="bd-cm-vid"><iframe src="' + esc(v) + '" loading="lazy" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="видео"></iframe></div>').join('');
   }
@@ -3372,9 +3604,10 @@
     const cl = [];
     pts.forEach(p => {
       const solo = p.draft || p.id === cmOpen;
-      const k = !solo && cl.find(q => !q.solo && Math.hypot(q.sx - p.sx, q.sy - p.sy) < PIN * 0.9);
-      if (k) { k.items.push(p); k.sx = Math.min(k.sx, p.sx); k.sy = Math.max(k.sy, p.sy); }
-      else cl.push({ items: [p], sx: p.sx, sy: p.sy, solo });
+      // сливаются флажки ближе полутора своих размеров; общий встаёт в средней точке
+      const k = !solo && cl.find(q => !q.solo && Math.hypot(q.cx - p.sx, q.cy - p.sy) < PIN * 1.5);
+      if (k) { k.items.push(p); k.cx = k.items.reduce((a, q) => a + q.sx, 0) / k.items.length; k.cy = k.items.reduce((a, q) => a + q.sy, 0) / k.items.length; k.sx = k.cx; k.sy = k.cy; }
+      else cl.push({ items: [p], sx: p.sx, sy: p.sy, cx: p.sx, cy: p.sy, solo });
     });
     const vr = vp.getBoundingClientRect();
     let h = '';
@@ -3443,6 +3676,7 @@
   let eatClick = false;
   root.addEventListener('click', e => { if (eatClick) { eatClick = false; e.stopPropagation(); e.preventDefault(); } }, true);
   function cmStart(e) {
+    if (sel.size) select(null); // панель карточки не спорит с окошком комментария
     eatClick = true; setTimeout(() => { eatClick = false; }, 600);
     const w = toWorld(e.clientX, e.clientY);
     cmDraft = Object.assign({ t: 'cmt' }, cmPlace(e.target, w));
@@ -3466,6 +3700,7 @@
   function openThread(id) {
     const c = get(id);
     if (!c) return;
+    if (sel.size) select(null);
     cmDraft = null; cmOpen = id;
     renderPins();
     showThread();
@@ -3485,37 +3720,63 @@
       (own ? '<button type="button" class="bd-cm-x" data-cm="' + (root0 ? 'delall' : 'del') + '" data-id="' + m.id + '" title="' + (root0 ? 'удалить ветку целиком' : 'удалить сообщение') + '">удалить</button>' : '') + '</p>' +
       '<div class="bd-cm-t">' + msgHtml(m.html) + '</div></div></article>';
   }
+  // шапка и сообщения ветки пересобираются, поле ввода — никогда: иначе буквы, набранные сразу
+  // после отправки, и ответ, который пишут, пока второй редактор отвечает, пропадают
+  function threadHead(c, reps) {
+    return cmDraft ? '<span class="bd-cp-t">Новый комментарий</span>' :
+      '<span class="bd-cp-t">' + (reps.length ? (reps.length + 1) + ' ' + plural(reps.length + 1, 'сообщение', 'сообщения', 'сообщений') : 'Комментарий') + '</span>' +
+      '<button type="button" class="bd-cp-b' + (c.done ? ' is-on' : '') + '" data-cm="done" aria-pressed="' + !!c.done + '" title="' + (c.done ? 'снова открыть ветку' : 'решено — флажок спрячется') + '">' + CMI.ok + '<span>' + (c.done ? 'решено' : 'решить') + '</span></button>';
+  }
+  function updThread() {
+    const c = cmDraft || get(cmOpen);
+    if (!c || cpop.hidden) return;
+    const reps = cmDraft ? [] : cmReplies(c.id);
+    const hh = threadHead(c, reps), hd = $('.bd-cp-hl', cpop);
+    if (hd && hd.dataset.h !== hh) { hd.innerHTML = hh; hd.dataset.h = hh; }
+    if (cmDraft) return;
+    let ls = $('.bd-cp-list', cpop);
+    if (!ls) { ls = document.createElement('div'); ls.className = 'bd-cp-list'; $('.bd-cp-h', cpop).after(ls); }
+    const lh = msgView(c, true) + reps.map(m => msgView(m, false)).join('');
+    if (ls.dataset.h !== lh) {
+      const atEnd = !ls.dataset.h || ls.scrollHeight - ls.scrollTop - ls.clientHeight < 40;
+      ls.innerHTML = lh; ls.dataset.h = lh;
+      if (atEnd) ls.scrollTop = ls.scrollHeight;
+    }
+    const inp = $('.bd-cp-in', cpop);
+    if (inp) { inp.setAttribute('aria-label', 'ответ'); inp.dataset.ph = 'Ответить…'; }
+    cpop.dataset.for = cmOpen;
+  }
   function showThread() {
     const c = cmDraft || get(cmOpen);
     if (!c) { cpop.hidden = true; return; }
-    const reps = cmDraft ? [] : cmReplies(c.id);
-    const keep = $('.bd-cp-in', cpop), kept = keep && cpop.dataset.for === (cmOpen || '_draft') ? keep.innerHTML : '';
+    const key = cmOpen || '_draft';
+    if (!cpop.hidden && cpop.dataset.for === key && $('.bd-cp-in', cpop)) { updThread(); placeCpop(); return; }
     cpop.innerHTML =
-      '<header class="bd-cp-h">' + (cmDraft ? '<span class="bd-cp-t">Новый комментарий</span>' :
-        '<span class="bd-cp-t">' + (reps.length ? (reps.length + 1) + ' ' + plural(reps.length + 1, 'сообщение', 'сообщения', 'сообщений') : 'Комментарий') + '</span>' +
-        '<button type="button" class="bd-cp-b' + (c.done ? ' is-on' : '') + '" data-cm="done" aria-pressed="' + !!c.done + '" title="' + (c.done ? 'снова открыть ветку' : 'решено — флажок спрячется') + '">' + CMI.ok + '<span>' + (c.done ? 'решено' : 'решить') + '</span></button>') +
-        '<button type="button" class="bd-cp-b bd-cp-close" data-cm="close" aria-label="закрыть (Esc)" title="закрыть (Esc)">' + CMI.x + '</button></header>' +
-      (cmDraft ? '' : '<div class="bd-cp-list">' + msgView(c, true) + reps.map(m => msgView(m, false)).join('') + '</div>') +
+      '<header class="bd-cp-h"><span class="bd-cp-hl"></span><button type="button" class="bd-cp-b bd-cp-close" data-cm="close" aria-label="закрыть (Esc)" title="закрыть (Esc)">' + CMI.x + '</button></header>' +
       '<div class="bd-cp-new">' +
-        (nameKnown() ? '' : '<label class="bd-cp-name"><span>подпись</span><input type="text" maxlength="40" placeholder="ваше имя" data-cm-name></label>') +
         '<div class="bd-cp-in bd-rt-c" contenteditable="true" role="textbox" aria-multiline="true" aria-label="' + (cmDraft ? 'комментарий' : 'ответ') + '" data-ph="' + (cmDraft ? 'Комментарий…' : 'Ответить…') + '"></div>' +
         '<div class="bd-cp-tools">' +
-          ['b', 'i', 'u', 's'].map(k => '<button type="button" class="bd-fb-ico" data-cmf="' + k + '" title="' + { b: 'жирный', i: 'курсив', u: 'подчёркнутый', s: 'зачёркнутый' }[k] + '">' + FB_I[k] + '</button>').join('') +
+          ['b', 'i', 'u', 's'].map(k => '<button type="button" class="bd-fb-ico" data-cmf="' + k + '" aria-pressed="false" title="' + { b: 'жирный', i: 'курсив', u: 'подчёркнутый', s: 'зачёркнутый' }[k] + '">' + FB_I[k] + '</button>').join('') +
           '<span class="bd-cp-sep" aria-hidden="true"></span>' +
           '<button type="button" class="bd-fb-ico" data-cm="img" title="картинка: файл, или вставьте из буфера" aria-label="картинка">' + CMI.img + '</button>' +
-          '<button type="button" class="bd-fb-ico" data-cm="vid" title="видео: ссылка на YouTube, Vimeo или Rutube" aria-label="видео">' + CMI.vid + '</button>' +
+          '<button type="button" class="bd-fb-ico" data-cm="vid" title="видео: ссылка на YouTube, Vimeo или Rutube (или просто вставьте ссылку в текст)" aria-label="видео">' + CMI.vid + '</button>' +
           '<button type="button" class="bd-cp-send" data-cm="send" title="отправить (Enter; новая строка — Shift+Enter)" aria-label="отправить" disabled>' + CMI.send + '</button>' +
         '</div>' +
         '<div class="bd-cp-url" hidden><input type="url" placeholder="ссылка на YouTube, Vimeo или Rutube" data-cm-url><button type="button" class="bd-btn" data-cm="vidok"><span class="bd-t">вставить</span></button></div>' +
+        // подпись — под полем и необязательно: фокус всегда в тексте комментария
+        (nameKnown() ? '' : '<label class="bd-cp-name"><span>подпись</span><input type="text" maxlength="40" placeholder="ваше имя (необязательно)" data-cm-name></label>') +
       '</div>';
-    cpop.dataset.for = cmOpen || '_draft';
+    cpop.dataset.for = key;
     cpop.hidden = false;
-    const inp = $('.bd-cp-in', cpop);
-    if (kept) inp.innerHTML = kept;
+    updThread();
     upSend();
     placeCpop();
-    const ls = $('.bd-cp-list', cpop); if (ls) ls.scrollTop = ls.scrollHeight;
-    setTimeout(() => { const nm = $('[data-cm-name]', cpop); (nm || inp).focus(); }, 0);
+    $('.bd-cp-in', cpop).focus();
+  }
+  // телефон: экранная клавиатура не закрывает шторку ветки — шторка встаёт над ней
+  if (window.visualViewport) {
+    const vv = () => { if (cpop.hidden || innerWidth > 600) { cpop.style.bottom = ''; return; } cpop.style.bottom = Math.max(8, innerHeight - visualViewport.height - visualViewport.offsetTop + 8) + 'px'; };
+    visualViewport.addEventListener('resize', vv); visualViewport.addEventListener('scroll', vv);
   }
   function upSend() { const inp = $('.bd-cp-in', cpop), s = $('[data-cm=send]', cpop); if (inp && s) s.disabled = !richText(inp.innerHTML).trim() && !$('img', inp); }
   function placeCpop() {
@@ -3536,7 +3797,8 @@
     if (!inp) return;
     const nm = $('[data-cm-name]', cpop);
     if (nm && nm.value.trim()) store.ls.set('nizkiy-reader-name', nm.value.trim());
-    const html = cleanRich(inp.innerHTML, { img: true });
+    const dd = document.createElement('div'); dd.innerHTML = cleanRich(inp.innerHTML, { img: true }); linkifyNodes(dd);
+    const html = cleanRich(dd.innerHTML, { img: true });
     if (!richText(html).trim() && !/<img/.test(html)) return;
     if ($('img[src^="blob:"], img[data-up]', inp)) { toast('Подождите: картинка ещё грузится'); return; }
     const base = { by: myName(), ak: ME, at: Date.now(), html };
@@ -3546,7 +3808,8 @@
       cmDraft = null; cmOpen = id;
     } else act(() => create(Object.assign({ id: uid('m'), t: 'cmt', re: cmOpen }, base)));
     inp.innerHTML = '';
-    renderPins(); showThread();
+    upSend();
+    renderPins(); updThread(); placeCpop();
   }
   async function cmImages(files) {
     const inp = $('.bd-cp-in', cpop);
@@ -3554,7 +3817,8 @@
     for (const f of [...files].filter(x => /^image\//.test(x.type)).slice(0, 6)) {
       const tmp = document.createElement('img'); tmp.src = URL.createObjectURL(f); tmp.dataset.up = '1'; tmp.className = 'is-up';
       inp.appendChild(tmp); upSend();
-      const r = await upImage(f);
+      let r = null;
+      try { r = await upImage(f); } catch (e) { r = null; }
       URL.revokeObjectURL(tmp.src);
       if (r) { tmp.src = r.src; delete tmp.dataset.up; tmp.className = ''; } else { tmp.remove(); toast('Картинка не загрузилась'); }
       upSend();
@@ -3573,7 +3837,7 @@
     if (k === 'vid') { const u = $('.bd-cp-url', cpop); u.hidden = !u.hidden; if (!u.hidden) $('input', u).focus(); }
     if (k === 'vidok') cmVideo();
     if (k === 'done') { const c = get(cmOpen); if (c) { act(() => patch(c.id, { done: c.done ? 0 : 1 })); if (!c.done && !prefs.cmDone) { toast('Ветка решена и спрятана. Показать решённые — «ещё» → «комментарии»', () => undo(), 'Вернуть'); closeThread(); } else showThread(); } }
-    if (k === 'del') { act(() => remove(b.dataset.id)); showThread(); }
+    if (k === 'del') { act(() => remove(b.dataset.id)); showThread(); toast('Сообщение удалено', () => undo(), 'Вернуть'); }
     if (k === 'delall') { const id = b.dataset.id; act(() => { cmReplies(id).forEach(m => remove(m.id)); remove(id); }); closeThread(); toast('Ветка удалена', () => undo(), 'Вернуть'); }
   });
   function cmVideo() {
@@ -3598,8 +3862,8 @@
     e.preventDefault();
     if (fs.length) { cmImages(fs); return; }
     const h = cd.getData('text/html');
-    if (h) document.execCommand('insertHTML', false, cleanRich(h, { img: true }));
-    else document.execCommand('insertText', false, cd.getData('text/plain'));
+    if (h) document.execCommand('insertHTML', false, cleanRich(h, { img: true, paste: true }));
+    else { const t = cd.getData('text/plain'); if (/https?:\/\//.test(t)) document.execCommand('insertHTML', false, linkify(esc(t)).replace(/\n/g, '<br>')); else document.execCommand('insertText', false, t); }
   });
   cpop.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
   // привязанный к удаляемому блоку флажок остаётся там, где был
@@ -3623,7 +3887,7 @@
   }
   function cmGo(id) {
     const c = get(id), p = c && cmPoint(c);
-    if (!p) { const t = get(c && c.on); if (t && t.t === 'card' && folded(t)) foldFrame(get(t.frame), false); setTimeout(() => cmGo(id), 90); return; }
+    if (!p) { const t = get(c && c.on); if (t && t.t === 'card' && folded(t)) { foldFrame(get(t.frame), false); setTimeout(() => cmGo(id), 460); } return; }
     if (c.done && !prefs.cmDone) { prefs.cmDone = true; savePrefs(); }
     const r = vp.getBoundingClientRect(), z = Math.max(view.z, 0.7);
     moveView({ z, x: r.width * 0.42 - p.x * z, y: r.height * 0.45 - p.y * z }, true);
@@ -3746,7 +4010,7 @@
       dragIds.add(f.id); members.forEach(c => dragIds.add(c.id));
     } else {
       const ae = document.activeElement; // щелчок по пустому полю заканчивает правку текста
-      if (ae && ae.closest && ae.closest('.bd-layer [data-f]')) ae.blur();
+      if (ae && ae.closest && ae.closest('.bd-layer [data-f], .bd-layer [data-rt]')) ae.blur();
       if (e.pointerType !== 'touch') { // мышь: тянуть по пустому месту — рамка выделения (с Shift — добавить к выбранному)
         drag = { kind: 'marquee', sx: w.x, sy: w.y, base: e.shiftKey ? new Set(sel) : new Set(), shift: e.shiftKey, cx: e.clientX, cy: e.clientY };
         drag.moved = false;
@@ -3938,15 +4202,11 @@
     if (d.kind === 'link') {
       temp.setAttribute('d', '');
       const h = hostAt(e.clientX, e.clientY, d.from);
+      // щелчок без протяжки (в режиме L или по точке) — связь в два щелчка: теперь второй блок
+      if (!h && !d.moved) { linkFrom = d.from; vp.classList.add('is-linkfrom'); toast('Теперь щёлкните второй блок · Esc — отмена'); return; }
       if (!h) return;
-      const a = get(d.from), b = get(h.dataset.id);
-      if (!a || !b) return;
-      const scene = a.t === 'card' && b.t === 'card';
-      const lid = uid('l');
-      freshLinks.add(lid); setTimeout(() => freshLinks.delete(lid), 1000);
-      const l = act(() => create({ id: lid, t: 'link', a: a.id, b: b.id, k: scene ? 'scene' : 'thread', sense: scene ? 'therefore' : undefined, type: scene ? undefined : 'other', label: '' }));
+      makeLink(d.from, h.dataset.id, e);
       setLinkMode(false);
-      requestAnimationFrame(() => { const g = lk.querySelector('[data-id="' + l.id + '"] .bd-l-p'); const r = g ? g.getBoundingClientRect() : { left: e.clientX, top: e.clientY, bottom: e.clientY }; linkMenu(l, { left: r.left + r.width / 2 - 60, top: r.top, bottom: r.top + r.height / 2 }); });
       return;
     }
     if (d.kind === 'plate') {
@@ -4084,11 +4344,13 @@
     if (a === 'frame') { const f = act(() => newFrame('', 'Новый эпизод')); centerOn(f, Math.min(view.z, 0.7)); frameMenu(f, b); }
     if (a === 'card') { const p = center(); const c = act(() => newCard(p.x - CARD_W / 2, p.y)); focusField(c.id, 'title'); }
     if (a === 'note') { const p = center(); const n = act(() => create({ id: uid('p'), t: 'plate', card: '', k: 'q', text: '', x: Math.round(p.x - 110), y: Math.round(p.y) })); focusField(n.id, 'text'); }
-    if (a === 'text') { const p = center(); newText(p.x - 60 / view.z, p.y); }
-    if (a === 'box') { const p = center(); newBox(p.x - 190 / Math.max(view.z, 0.25), p.y); }
-    if (a === 'img') { if (needScript()) return; const p = center(); pickFiles(fs => addImages(fs, { x: p.x - 160 / view.z, y: p.y })); }
+    // из меню — в середину экрана, но на свободное место: не поверх карточек
+    if (a === 'text') { const p = center(), q = findFree(p.x - 60 / view.z, p.y, 220 / view.z, 50 / view.z), t = newText(q.x, q.y); if (t) showIfHidden([t]); }
+    if (a === 'box') { const p = center(), k = Math.max(1, Math.min(4, 1 / Math.max(view.z, 0.25))), q = findFree(p.x - 190 * k, p.y, 380 * k, 200 * k), x = newBox(q.x, q.y); if (x) showIfHidden([x]); }
+    if (a === 'img') { if (needScript()) return; const p = center(); pickFiles(fs => addImages(fs, { x: p.x - 160 / view.z, y: p.y }, true)); }
   }
-  function focusField(id, f) { setTimeout(() => { const n = nodes.get(id), el = n && $('[data-f=' + f + ']', n); if (el) { if (el.closest('.bd-meta')) n.classList.add('show-meta'); if (el.matches('.bd-card .bd-title')) editTitle(el); else el.focus(); } }, 50); }
+  // поле в правку — сразу, без таймера: буквы, набранные следом, должны попасть в поле, а не в клавиши доски
+  function focusField(id, f) { render(); const n = nodes.get(id), el = n && $('[data-f=' + f + ']', n); if (el) { if (el.closest('.bd-meta')) n.classList.add('show-meta'); if (el.matches('.bd-card .bd-title')) editTitle(el); else el.focus(); } }
   // клики по кнопкам на доске
   root.addEventListener('click', e => {
     const b = e.target.closest('[data-a]');
@@ -4108,7 +4370,7 @@
     if (a === 'close') close();
     if (a === 'addmenu') {
       pop(b, menu([{ m: 'card', t: 'сцену', d: 'карточка сцены · N' }, { m: 'note', t: 'заметку', d: 'плашка на поле, не в сцене · T' }, { m: 'frame', t: 'эпизод', d: 'рамка для сцен · F' }, '-',
-        { m: 'text', t: 'надпись', d: 'текст в любом месте поля · W' }, { m: 'img', t: 'картинку', d: 'с компьютера; или перетащите файл, или вставьте из буфера · I' }, { m: 'box', t: 'лист', d: 'заголовки, текст и картинки одним блоком · B' }]), m => {
+        { m: 'text', t: 'надпись', d: 'текст в любом месте поля · W' }, { m: 'img', t: 'картинку', d: 'файл, перетаскивание или буфер · I' }, { m: 'box', t: 'лист', d: 'заголовки, текст и картинки одним блоком · B' }]), m => {
         hidePop(); addAct(m.dataset.m, b);
       });
       return;
@@ -4191,6 +4453,15 @@
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyY' && !typing) { e.preventDefault(); redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA' && !typing) { e.preventDefault(); sel.clear(); [...all('card'), ...all('plate').filter(p => !p.card), ...[...els.values()].filter(isBlk)].forEach(x => sel.add(x.id)); changed(true); return; }
     if (e.key === 'Escape' && (cmMode || !cpop.hidden)) { setCmMode(false); closeThread(); return; }
+    // режим комментария с клавиатуры: Enter — к выбранному блоку (или в середину экрана)
+    if (cmMode && e.key === 'Enter' && !typing) {
+      e.preventDefault();
+      const one = sel.size === 1 ? get([...sel][0]) : null, b = one && boxOf(one), r = vp.getBoundingClientRect();
+      const w = b ? { x: b.x + b.w - 16, y: b.y + 12 } : toWorld(r.left + r.width / 2, r.top + r.height / 2);
+      cmDraft = Object.assign({ t: 'cmt' }, b ? { x: Math.round(w.x), y: Math.round(w.y), on: one.id, dx: Math.round(w.x - b.x), dy: Math.round(w.y - b.y) } : { x: Math.round(w.x), y: Math.round(w.y), on: '', dx: 0, dy: 0 });
+      setCmMode(false); cmOpen = ''; renderPins(); showThread();
+      return;
+    }
     if (e.key === 'Escape') { if (!tipEl.hidden && e.target.closest && e.target.closest('[data-f]')) tipHide(); if (!popEl.hidden) hidePop(); else if (linkFrom) { linkFrom = null; vp.classList.remove('is-linkfrom'); toast('Связь отменена'); } else if (linkMode) setLinkMode(false); else if (!side.hidden) closeSide(); else if (sel.size) select(null); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key.toLowerCase();
@@ -4201,7 +4472,7 @@
     else if (k === 'l' || k === 'д') setLinkMode(!linkMode);
     else if (k === 'w' || k === 'ц') { e.preventDefault(); const w = at(); newText(w.x, w.y - 14 / view.z); }
     else if (k === 'b' || k === 'и') { e.preventDefault(); const w = at(); newBox(w.x, w.y); }
-    else if (k === 'i' || k === 'ш') { e.preventDefault(); if (!needScript()) { const w = at(); pickFiles(fs => addImages(fs, w)); } }
+    else if (k === 'i' || k === 'ш') { e.preventDefault(); if (!needScript()) { const w = at(); pickFiles(fs => addImages(fs, w, true)); } }
     else if (k === 'c' || k === 'с') { e.preventDefault(); setCmMode(!cmMode); }
     else if (k === 'g' || k === 'п') $('[data-a=guns]', root).click();
     else if (k === 'h' || k === 'р') $('[data-a=coach]', root).click();
@@ -4248,8 +4519,10 @@
     applyView();
     if (!loaded) setStatus('загружаю…', 'wait');
     sync().then(() => {
+      if (syncFromText()) changed();
       render();
-      if (focus) { const e = get(focus); if (e) { centerOn(e, Math.max(view.z, 0.9)); select(e.id); } }
+      // к текущей сцене — только если её не видно; масштаб тот, что был (если с него вообще можно читать)
+      if (focus) { const e = get(focus), n = e && nodes.get(e.id); if (e) { const r = n && n.getBoundingClientRect(), vr = vp.getBoundingClientRect(); if (!r || r.right < vr.left || r.left > vr.right || r.bottom < vr.top || r.top > vr.bottom) centerOn(e, view.z >= 0.25 ? view.z : 0.6); select(e.id); } }
       else if (drawn() && !localStorage.getItem(VKEY)) startView();
       loop();
     });

@@ -4024,6 +4024,10 @@ html[data-theme="light"] .lint-ex.is-ok span { color: #4f7a3a; }
 /* название эпизода крупнеет только издалека (масштаб ниже 58 %, где шапка уже без кнопок): ближе оно
    своего размера и не наезжает на переключатель вида; рост с порога — плавный, без скачка */
 .bd-ftitle { transform-origin: 0 100%; transform: scale(clamp(1, calc((var(--iz, 1) - 1.72) * 0.9 + 1), 7)); }
+/* издалека вместо названия в шапке — подпись над рамкой одного экранного размера (около 20 px): обзор сериала читается */
+#board .bd-far-f { position: absolute; left: 0; bottom: 100%; margin-bottom: 4px; font-size: 18px; font-weight: 700; color: var(--bd-ink); white-space: nowrap; transform-origin: 0 100%; transform: scale(calc(var(--iz, 1) * 1.1)); opacity: 0; pointer-events: none; transition: opacity 160ms; }
+#board .z-far .bd-far-f { opacity: 1; }
+#board .z-far .bd-frame-h .bd-ftitle { opacity: 0; }
 .bd-frame-h .bd-seg, .bd-frame-h .bd-ep, .bd-frame-h .bd-menu, .bd-fnote { transition: opacity 0.22s ease; }
 .z-far .bd-frame-h .bd-seg, .z-far .bd-frame-h .bd-ep, .z-far .bd-frame-h .bd-menu, .z-far .bd-fnote { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .bd-far, .bd-far > span, .bd-card > *, .bd-lane-hint { transition: none; } }
@@ -4798,3 +4802,18 @@ html[data-theme="light"] #board [contenteditable="true"] { background: transpare
   #board .bd-fbar::-webkit-scrollbar { display: none; }
   #board .bd-fbar > * { flex: none; }
 }
+#board .bd-cp-hl { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; }
+#board .bd-cp-name { margin: 8px 0 0; }
+
+/* телефон и планшет без мыши: ручка и меню кусков листа видны у выбранного листа */
+@media (hover: none) { #board .k-box.is-sel .bd-bx-grip, #board .k-box.is-sel .bd-bx-m { opacity: 1; } }
+/* мелочи после проверки агентами */
+#board .bd-fb-ico > b, #board .bd-fb-ico > i, #board .bd-fb-ico > u, #board .bd-fb-ico > s { color: inherit; } /* «Ж» не выглядит нажатой всегда */
+#board .bd-fbar button[aria-pressed="true"] > * { color: var(--bd-accent); }
+#board .k-box.is-empty { padding-top: 14px; }
+#board .k-box.is-empty .bd-bx-add { margin-top: 0; padding-top: 0; border-top: 0; }
+#board .bd-bx-m { right: -30px; rotate: 90deg; } /* меню куска — вертикальные точки на полях, не многоточие в конце строки */
+#board .bd-bx-i.k-img .bd-bx-m { rotate: none; }
+#board .bd-txt, #board .bd-bx .bd-rt { overflow-wrap: break-word; } /* в узкой надписи слова не рвутся посередине */
+#board .bd-tools { margin-right: 12px; }
+@media (max-width: 1100px) and (min-width: 761px) { #board .bd-mini { width: 140px; height: 91px; opacity: 0.85; } }

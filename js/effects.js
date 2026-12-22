@@ -808,6 +808,8 @@ function shakeTrail(el, x, y) {
 function startEffects() {
   if (window._fxInterval) clearInterval(window._fxInterval);
   window._fxInterval = setInterval(() => {
+    // под открытой доской текста не видно — эффекты стоят и не отнимают кадры у доски
+    if (document.documentElement.classList.contains('board-open') || document.hidden) return;
     tickLocalGlitches();
     tickCensor();
     document.querySelectorAll('[data-shake]').forEach(el => {
