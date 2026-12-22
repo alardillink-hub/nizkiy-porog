@@ -2967,6 +2967,8 @@ html.board-open, html.board-open body { overflow: hidden; }
 .bd-empty-t { font-size: 1.4rem; font-weight: 700; margin-bottom: 0.6rem; }
 .bd-empty-s { font-size: 0.82rem; line-height: 1.55; color: var(--bd-dim); }
 .bd-empty-a { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem; margin-top: 1.3rem; }
+.bd-empty-k { margin-top: 2.2rem; font-size: 0.74rem; line-height: 1.55; color: var(--bd-faint); }
+@media (hover: none) { .bd-empty-k, .bd-mk { display: none; } }
 .bd-pri { min-height: 36px; padding: 0 1rem; font: inherit; font-size: 0.84rem; font-weight: 700; color: #141210; background: var(--bd-accent); border: 0; border-radius: 6px; cursor: pointer; }
 .bd-pri:hover { filter: brightness(1.08); }
 
@@ -3027,7 +3029,7 @@ html.board-open, html.board-open body { overflow: hidden; }
 .bd-pop-new { display: flex; gap: 0.35rem; padding: 0.35rem; }
 .bd-pop-new input { flex: 1; min-width: 0; height: 30px; padding: 0 0.5rem; font: inherit; font-size: 0.8rem; color: var(--bd-ink); background: var(--bd-bg); border: 1px solid var(--bd-chrome-line); border-radius: 5px; }
 .bd-pop-new input:focus { outline: none; border-color: var(--bd-accent); }
-.bd-pop .bd-pop-new button { width: auto; flex: none; border: 1px solid var(--bd-chrome-line); }
+.bd-pop .bd-pop-new button:not(.bd-seg button) { width: auto; flex: none; padding: 0 0.8rem; border: 1px solid var(--bd-chrome-line); }
 .bd-stage { display: flex; margin: 0.2rem 0.35rem 0.4rem; }
 .bd-stage button { display: inline-flex; align-items: center; gap: 0.3rem; flex: 1; justify-content: center; }
 
@@ -3230,6 +3232,8 @@ html[data-theme="light"] .sync-btn { background: #f3f0e8; border-color: #d6d0c2;
 /* меню: пояснения серым под пунктом */
 .bd-pop button.has-d { align-items: flex-start; padding-top: 7px; padding-bottom: 7px; line-height: 1.3; }
 .bd-mi { display: flex; flex-direction: column; gap: 3px; }
+/* клавиша — справа на строке названия: принадлежит команде, а не описанию */
+.bd-mk { align-self: flex-start; margin-left: auto; padding-left: 1.2rem; font: inherit; font-size: 0.72rem; line-height: calc(0.8rem * 1.3); color: var(--bd-faint); }
 .bd-mi small { font-size: 0.72rem; line-height: 1.4; color: var(--bd-faint); max-width: 30ch; white-space: normal; }
 .bd-pop { max-width: min(24rem, 92vw); }
 .bd-hintpop { max-width: 20rem; padding: 6px 8px; }
@@ -4584,6 +4588,8 @@ html[data-theme="light"] .trail--slug .trail-tod { color: #8a857a; }
 #board .bd-search input:focus { border-bottom-color: var(--bd-accent); }
 /* панель карточки на узком экране не шире окна — листается */
 #board .bd-ctb { overflow-x: auto; scrollbar-width: none; }
+/* панель карточки не влезла (телефон) — правый край тает: видно, что дальше есть ещё */
+#board .bd-ctb.more-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
 #board .bd-ctb::-webkit-scrollbar { display: none; }
 #board .bd-ctb > * { flex: none; }
 /* ряд инструментов листается и потому обрезает всё, что выступает за кнопку: рамка фокуса — внутри,
@@ -4812,7 +4818,7 @@ html[data-theme="light"] #board [contenteditable="true"] { background: transpare
 #board .bd-fbar button[aria-pressed="true"] > * { color: var(--bd-accent); }
 #board .k-box.is-empty { padding-top: 14px; }
 #board .k-box.is-empty .bd-bx-add { margin-top: 0; padding-top: 0; border-top: 0; }
-#board .bd-bx-m { right: -30px; rotate: 90deg; } /* меню куска — вертикальные точки на полях, не многоточие в конце строки */
+#board .bd-bx-m { right: -21px; top: 4px; width: 20px; height: 16px; padding: 0; display: grid; place-items: center; rotate: 90deg; } /* по центру правого поля, зеркально ручке слева */ /* меню куска — вертикальные точки на полях, не многоточие в конце строки */
 #board .bd-bx-i.k-img .bd-bx-m { rotate: none; }
 #board .bd-txt, #board .bd-bx .bd-rt { overflow-wrap: break-word; } /* в узкой надписи слова не рвутся посередине */
 #board .bd-tools { margin-right: 12px; }

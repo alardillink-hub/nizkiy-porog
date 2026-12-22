@@ -285,8 +285,9 @@
       '</div>' +
       '<div class="bd-empty" hidden>' +
         '<p class="bd-empty-t">Доска пуста</p>' +
-        '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену — сам текст при этом не меняется. Или начните с чистого листа: двойной щелчок по полю — новая карточка. Надпись — <kbd>W</kbd>, картинка — перетащите файл, лист с картинками и текстом — <kbd>B</kbd>, комментарий — <kbd>C</kbd>.</p>' +
+        '<p class="bd-empty-s">Разложите готовый текст: по рамке на эпизод, по карточке на сцену — сам текст при этом не меняется.</p>' +
         '<div class="bd-empty-a"><button type="button" class="bd-pri" data-a="import">Разложить сценарий на доску</button><button type="button" class="bd-btn" data-a="copath"><span class="bd-t">пошагово с нуля</span></button><button type="button" class="bd-btn" data-a="frame"><span class="bd-t">+ пустая рамка</span></button></div>' +
+        '<p class="bd-empty-k">С чистого листа: двойной щелчок по полю — карточка, <kbd>W</kbd> — надпись, <kbd>B</kbd> — лист, <kbd>C</kbd> — комментарий, картинку — перетащите файл.</p>' +
       '</div>' +
     '</div>' +
     '<div class="bd-zoom"><button type="button" class="bd-btn bd-ico" data-a="zout" aria-label="мельче (−)">−</button><button type="button" class="bd-btn bd-zv" data-a="fit" title="вся доска (0)">100%</button><button type="button" class="bd-btn bd-ico" data-a="zin" aria-label="крупнее (+)">+</button><span class="bd-zhint">рамка — выделить · Space или средняя кнопка — двигать · Ctrl+колесо — масштаб</span></div>' +
@@ -1093,7 +1094,7 @@
   let sizeQ = 0;
   const sizeWatch = new ResizeObserver(() => {
     if (sizeQ || drag) return;
-    sizeQ = requestAnimationFrame(() => { sizeQ = 0; if (pushRows()) return; if (all('frame').some(f => (f.view || 'free') !== 'free')) render(); });
+    sizeQ = requestAnimationFrame(() => { sizeQ = 0; if (!ctb.hidden) { const c = ctbCard(); if (c) placeCtb(c, true); } /* карточка выросла — панель не наезжает на неё */ if (pushRows()) return; if (all('frame').some(f => (f.view || 'free') !== 'free')) render(); });
   });
   // Свободная рамка рядами: карточка выросла (плашки, текст) и легла на ряд под собой — нижние ряды
   // отъезжают вниз ровно настолько, чтобы остался обычный промежуток. Вверх сами не возвращаются,
@@ -1849,7 +1850,7 @@
   });
   // пункт меню может нести пояснение серым — для того, кто видит схему впервые
   const menu = items => '<div class="bd-menu-list" role="menu">' + items.map(it => it === '-' ? '<span class="bd-msep" role="separator"></span>' : it.h ? '<p class="bd-pop-h">' + esc(it.h) + '</p>' :
-    '<button type="button" role="menuitem" data-m="' + it.m + '"' + (it.tip ? ' title="' + esc(it.tip) + '"' : '') + (it.on ? ' aria-checked="true"' : '') + ' class="' + (it.on ? 'is-on ' : '') + (it.danger ? 'bd-danger ' : '') + (it.d ? 'has-d' : '') + '">' + (it.d ? '<span class="bd-mi"><span>' + esc(it.t) + '</span><small>' + esc(it.d) + '</small></span>' : esc(it.t)) + '</button>').join('') + '</div>';
+    '<button type="button" role="menuitem" data-m="' + it.m + '"' + (it.tip ? ' title="' + esc(it.tip) + '"' : '') + (it.on ? ' aria-checked="true"' : '') + ' class="' + (it.on ? 'is-on ' : '') + (it.danger ? 'bd-danger ' : '') + (it.d ? 'has-d' : '') + '">' + (it.d ? '<span class="bd-mi"><span>' + esc(it.t) + '</span><small>' + esc(it.d) + '</small></span>' : esc(it.t)) + (it.k ? '<kbd class="bd-mk" aria-hidden="true">' + it.k + '</kbd>' : '') + '</button>').join('') + '</div>';
 
   function cardMenu(c, el, ren) {
     const items = [...(ren ? [{ m: 'rename', t: 'переименовать' }, '-'] : []), { h: 'статус' }, ...Object.keys(STATUS).map(k => ({ m: 'st:' + k, t: STATUS[k], on: (c.status || 'idea') === k })), '-',
@@ -2231,7 +2232,7 @@
       '<dt>Двойной щелчок по полю</dt><dd>новая карточка сцены (внутри рамки — в этом эпизоде)</dd>' +
       '<dt>Тянуть по пустому месту</dt><dd>выделить карточки и блоки рамкой; с <kbd>Shift</kbd> — добавить к выделенному. <kbd>Shift</kbd> + щелчок — добавить одну, <kbd>Ctrl</kbd>+<kbd>A</kbd> — всё. Выделенное двигается и удаляется вместе</dd>' +
       '<dt>Двигать доску</dt><dd>зажатое колёсико (средняя кнопка), пробел + тянуть, колесо мыши или два пальца на тачпаде и экране</dd>' +
-      '<dt>Масштаб</dt><dd><kbd>Ctrl</kbd> + колесо, щипок, <kbd>+</kbd> <kbd>−</kbd> — по ступеням от 2 до 250 %, <kbd>0</kbd> — вся доска</dd>' +
+      '<dt>Масштаб</dt><dd><kbd>Ctrl</kbd> + колесо, щипок, <kbd>+</kbd> <kbd>−</kbd> — по ступеням от 2 до 250&nbsp;%, <kbd>0</kbd> — вся доска</dd>' +
       '<dt>Перенос карточки</dt><dd>прилипает к ровному отступу от соседей и к их краям. <kbd>Alt</kbd> — без прилипания. Меню рамки → «выровнять отступы» разложит ряды ровно</dd>' +
       '<dt>Панель над карточкой</dt><dd>щёлкните карточку — сверху иконки: плашка, акт и линия, статус, шаги, текст, связь, помощник, удалить. Наведите на иконку — подпись</dd>' +
       '<dt>Изгиб связи</dt><dd>щёлкните по связи — у неё появятся «усы»: тяните кружки. Двойной щелчок по кружку — как было</dd>' +
@@ -2364,7 +2365,10 @@
     ctb.dataset.side = below ? 'below' : 'above';
     ctb.style.left = Math.round(x) + 'px'; ctb.style.top = Math.round(y) + 'px';
     ctb.classList.toggle('is-below', below);
+    ctbEdge();
   }
+  function ctbEdge() { ctb.classList.toggle('more-r', ctb.scrollLeft + ctb.clientWidth < ctb.scrollWidth - 2); }
+  ctb.addEventListener('scroll', ctbEdge, { passive: true });
   function placePop(c, b) {
     const A = actsOf(get(c.frame)), a = actNo(c, A.length), ln = c.line || '';
     pop(b, '<p class="bd-pop-h">акт</p><div class="bd-seg bd-seg-wide" role="radiogroup" aria-label="акт">' +
@@ -2860,7 +2864,13 @@
     // сбоку от карточки, чтобы не закрывать её кнопки; нет места справа — слева, нет и там — под полем
     const card = tipF.closest('.bd-card, .bd-plate') || tipF, cr = card.getBoundingClientRect();
     let x = cr.right - pr.left + 10, y = r.top - pr.top - 4;
-    if (x + w > pr.width - 10) x = cr.left - pr.left - w - 10;
+    // не на соседнюю карточку: на телефоне и издалека промежуток между карточками уже кнопки
+    const clash = xx => [...nodes.values()].some(n => n !== card && n.isConnected && n.classList && n.classList.contains('bd-card') && (q => q.width && pr.left + xx < q.right + 4 && pr.left + xx + w > q.left - 4 && pr.top + y < q.bottom && pr.top + y + h > q.top)(n.getBoundingClientRect()));
+    const mini = tipEl.classList.contains('is-mini');
+    if (x + w > pr.width - 10 || (mini && clash(x))) x = cr.left - pr.left - w - 10;
+    if (mini && (x < 10 || clash(x))) { // свёрнутый «?» — на правом краю карточки у своего поля, наполовину на поле доски
+      tipEl.style.left = Math.round(cr.right - pr.left - w / 2) + 'px'; tipEl.style.top = Math.round(r.top - pr.top + (r.height - h) / 2) + 'px'; return;
+    }
     if (x < 10) { x = Math.min(pr.width - w - 10, Math.max(10, r.left - pr.left)); y = r.bottom - pr.top + 8; if (y + h > pr.height - 10) y = Math.max(vr.top - pr.top + 6, r.top - pr.top - h - 8); }
     y = Math.min(y, pr.height - h - 10);
     tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
@@ -3287,7 +3297,7 @@
   // свободное место рядом с точкой: не на карточках, блоках и рамках — по спирали от точки
   function findFree(x, y, w, h) {
     const rs = [...all('frame'), ...all('card').filter(c => !folded(c)), ...[...els.values()].filter(e => isBlk(e) || (e.t === 'plate' && !e.card))].map(e => boxOf(e)).filter(Boolean);
-    const pad = 24 / Math.max(view.z, 0.2), hit = (a, b) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
+    const pad = Math.max(64, 40 / Math.max(view.z, 0.2)), hit = (a, b) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y;
     const step = 60 / Math.max(view.z, 0.2);
     for (let r = 0; r < 40; r++) {
       for (let k = 0; k < Math.max(1, r * 8); k++) {
@@ -3312,13 +3322,20 @@
     if (ok0.length < files.length) toast((files.length - ok0.length) + ' ' + plural(files.length - ok0.length, 'картинка не загрузилась', 'картинки не загрузились', 'картинок не загрузились') + ' — проверьте связь');
     if (!ok0.length) return;
     // строки сетки — по самой высокой картинке в строке, чтобы ничего не наезжало
+    const wOf = r => ok0.length === 1 ? Math.round(Math.min(r.w, 480 * k)) : cw;
+    let o2 = o;
+    if (free) { // настоящие размеры известны только после загрузки — место ищем ещё раз
+      let W = 0, H = 0;
+      for (let rI = 0; rI * cols < ok0.length; rI++) { const row = ok0.slice(rI * cols, rI * cols + cols); W = Math.max(W, row.reduce((s, { r }) => s + wOf(r) + gap, -gap)); H += Math.max(...row.map(({ r }) => wOf(r) * r.ar)) + (rI ? gap : 0); }
+      o2 = findFree(o.x, o.y, W, H);
+    }
     const made = act(() => {
-      const out = []; let y = o.y;
+      const out = []; let y = o2.y;
       for (let rI = 0; rI * cols < ok0.length; rI++) {
         const row = ok0.slice(rI * cols, rI * cols + cols);
-        let x = o.x, rowH = 0;
+        let x = o2.x, rowH = 0;
         row.forEach(({ r, f }) => {
-          const w = ok0.length === 1 ? Math.round(Math.min(r.w, 480 * k)) : cw;
+          const w = wOf(r);
           out.push(create({ id: uid('i'), t: 'img', x: Math.round(x), y: Math.round(y), w, src: r.src, ar: Math.round(r.ar * 1e4) / 1e4, alt: (f.name || '').replace(/\.\w+$/, '').slice(0, 120) }));
           x += w + gap; rowH = Math.max(rowH, w * r.ar);
         });
@@ -4369,8 +4386,8 @@
     const center = () => { const r = vp.getBoundingClientRect(); return toWorld(r.left + r.width / 2, r.top + r.height / 2.4); };
     if (a === 'close') close();
     if (a === 'addmenu') {
-      pop(b, menu([{ m: 'card', t: 'сцену', d: 'карточка сцены · N' }, { m: 'note', t: 'заметку', d: 'плашка на поле, не в сцене · T' }, { m: 'frame', t: 'эпизод', d: 'рамка для сцен · F' }, '-',
-        { m: 'text', t: 'надпись', d: 'текст в любом месте поля · W' }, { m: 'img', t: 'картинку', d: 'файл, перетаскивание или буфер · I' }, { m: 'box', t: 'лист', d: 'заголовки, текст и картинки одним блоком · B' }]), m => {
+      pop(b, menu([{ m: 'card', t: 'сцену', d: 'карточка сцены', k: 'N' }, { m: 'note', t: 'заметку', d: 'плашка на поле, не в сцене', k: 'T' }, { m: 'frame', t: 'эпизод', d: 'рамка для сцен', k: 'F' }, '-',
+        { m: 'text', t: 'надпись', d: 'текст в любом месте поля', k: 'W' }, { m: 'img', t: 'картинку', d: 'файл, перетаскивание или буфер', k: 'I' }, { m: 'box', t: 'лист', d: 'заголовки, текст и картинки одним блоком', k: 'B' }]), m => {
         hidePop(); addAct(m.dataset.m, b);
       });
       return;
