@@ -78,13 +78,25 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       }`;
   const FS = {
     // медленные поля шума для слоёв (mode 0), верхней мглы (1) и возврата тьмы (2) — в маленькие текстуры
-    noiz: `precision highp float; varying vec2 vUv; uniform float time, aspect, mode; ${NOISE}
+    // swC, swR — центр и радиус закрутки (в координатах q), swA — углы двух слоёв, swW — вес первого; swR = 0 — закрутки нет
+    noiz: `precision highp float; varying vec2 vUv; uniform float time, aspect, mode, swR, swW; uniform vec2 swC, swA; ${NOISE}
+      vec4 lay(vec2 q){
+        vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
+        float d = fbm(vec3(q*4.+w*1.5, time*.08)), d2 = fbm(vec3(q*2.6-w*1.1+3.3, time*.045));
+        return vec4(w, d, d2);
+      }
+      // поворот вокруг диска: у диска на полный угол, дальше слабее (1/r²) — дальние клубы отстают, и тьма закручивается спиралью
+      vec2 rot(vec2 q, float a){ vec2 d = q - swC; float f = swR*swR/(dot(d,d) + swR*swR), an = a*f, c = cos(an), s = sin(an); return swC + mat2(c, s, -s, c)*d; }
       void main(){
         vec2 q = vUv*vec2(aspect,1.);
         if (mode < .5) {
-          vec2 w = vec2(fbm(vec3(q*2.5, time*.05)), fbm(vec3(q*2.5+5.2, time*.05)));
-          float d = fbm(vec3(q*4.+w*1.5, time*.08)), d2 = fbm(vec3(q*2.6-w*1.1+3.3, time*.045));
-          gl_FragColor = vec4(w, d, d2)*.5+.5;
+          vec4 v;
+          if (swR > 0.) {
+            // два слоя с разным набранным углом, по очереди сбрасываются, пока их не видно: вращение без бесконечного накручивания
+            float w2 = 1. - swW;
+            v = (lay(rot(q, swA.x))*swW + lay(rot(q, swA.y))*w2) / sqrt(swW*swW + w2*w2);
+          } else v = lay(q);
+          gl_FragColor = v*.5+.5;
         } else if (mode < 1.5) {
           vec2 w = vec2(fbm(vec3(q*2., time*.04)), fbm(vec3(q*2.+3.1, time*.04)));
           float d = fbm(vec3(q*3.4+w*1.6, time*.07)), b = fbm(vec3(q*1.3 + w, time*.05));
@@ -126,6 +138,11 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
       float psi(vec2 p){ return fbm(vec3(p, time*.06)); }
       void main(){ vec2 p = vUv*vec2(aspect,1.)*1.6; float e=.02; float dx=(psi(p+vec2(e,0.))-psi(p-vec2(e,0.)))/(2.*e), dy=(psi(p+vec2(0.,e))-psi(p-vec2(0.,e)))/(2.*e);
         vec2 v = texture2D(uVelocity,vUv).xy + vec2(dy,-dx)*amp*dt; gl_FragColor = vec4(v,0.,1.); }`,
+    // диск тянет жидкость за собой: касательная скорость вокруг центра (по часовой — как крутится пластинка)
+    swirl: `precision highp float; varying vec2 vUv; uniform sampler2D uVelocity; uniform vec2 c, px; uniform float R, omega, k;
+      void main(){ vec2 v = texture2D(uVelocity,vUv).xy; vec2 d = (vUv - c)/px; float r = length(d);
+        vec2 t = r > .5 ? vec2(d.y, -d.x)/r : vec2(0.); float vt = omega*R*R/(r*r + R*R)*r;
+        v += t*(vt - dot(v, t))*k; gl_FragColor = vec4(v, 0., 1.); }`,
     divergence: `precision mediump float; varying vec2 vUv, vL, vR, vT, vB; uniform sampler2D uVelocity;
       void main(){ float L=texture2D(uVelocity,vL).x, R=texture2D(uVelocity,vR).x, T=texture2D(uVelocity,vT).y, B=texture2D(uVelocity,vB).y; vec2 C=texture2D(uVelocity,vUv).xy;
         if(vL.x<0.) L=-C.x; if(vR.x>1.) R=-C.x; if(vT.y>1.) T=-C.y; if(vB.y<0.) B=-C.y; gl_FragColor = vec4(.5*(R-L+T-B),0.,0.,1.); }`,
@@ -270,7 +287,11 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
   function noise(topToo) {
     gl.disable(gl.BLEND);
     use(P.noiz); gl.uniform1f(P.noiz.u.time, time); gl.uniform1f(P.noiz.u.aspect, innerWidth / innerHeight);
+    const sw = SW.k > 0 || SW.a[0] || SW.a[1];
+    gl.uniform1f(P.noiz.u.swR, sw ? SW.rq : 0); gl.uniform2f(P.noiz.u.swC, SW.cx * innerWidth / innerHeight, SW.cy);
+    gl.uniform2f(P.noiz.u.swA, SW.a[0], SW.a[1]); gl.uniform1f(P.noiz.u.swW, SW.w);
     gl.uniform1f(P.noiz.u.mode, 0); blit(nzL);
+    gl.uniform1f(P.noiz.u.swR, 0);
     if (topToo) { gl.uniform1f(P.noiz.u.mode, 1); blit(nzT); }
     gl.uniform1f(P.noiz.u.mode, 2); blit(nzR);
   }
@@ -344,6 +365,27 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     moodTau = p && p.tr != null ? Math.max(0.05, +p.tr / 2.5) : 1.6; moodAt = performance.now();
     lastInput = Math.max(lastInput, performance.now() - 200000); wake();
   }
+  // ── Пластинка крутится — тьма закручивается следом ──
+  // el — диск на экране альбома, пока играет песня; null — музыка стоит. Сила нарастает и спадает плавно.
+  // Шум слоёв поворачивается вокруг диска двумя слоями (накопленный угол сбрасывается в слое, пока его не видно),
+  // а жидкость получает касательную скорость — просветы тоже уплывают по кругу.
+  const SW = { el: null, k: 0, cx: 0.5, cy: 0.5, rq: 0, rpx: 0, a: [0, 0], t: [0, 0.5], w: 0, om: 1.1, on: 0.3, per: 5 };
+  function swStep(dt) {
+    const el = SW.el, r = el && el.isConnected && !frozen ? el.getBoundingClientRect() : null;
+    const tgt = r && r.width > 4 && r.bottom > 0 && r.top < innerHeight ? 1 : 0;
+    if (tgt) { SW.cx = (r.left + r.width / 2) / innerWidth; SW.cy = 1 - (r.top + r.height / 2) / innerHeight; SW.rpx = r.width / 2; SW.rq = r.width / 2 / innerHeight * 1.7; }
+    SW.k += (tgt - SW.k) * (1 - Math.exp(-dt / (tgt ? 1.1 : 1.0)));
+    if (!tgt && SW.k < 0.02) SW.k = 0;
+    if (!SW.k && !SW.a[0] && !SW.a[1]) return false;
+    for (let i = 0; i < 2; i++) {
+      const t = (SW.t[i] + dt / SW.per) % 1;
+      if (t < SW.t[i]) SW.a[i] = 0; // слой сброшен в миг, когда его вес — ноль
+      SW.t[i] = t; SW.a[i] += SW.on * SW.k * dt;
+    }
+    SW.w = 1 - Math.abs(2 * SW.t[0] - 1);
+    return true;
+  }
+  function swirl(el) { SW.el = el || null; if (el) { lastInput = performance.now(); wake(); } }
   const CFG = { curl: 18, pressureIters: 18, velDiss: 0.35, dyeDiss: 0.0, wind: 1.6, regrow: 0.0125 };
   let time = 0;
   function step(dt) {
@@ -352,6 +394,12 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     // ветер
     use(P.wind); tex(P.wind, vel.a); gl.uniform1i(P.wind.u.uVelocity, bind(0, vel.a)); gl.uniform1f(P.wind.u.dt, dt); gl.uniform1f(P.wind.u.time, time); gl.uniform1f(P.wind.u.aspect, ar); gl.uniform1f(P.wind.u.amp, CFG.wind * M.unrest);
     blit(vel.b); vel.swap();
+    // пластинка крутится — жидкость вокруг неё тянется следом
+    if (SW.k > 0.001) {
+      use(P.swirl); gl.uniform1i(P.swirl.u.uVelocity, bind(0, vel.a)); gl.uniform2f(P.swirl.u.c, SW.cx, SW.cy); gl.uniform2f(P.swirl.u.px, vel.a.tx[0], vel.a.tx[1]);
+      gl.uniform1f(P.swirl.u.R, SW.rpx * simH / innerHeight); gl.uniform1f(P.swirl.u.omega, SW.om * SW.k); gl.uniform1f(P.swirl.u.k, Math.min(1, dt * 1.2));
+      blit(vel.b); vel.swap();
+    }
     // вихри
     use(P.curl); tex(P.curl, vel.a); gl.uniform1i(P.curl.u.uVelocity, bind(0, vel.a)); blit(curlT);
     use(P.vorticity); tex(P.vorticity, vel.a); gl.uniform1i(P.vorticity.u.uVelocity, bind(0, vel.a)); gl.uniform1i(P.vorticity.u.uCurl, bind(1, curlT)); gl.uniform1f(P.vorticity.u.curl, CFG.curl * Math.sqrt(M.unrest)); gl.uniform1f(P.vorticity.u.dt, dt);
@@ -735,8 +783,9 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     const dt = dt0 * wk;
     time += dt * (0.55 + 0.45 * M.unrest);
     moodStep(dt0);
+    const swOn = swStep(dt0);
     // жидкость считаем, пока есть движение; давно никто не трогал — тьма просто дышит
-    const busy = now - lastInput < 240000 || pending.length || back.length; // медленный возврат тьмы должен успеть дойти до конца
+    const busy = now - lastInput < 240000 || pending.length || back.length || swOn; // медленный возврат тьмы должен успеть дойти до конца
     brush(dt);
     while (pending.length) splat(...pending.shift());
     flushBack(now);
@@ -767,5 +816,5 @@ float fbm(vec3 p){ float a=.5, s=0.; for(int i=0;i<4;i++){ s+=a*gnoise(p); p=p*2
     pending.push([nx, ny, vx / innerWidth * 60 * 18, -vy / innerHeight * 60 * 18, amt, r]);
     lastInput = performance.now(); wake();
   }
-  window.NPMgla = { clock: () => time, warp, place, mood, moodNow: () => Object.assign({}, M), skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
+  window.NPMgla = { clock: () => time, warp, swirl, swirlNow: () => ({ k: SW.k, a: SW.a.slice() }), place, mood, moodNow: () => Object.assign({}, M), skip: ms => { T0 -= ms; }, flow: (x, y) => flowAt(x, y), stir, world: () => (world.parentNode ? world : null), frozen: () => frozen, clear: (x, y) => clearAt(x, y) }; // skip — перемотать верхнюю тьму (для проверки)
 })();

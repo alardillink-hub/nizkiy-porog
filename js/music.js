@@ -1049,6 +1049,7 @@
     else if (albums.length === 1 && !isEd() && !albums[0].draft) { route.a = albums[0].id; renderAlbum(); }
     else renderHome();
     updateDock();
+    syncSwirl();
     initTilt();
     if (lb) lb.rebind();
     if (!audio.paused && !eqRaf) eqRaf = requestAnimationFrame(eqTick);
@@ -1369,6 +1370,12 @@
       NPVol.html() +
       '<span class="mu-dock-bar" aria-hidden="true"><span></span></span>';
   }
+  // тьма на фоне закручивается вокруг пластинки, пока та крутится; песня встала или ушли с альбома — перестаёт
+  function syncSwirl() {
+    if (!window.NPMgla || !NPMgla.swirl) return;
+    const art = view && view.querySelector('.mu-album.is-spinning');
+    NPMgla.swirl(art ? art.querySelector('.mu-sleeve--big .mu-disc') || art.querySelector('.mu-disc') : null);
+  }
   function updateUI() {
     if (!view) return;
     // точечно: строки альбома и кнопка плеера, без перерисовки текста (чтобы не сбить правку)
@@ -1380,6 +1387,7 @@
     });
     const art = $('.mu-album', view);
     if (art) art.classList.toggle('is-spinning', !!(playing && playing.a.id === route.a && !audio.paused));
+    syncSwirl();
     const pl = $('.mu-player', view);
     if (pl) {
       const cur = playing && playing.t.id === route.t;
